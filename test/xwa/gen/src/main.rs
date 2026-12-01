@@ -15,7 +15,8 @@ use std::path::Path;
 
 use xwa_format::content::{
     Anchor, Article, Block, Cell, Formula, Infobox, InfoboxRow, Inline, ListKind, MathItem, PathOp,
-    Place, Style, Table, anchor_hash, decode_article, decode_header,
+    Place, Sidebar, SidebarGroup, SidebarLink, Style, Table, Tree, TreeNode, anchor_hash,
+    decode_article, decode_header,
 };
 use xwa_format::font::{Font, FontStyle, Glyph as FontGlyph, needs_fallback};
 use xwa_format::math_glyphs::{GlyphOp, GlyphTable, Outline};
@@ -383,6 +384,47 @@ fn alpha(rng: &mut Rng) -> Article {
         t(" and IPA ʃəˈɹɪ."),
     ]));
     body.push(heading(5, "Small heading λ"));
+    // A cladogram (7.3): labelled and bare inner nodes, a sublabel, linked
+    // and iconned leaves, and an empty leaf.
+    let leaf = |content: Vec<Inline>| TreeNode {
+        leaf: content,
+        ..TreeNode::default()
+    };
+    body.push(heading(2, "Tree"));
+    body.push(Block::Tree(Tree {
+        caption: vec![t("A "), styled(Style::Italic, vec![t("tree")])],
+        root: TreeNode {
+            label: vec![t("Panthera")],
+            sublabel: vec![t("6 Ma")],
+            children: vec![
+                TreeNode {
+                    children: vec![
+                        leaf(vec![t("Snow leopard")]),
+                        leaf(vec![link(1, 0, "Tiger")]),
+                    ],
+                    ..TreeNode::default()
+                },
+                TreeNode {
+                    label: vec![t("Big cats")],
+                    children: vec![
+                        leaf(vec![
+                            Inline::Icon {
+                                image: 2,
+                                height: 16,
+                            },
+                            t(" Jaguar"),
+                        ]),
+                        TreeNode {
+                            children: vec![leaf(vec![t("Leopard λ")]), leaf(Vec::new())],
+                            ..TreeNode::default()
+                        },
+                    ],
+                    ..TreeNode::default()
+                },
+            ],
+            ..TreeNode::default()
+        },
+    }));
     body.push(heading(2, "Tables"));
     body.push(Block::TableRef(0));
     body.push(Block::TableRef(1));
@@ -451,6 +493,54 @@ fn alpha(rng: &mut Rng) -> Article {
             hash: anchor_hash("Old_name"),
             section: 1,
         }],
+        sidebars: vec![
+            Sidebar {
+                title: "Part of a series on Testing".into(),
+                groups: vec![
+                    SidebarGroup {
+                        heading: String::new(),
+                        links: vec![
+                            SidebarLink {
+                                label: "Beta".into(),
+                                article: 1,
+                                place: Place::Section(0),
+                            },
+                            SidebarLink {
+                                label: "Beta's later history".into(),
+                                article: 1,
+                                place: Place::Anchor(anchor_hash("History_2")),
+                            },
+                        ],
+                    },
+                    SidebarGroup {
+                        heading: "People".into(),
+                        links: vec![SidebarLink {
+                            label: "Einstein".into(),
+                            article: 16,
+                            place: Place::Section(0),
+                        }],
+                    },
+                ],
+            },
+            Sidebar {
+                title: "Part of a series on Greek letters (Ωμέγα)".into(),
+                groups: vec![SidebarGroup {
+                    heading: "Letters".into(),
+                    links: vec![
+                        SidebarLink {
+                            label: "Beta: Career".into(),
+                            article: 1,
+                            place: Place::Section(2),
+                        },
+                        SidebarLink {
+                            label: "Mercury".into(),
+                            article: 14,
+                            place: Place::Section(0),
+                        },
+                    ],
+                }],
+            },
+        ],
     }
 }
 
@@ -475,6 +565,7 @@ fn beta(rng: &mut Rng) -> Article {
             hash: anchor_hash("History_2"),
             section: 5,
         }],
+        sidebars: Vec::new(),
     }
 }
 
@@ -944,6 +1035,24 @@ fn blocks(out: &mut String, list: &[Block], depth: usize) {
             Block::MathBlock(f) => writeln!(out, "{pad}MATH {}", formula(f)).unwrap(),
             Block::TableRef(i) => writeln!(out, "{pad}TABLEREF {i}").unwrap(),
             Block::InfoboxRef => writeln!(out, "{pad}INFOBOXREF").unwrap(),
+            Block::Tree(tree) => {
+                writeln!(out, "{pad}TREE {}", inlines(&tree.caption)).unwrap();
+                fn node(out: &mut String, pad: &str, n: &TreeNode, depth: usize) {
+                    writeln!(
+                        out,
+                        "{pad}  NODE d={depth} c={} {} | {} | {}",
+                        n.children.len(),
+                        inlines(&n.label),
+                        inlines(&n.sublabel),
+                        inlines(&n.leaf)
+                    )
+                    .unwrap();
+                    for c in &n.children {
+                        node(out, pad, c, depth + 1);
+                    }
+                }
+                node(out, &pad, &tree.root, 1);
+            }
             Block::Gallery(items) => {
                 writeln!(out, "{pad}GALLERY {}", items.len()).unwrap();
                 for (image, caption) in items {
@@ -1021,6 +1130,9 @@ fn dump(path: &Path) -> String {
         for a in &header.anchors {
             writeln!(o, "ANCHOR {:08x} {}", a.hash, a.section).unwrap();
         }
+        for sb in &header.sidebars {
+            writeln!(o, "SIDEBARREF {} {}", sb.pos, esc(&sb.title)).unwrap();
+        }
         writeln!(o, "BODY").unwrap();
         blocks(&mut o, &article.body, 1);
         for (i, table) in article.tables.iter().enumerate() {
@@ -1059,6 +1171,19 @@ fn dump(path: &Path) -> String {
                     InfoboxRow::Full(c) => writeln!(o, "  IFULL {}", inlines(c)),
                 }
                 .unwrap();
+            }
+        }
+        for (i, sb) in article.sidebars.iter().enumerate() {
+            writeln!(o, "SIDEBAR {i} {}", esc(&sb.title)).unwrap();
+            for g in &sb.groups {
+                writeln!(o, "  SGROUP {}", esc(&g.heading)).unwrap();
+                for l in &g.links {
+                    let place = match l.place {
+                        Place::Section(n) => format!("s{n}"),
+                        Place::Anchor(h) => format!("a{h:08x}"),
+                    };
+                    writeln!(o, "    SLINK {} {place} {}", l.article, esc(&l.label)).unwrap();
+                }
             }
         }
         writeln!(o, "END").unwrap();

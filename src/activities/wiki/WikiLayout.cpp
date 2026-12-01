@@ -348,6 +348,9 @@ class Flow {
     return !damaged;
   }
 
+  // Icons no taller than this (0: a third of the page).
+  void capIcons(int16_t h) { iconMaxH_ = h; }
+
   // Generated text (labels, numbers).
   void text(const char* s, uint8_t font, uint8_t style) {
     lineFont_ = font;
@@ -546,7 +549,7 @@ class Flow {
     if (!L_.session_.archive().imageRecord(image, rec) || rec.width == 0 || rec.height == 0) return;
     // Height in sixteenths of the body text size, whatever the text around.
     float h = st_.em[FONT_BODY] * (height16 ? height16 : 16) / 16.0f;
-    h = std::min(h, static_cast<float>(L_.height_) / 3);
+    h = std::min(h, static_cast<float>(iconMaxH_ > 0 ? iconMaxH_ : L_.height_ / 3));
     float w = h * rec.width / rec.height;
     if (w > width_) {
       h = h * width_ / w;
@@ -877,6 +880,7 @@ class Flow {
   std::vector<Atom> word_;
   std::string text_;
   std::vector<xwa::InlineItem> links_;
+  int16_t iconMaxH_ = 0;
   bool pendingSpace_ = false;
   bool pendingGlue_ = false;
   bool rtlKnown_ = false;
@@ -1309,6 +1313,159 @@ bool Layout::layGallery(const xwa::BlockItem& b, int16_t x, int16_t w, BlockLine
   return true;
 }
 
+// A tree (spec 7.3, TREE) drawn as rows: each leaf, and each node with a
+// label, on its own row at its depth; a node without one shares its first
+// child's row. Lines join each node to its children, so a page break can
+// fall between any two lines.
+bool Layout::layTree(const xwa::BlockItem& b, int16_t x, int16_t w, BlockLines& out) {
+  struct Node {
+    xwa::TreeNodeItem item;
+    int16_t depth = 0;
+    int32_t parent = -1;
+    bool last = true;   // the last of its parent's children
+    bool first = true;  // the first of its parent's children
+    bool ownsRow() const { return item.children == 0 || item.labelLen > 0 || item.subLen > 0; }
+  };
+  // Wikipedia's largest trees have a few hundred nodes; far more is damage,
+  // and would cost the X4 too much memory (about 40 bytes a node).
+  constexpr uint32_t MAX_NODES = 1500;
+  constexpr int16_t MAX_DEPTH = 64;
+  if (b.value == 0 || b.value > MAX_NODES) return true;
+  std::vector<Node> nodes;
+  nodes.reserve(b.value);
+  if (!reader_.seek(b.dataPos)) return false;
+  // Pre-order: a stack of (node, children still to read).
+  std::vector<std::pair<int32_t, uint32_t>> open;
+  for (uint32_t i = 0; i < b.value; i++) {
+    Node n;
+    if (!xwa::readTreeNode(reader_, n.item)) return false;
+    if (!open.empty()) {
+      auto& top = open.back();
+      const Node& p = nodes[top.first];
+      n.parent = top.first;
+      n.depth = static_cast<int16_t>(p.depth + 1);
+      n.first = top.second == p.item.children;
+      n.last = top.second == 1;
+      if (--top.second == 0) open.pop_back();
+    }
+    if (n.depth >= MAX_DEPTH) return true;  // spec 7.3: at most 64 levels
+    nodes.push_back(n);
+    if (n.item.children > 0) open.emplace_back(static_cast<int32_t>(nodes.size() - 1), n.item.children);
+    while (!open.empty() && open.back().second == 0) open.pop_back();
+  }
+  // A bare stem at the root leads to the tree proper.
+  size_t root = 0;
+  while (root + 1 < nodes.size() && nodes[root].item.children == 1 && !nodes[root].ownsRow()) root++;
+  const int16_t base = nodes.empty() ? 0 : nodes[root].depth;
+  int16_t maxDepth = 1;
+  for (size_t i = root; i < nodes.size(); i++) maxDepth = std::max<int16_t>(maxDepth, nodes[i].depth - base);
+
+  // Right-to-left wikis draw the tree mirrored, branches on the right
+  // (judged by the first leaf with text).
+  bool rtl = false;
+  for (size_t i = root; i < nodes.size(); i++) {
+    if (nodes[i].item.children != 0 || nodes[i].item.leafLen == 0) continue;
+    const std::string sample = runText(reader_, nodes[i].item.leafPos, nodes[i].item.leafLen, 64);
+    rtl = BidiUtils::detectParagraphLevel(sample.c_str(), 0) == 1;
+    break;
+  }
+  // Fills are worked out left to right and mirrored here when needed.
+  auto mirror = [&](int16_t fx, int16_t fw) { return rtl ? static_cast<int16_t>(2 * x + w - fx - fw) : fx; };
+
+  const float em = style_.em[FONT_SMALL];
+  const int16_t step =
+      static_cast<int16_t>(std::max(6.0f, std::min(em * 1.1f, w * 0.45f / std::max<int16_t>(maxDepth, 1))));
+  const int16_t thick = 2;
+  const int16_t pad = 7;  // between a branch's end and its text
+  auto vx = [&](int j) { return static_cast<int16_t>(x + j * step + 2); };
+
+  // Whether row-owning node `r`'s row is also the first row of each of its
+  // ancestors: walk up while the node is its parent's first child and the
+  // parent has no row of its own.
+  std::vector<int32_t> path;
+  Flow f(*this, reader_);
+  // Pictures at the leaves (Wikipedia's are up to five lines tall) at most
+  // three lines, so rows stay close.
+  f.capIcons(static_cast<int16_t>(3 * style_.lineHeight[FONT_SMALL]));
+  for (size_t ri = root; ri < nodes.size(); ri++) {
+    const Node& r = nodes[ri];
+    if (!r.ownsRow()) continue;
+    const int k = r.depth - base;
+    path.assign(static_cast<size_t>(k + 1), -1);
+    for (int32_t a = static_cast<int32_t>(ri), d = k; d >= 0 && a >= 0; a = nodes[a].parent, d--) path[d] = a;
+    // startsHere[j]: path[j]'s first row is this one.
+    std::vector<bool> starts(static_cast<size_t>(k + 1), false);
+    starts[k] = true;
+    for (int j = k - 1; j >= 0; j--) {
+      const Node& c = nodes[path[j + 1]];
+      starts[j] = starts[j + 1] && c.first && !nodes[path[j]].ownsRow();
+    }
+    // The row's text: the leaf or label, then the text under the branch.
+    const int16_t tx = static_cast<int16_t>(vx(k) + (k > 0 ? pad : 0));
+    const int16_t tw = static_cast<int16_t>(std::max<int>(40, x + w - tx));
+    BlockLines rowLines;
+    f.begin(rtl ? x : tx, tw, 1, &rowLines);
+    if (r.item.children == 0) {
+      if (!f.run(r.item.leafPos, r.item.leafLen, FONT_SMALL, EpdFontFamily::REGULAR)) return false;
+    } else if (!f.run(r.item.labelPos, r.item.labelLen, FONT_SMALL, EpdFontFamily::BOLD)) {
+      return false;
+    }
+    f.finish();
+    if (rowLines.lines.empty()) {
+      Line& e = rowLines.open(style_.lineHeight[FONT_SMALL]);
+      e.base = style_.ascent[FONT_SMALL];
+      rowLines.close();
+    }
+    if (r.item.subLen > 0) {
+      f.begin(rtl ? x : tx, tw, 1, &rowLines);
+      if (!f.run(r.item.subPos, r.item.subLen, FONT_SMALL, EpdFontFamily::ITALIC)) return false;
+      f.finish();
+    }
+    for (size_t li = 0; li < rowLines.lines.size(); li++) {
+      const Line& src = rowLines.lines[li];
+      Line& ln = out.open(src.h);
+      ln.base = src.base;
+      const int16_t yc = static_cast<int16_t>(src.base - style_.ascent[FONT_SMALL] * 0.35f);
+      auto fill = [&](int16_t fx, int16_t fy, int16_t fw, int16_t fh) {
+        if (fw <= 0 || fh <= 0) return;
+        DrawItem d;
+        d.kind = DrawItem::Fill;
+        d.x = mirror(fx, fw);
+        d.y = fy;
+        d.w = fw;
+        d.h = fh;
+        out.items.push_back(d);
+      };
+      for (int j = 0; j < k; j++) {
+        const Node& c = nodes[path[j + 1]];
+        if (li == 0 && starts[j + 1]) {
+          const bool joined = starts[j];
+          // Across to the text (or on to the next column's branch).
+          const int16_t to = (j + 1 == k) ? static_cast<int16_t>(tx - 4) : vx(j + 1);
+          fill(vx(j), static_cast<int16_t>(yc - thick / 2), static_cast<int16_t>(to - vx(j) + thick), thick);
+          if (!joined) fill(vx(j), 0, thick, static_cast<int16_t>(yc + thick / 2));
+          if (!c.last) fill(vx(j), yc, thick, static_cast<int16_t>(src.h - yc));
+        } else if (!c.last) {
+          fill(vx(j), 0, thick, src.h);
+        }
+      }
+      // A labelled node's line down to its children, under its later lines.
+      if (r.item.children > 0 && li > 0) fill(vx(k), 0, thick, src.h);
+      out.copyItems(rowLines, src, 0, 0);
+      out.close();
+    }
+  }
+  // The caption, as a figure's.
+  if (b.runLen > 0) {
+    const size_t at = out.lines.size();
+    f.begin(static_cast<int16_t>(x + 8), static_cast<int16_t>(w - 16), 2, &out);
+    if (!f.run(b.runPos, b.runLen, FONT_SMALL, EpdFontFamily::REGULAR)) return false;
+    f.finish();
+    if (out.lines.size() > at) out.lines[at].gap = static_cast<int16_t>(style_.lineHeight[FONT_SMALL] / 3);
+  }
+  return true;
+}
+
 bool Layout::layBlock(const Cursor& at, const xwa::BlockItem& b, BlockLines& out) {
   const int16_t indent = indentOf(at);
   const int16_t x = indent;
@@ -1386,6 +1543,9 @@ bool Layout::layBlock(const Cursor& at, const xwa::BlockItem& b, BlockLines& out
       break;
     case xwa::block_op::GALLERY:
       if (!layGallery(b, x, w, out)) return false;
+      break;
+    case xwa::block_op::TREE:
+      if (!layTree(b, x, w, out)) return false;
       break;
     default:
       break;
@@ -1487,6 +1647,29 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
     for (uint16_t i = 0; i < t.lines.size(); i++) {
       place(t, i, y, c, out, groupBase);
       y = static_cast<int16_t>(y + t.lines[i].h);
+    }
+    if (!header_.sidebars.empty()) {
+      // A hint to the sidebars, which are not in the text (spec 7.5):
+      // "Part of a series on Evolution ›", opening it on a tap.
+      std::string hint = header_.sidebars[0].title;
+      if (header_.sidebars.size() > 1) hint += " (+" + std::to_string(header_.sidebars.size() - 1) + ")";
+      hint += " \xE2\x80\xBA";  // ›
+      BlockLines h;
+      f.begin(0, width_, 1, &h);
+      f.text(hint.c_str(), FONT_SMALL, EpdFontFamily::ITALIC);
+      f.finish();
+      int16_t top = y;
+      for (uint16_t i = 0; i < h.lines.size() && i < 2; i++) {
+        place(h, i, y, c, out, groupBase);
+        y = static_cast<int16_t>(y + h.lines[i].h);
+      }
+      HitArea area;
+      area.kind = HitArea::Sidebar;
+      area.y = top;
+      area.w = width_;
+      area.h = static_cast<int16_t>(y - top);
+      area.target = header_.sidebars.size() > 1 ? UINT32_MAX : 0;
+      out.areas.push_back(area);
     }
     y = static_cast<int16_t>(y + style_.lineHeight[FONT_BODY] / 2);
     c.title = false;

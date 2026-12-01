@@ -60,6 +60,12 @@ struct AnchorEntry {
   uint32_t section = 0;
 };
 
+// A sidebar (7.5): its title, and where its record is (body-relative).
+struct SidebarRef {
+  std::string title;
+  uint32_t pos = 0;
+};
+
 struct ArticleHeader {
   std::string title;
   uint32_t bodyStart = 0;  // stream position of the body's first byte
@@ -69,6 +75,7 @@ struct ArticleHeader {
   bool hasInfobox = false;
   uint32_t infobox = 0;
   std::vector<AnchorEntry> anchors;
+  std::vector<SidebarRef> sidebars;
 
   uint32_t bodyEnd() const { return bodyStart + bodySize; }
   uint32_t at(uint32_t bodyPos) const { return bodyStart + bodyPos; }
@@ -120,6 +127,30 @@ bool readInline(StreamReader& r, uint32_t runEnd, InlineItem& out, bool& damaged
 
 // A GALLERY's items, read one by one from BlockItem::dataPos.
 bool readGalleryItem(StreamReader& r, uint32_t& image, uint32_t& runPos, uint32_t& runLen);
+
+// A TREE's nodes, read one by one in pre-order from BlockItem::dataPos
+// (the caption is the block's run).
+struct TreeNodeItem {
+  uint32_t children = 0;
+  uint32_t labelPos = 0, labelLen = 0;
+  uint32_t subPos = 0, subLen = 0;
+  uint32_t leafPos = 0, leafLen = 0;  // leaves only
+};
+bool readTreeNode(StreamReader& r, TreeNodeItem& out);
+
+// A sidebar's record (7.5): groups of links under their headings.
+struct SidebarLink {
+  std::string label;
+  uint32_t article = 0;
+  bool anchored = false;  // `place` is an anchor hash, else a section
+  uint32_t place = 0;
+};
+struct SidebarGroup {
+  std::string heading;  // empty for the links before the first heading
+  std::vector<SidebarLink> links;
+};
+bool readSidebar(StreamReader& r, const ArticleHeader& h, uint32_t index, std::vector<SidebarGroup>& out,
+                 uint32_t maxLinks = 4096);
 
 // Tables and the infobox (7.4).
 struct TableCell {

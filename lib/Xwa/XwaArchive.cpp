@@ -124,7 +124,8 @@ Status Archive::open(Source* src, const Options& opts) {
   if (le32(b + 12) != SUPERBLOCK_SIZE) return Status::Damaged;
   const uint64_t declared = le64(b + 16);
   if (declared > size) return Status::Incomplete;
-  if (declared < size) return Status::Damaged;
+  // Bytes after file_size are not part of the archive (spec 2): a tool
+  // rebuilding a section in place may leave some if it was stopped.
   fileSize_ = declared;
   required_ = le32(b + 24);
   optional_ = le32(b + 28);

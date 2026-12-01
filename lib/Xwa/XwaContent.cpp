@@ -149,6 +149,11 @@ bool readHeader(StreamReader& r, ArticleHeader& h) {
   for (auto& a : h.anchors) {
     if (!r.u32(a.hash) || !r.varint32(a.section)) return false;
   }
+  if (!r.varint32(count) || count > 20000) return false;
+  h.sidebars.resize(count);
+  for (auto& sb : h.sidebars) {
+    if (!r.string(sb.title, 1024) || !r.varint32(sb.pos)) return false;
+  }
   h.bodyStart = r.pos();
   const uint32_t room = r.size() - h.bodyStart;
   if (h.bodySize > room) return false;
@@ -157,6 +162,9 @@ bool readHeader(StreamReader& r, ArticleHeader& h) {
   }
   for (const uint32_t t : h.tables) {
     if (t >= room) return false;
+  }
+  for (const auto& sb : h.sidebars) {
+    if (sb.pos >= room) return false;
   }
   return !h.hasInfobox || h.infobox < room;
 }
@@ -255,6 +263,20 @@ bool readBlock(StreamReader& r, uint32_t end, BlockItem& out) {
         out.dataLen = r.pos() - out.dataPos;
         break;
       }
+      case block_op::TREE: {
+        ok = run(r, out.runPos, out.runLen);
+        out.dataPos = r.pos();
+        uint32_t pending = 1;
+        uint32_t nodes = 0;
+        while (ok && pending > 0) {
+          TreeNodeItem n;
+          ok = readTreeNode(r, n) && n.children < 10000 && ++nodes < 100000;
+          pending = pending - 1 + n.children;
+        }
+        out.value = nodes;
+        out.dataLen = r.pos() - out.dataPos;
+        break;
+      }
       case block_op::EXT: {
         uint32_t len = 0;
         if (!r.varint32(len) || !r.skip(len)) return false;
@@ -347,6 +369,12 @@ bool readInline(StreamReader& r, uint32_t runEnd, InlineItem& out, bool& damaged
   }
 }
 
+bool readTreeNode(StreamReader& r, TreeNodeItem& out) {
+  out = TreeNodeItem();
+  if (!r.varint32(out.children) || !run(r, out.labelPos, out.labelLen) || !run(r, out.subPos, out.subLen)) return false;
+  return out.children > 0 || run(r, out.leafPos, out.leafLen);
+}
+
 bool readGalleryItem(StreamReader& r, uint32_t& image, uint32_t& runPos, uint32_t& runLen) {
   return r.varint32(image) && run(r, runPos, runLen);
 }
@@ -386,6 +414,35 @@ bool readTable(StreamReader& r, const ArticleHeader& h, uint32_t index, TableInf
     }
   }
   return run(r, out.captionPos, out.captionLen);
+}
+
+bool readSidebar(StreamReader& r, const ArticleHeader& h, uint32_t index, std::vector<SidebarGroup>& out,
+                 uint32_t maxLinks) {
+  out.clear();
+  if (index >= h.sidebars.size() || !r.seek(h.at(h.sidebars[index].pos))) return false;
+  uint32_t groups = 0;
+  if (!r.varint32(groups) || groups > maxLinks) return false;
+  uint32_t total = 0;
+  out.resize(groups);
+  for (auto& g : out) {
+    uint32_t links = 0;
+    if (!r.string(g.heading, 1024) || !r.varint32(links) || links > maxLinks - total) return false;
+    total += links;
+    g.links.resize(links);
+    for (auto& l : g.links) {
+      uint8_t place = 0;
+      if (!r.string(l.label, 1024) || !r.varint32(l.article) || !r.u8(place)) return false;
+      if (place == 0) {
+        if (!r.varint32(l.place)) return false;
+      } else if (place == 1) {
+        l.anchored = true;
+        if (!r.u32(l.place)) return false;
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 bool readInfobox(StreamReader& r, const ArticleHeader& h, std::vector<InfoboxRow>& out) {

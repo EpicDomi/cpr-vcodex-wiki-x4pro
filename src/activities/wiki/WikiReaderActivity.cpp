@@ -225,6 +225,9 @@ bool WikiReaderActivity::handleTap(int x, int y) {
     case wiki::HitArea::Picture:
       openPicture(best->target);
       return true;
+    case wiki::HitArea::Sidebar:
+      openSidebar(best->target);
+      return true;
   }
   return false;
 }
@@ -304,6 +307,14 @@ void WikiReaderActivity::openMenu() {
     rows.push_back(std::move(r));
   };
   if (!header_.toc.empty()) add(tr(STR_WIKI_CONTENTS), ACT_CONTENTS);
+  // The article's sidebars ("Part of a series on ..."), by title.
+  for (size_t i = 0; i < header_.sidebars.size() && i < 50; i++) {
+    add(header_.sidebars[i].title.c_str(), ACT_SIDEBAR + static_cast<int64_t>(i));
+  }
+  if (!header_.tables.empty()) {
+    const std::string tables = std::string(tr(STR_WIKI_TABLES)) + " (" + std::to_string(header_.tables.size()) + ")";
+    add(tables.c_str(), ACT_TABLES);
+  }
   bool links = false;
   for (const auto& a : page_.areas) links = links || a.kind == wiki::HitArea::Link;
   if (links) add(tr(STR_WIKI_LINKS), ACT_LINKS);
@@ -345,7 +356,13 @@ void WikiReaderActivity::openMenu() {
                              case ACT_HOME:
                                finish();
                                break;
+                             case ACT_TABLES:
+                               openTables();
+                               break;
                              default:
+                               if (chosen->value >= ACT_SIDEBAR) {
+                                 openSidebar(static_cast<uint32_t>(chosen->value - ACT_SIDEBAR));
+                               }
                                break;
                            }
                          });
@@ -465,6 +482,94 @@ void WikiReaderActivity::openRecent() {
       [this](const ActivityResult& result) {
         if (result.isCancelled) return;
         if (const auto* pick = std::get_if<IntervalResult>(&result.data)) follow(pick->value, 0, false);
+      });
+}
+
+void WikiReaderActivity::openSidebar(uint32_t index) {
+  if (header_.sidebars.empty()) return;
+  if (index >= header_.sidebars.size()) {
+    if (header_.sidebars.size() == 1) {
+      index = 0;
+    } else {
+      // Several: choose one first.
+      std::vector<WikiRow> rows;
+      for (size_t i = 0; i < header_.sidebars.size(); i++) {
+        WikiRow r;
+        r.label = header_.sidebars[i].title;
+        r.id = static_cast<int64_t>(i);
+        rows.push_back(std::move(r));
+      }
+      startActivityForResult(std::make_unique<WikiListActivity>(renderer, mappedInput, header_.title, std::move(rows)),
+                             [this](const ActivityResult& result) {
+                               if (result.isCancelled) return;
+                               if (const auto* chosen = std::get_if<IntervalResult>(&result.data)) {
+                                 openSidebar(static_cast<uint32_t>(chosen->value));
+                               }
+                             });
+      return;
+    }
+  }
+  xwa::StreamReader r;
+  std::vector<xwa::SidebarGroup> groups;
+  if (!r.open(session_->archive(), article_) || !xwa::readSidebar(r, header_, index, groups)) return;
+  // Headings as rows that do nothing; each link a row that opens it.
+  auto links = std::make_shared<std::vector<xwa::SidebarLink>>();
+  std::vector<WikiRow> rows;
+  for (auto& g : groups) {
+    if (!g.heading.empty()) {
+      WikiRow h;
+      h.label = g.heading;
+      h.header = true;
+      rows.push_back(std::move(h));
+    }
+    for (auto& l : g.links) {
+      WikiRow row;
+      row.label = l.label;
+      row.id = static_cast<int64_t>(links->size());
+      rows.push_back(std::move(row));
+      links->push_back(std::move(l));
+    }
+  }
+  startActivityForResult(
+      std::make_unique<WikiListActivity>(renderer, mappedInput, header_.sidebars[index].title, std::move(rows)),
+      [this, links](const ActivityResult& result) {
+        if (result.isCancelled) return;
+        const auto* chosen = std::get_if<IntervalResult>(&result.data);
+        if (!chosen || chosen->value >= links->size()) return;
+        const xwa::SidebarLink& l = (*links)[chosen->value];
+        follow(l.article, l.place, l.anchored);
+      });
+}
+
+void WikiReaderActivity::openTables() {
+  if (header_.tables.empty()) return;
+  xwa::StreamReader r;
+  if (!r.open(session_->archive(), article_)) return;
+  std::vector<WikiRow> rows;
+  for (uint32_t i = 0; i < header_.tables.size(); i++) {
+    xwa::TableInfo t;
+    WikiRow row;
+    char label[48];
+    snprintf(label, sizeof(label), "%s %u", tr(STR_WIKI_TABLE), static_cast<unsigned>(i + 1));
+    row.label = label;
+    if (xwa::readTable(r, header_, i, t)) {
+      // The caption, else the first header cells, tell tables apart.
+      std::string what = wiki::runText(r, t.captionPos, t.captionLen, 120);
+      for (const auto& c : t.cells) {
+        if (!what.empty() || c.row != 0) break;
+        what = wiki::runText(r, c.runPos, c.runLen, 60);
+      }
+      if (!what.empty()) row.label += ": " + what;
+      row.value = std::to_string(t.rows) + " \xC3\x97 " + std::to_string(t.cols);
+    }
+    row.id = static_cast<int64_t>(i);
+    rows.push_back(std::move(row));
+  }
+  startActivityForResult(
+      std::make_unique<WikiListActivity>(renderer, mappedInput, tr(STR_WIKI_TABLES), std::move(rows)),
+      [this](const ActivityResult& result) {
+        if (result.isCancelled) return;
+        if (const auto* chosen = std::get_if<IntervalResult>(&result.data)) openTable(chosen->value);
       });
 }
 

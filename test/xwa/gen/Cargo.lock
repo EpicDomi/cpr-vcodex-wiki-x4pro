@@ -276,7 +276,7 @@ dependencies = [
 [[package]]
 name = "xwa-format"
 version = "0.1.0"
-source = "git+https://github.com/EpicDomi/xwa-tool?rev=d9712ae9472b070a9988335f8dd57992611915d4#d9712ae9472b070a9988335f8dd57992611915d4"
+source = "git+https://github.com/EpicDomi/xwa-tool?rev=bb7ec27ca1028d4fa1e5427ffd91250431948dfa#bb7ec27ca1028d4fa1e5427ffd91250431948dfa"
 dependencies = [
  "caseless",
  "crc32fast",

@@ -10,7 +10,7 @@ infobox, formula, image, search and anchor case the format has.
 
 The archives hold 422 articles: one with every block and inline kind
 (including both kinds of links, an infobox, two tables, formulas with every
-item kind, figures, a gallery and icons), titles in several scripts for
+item kind, figures, a gallery, icons, a tree and two sidebars), titles in several scripts for
 search folding (Latin with accents, ß/ẞ, Devanagari, Japanese kana, Hangul,
 Arabic and Hebrew with marks), DAYS entries (including February 29), a
 disambiguation page, redirects with and without anchors, and 400 filler

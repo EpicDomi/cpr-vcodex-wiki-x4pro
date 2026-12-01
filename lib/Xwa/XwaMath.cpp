@@ -129,15 +129,22 @@ void Rasterizer::add(float ax, float ay, float bx, float by) {
 
 void Rasterizer::moveTo(float x, float y) {
   close();
-  startX_ = curX_ = x;
-  startY_ = curY_ = y;
+  startX_ = curX_ = emitX_ = x;
+  startY_ = curY_ = emitY_ = y;
   open_ = true;
 }
 
 void Rasterizer::lineTo(float x, float y) {
-  add(curX_, curY_, x, y);
   curX_ = x;
   curY_ = y;
+  // Points closer than a third of a pixel to the last edge's end merge into
+  // the next edge: detailed outlines drawn small (Seal script glyphs have
+  // up to 2,000 commands) then cost a few hundred edges, not thousands,
+  // and the coverage changes by far less than one grey level.
+  if (std::fabs(x - emitX_) + std::fabs(y - emitY_) < 0.33f) return;
+  add(emitX_, emitY_, x, y);
+  emitX_ = x;
+  emitY_ = y;
 }
 
 void Rasterizer::quadTo(float cx, float cy, float x, float y) {
@@ -172,9 +179,9 @@ void Rasterizer::cubicTo(float c1x, float c1y, float c2x, float c2y, float x, fl
 }
 
 void Rasterizer::close() {
-  if (open_ && (curX_ != startX_ || curY_ != startY_)) add(curX_, curY_, startX_, startY_);
-  curX_ = startX_;
-  curY_ = startY_;
+  if (open_ && (emitX_ != startX_ || emitY_ != startY_)) add(emitX_, emitY_, startX_, startY_);
+  curX_ = emitX_ = startX_;
+  curY_ = emitY_ = startY_;
   open_ = false;
 }
 

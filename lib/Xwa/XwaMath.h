@@ -65,6 +65,7 @@ class Rasterizer {
   int w_ = 0;
   int h_ = 0;
   float startX_ = 0, startY_ = 0, curX_ = 0, curY_ = 0;
+  float emitX_ = 0, emitY_ = 0;  // where the last edge added ends
   bool open_ = false;
   std::vector<Line> lines_;
   std::vector<float> acc_;

@@ -2,6 +2,8 @@
 
 #include <I18n.h>
 
+#include <algorithm>
+
 namespace {
 constexpr size_t LIVE_ROWS = 8;
 constexpr size_t BEST_ROWS = 12;
@@ -35,7 +37,23 @@ void WikiSearch::update(const std::string& text) {
     return;
   }
   index.popular(key, LIVE_ROWS, hits_);
+  exactFirst(text, hits_, LIVE_ROWS);
   for (const auto& h : hits_) details_.push_back(detailFor(h));
+}
+
+// A title that matches what was typed comes first, however much less read
+// it is than longer titles or redirects ("Lion" before "Lion City").
+void WikiSearch::exactFirst(const std::string& text, std::vector<xwa::Hit>& hits, size_t limit) {
+  xwa::Hit exact;
+  if (!session_->index().find(text, exact)) return;
+  for (size_t i = 0; i < hits.size(); i++) {
+    if (hits[i].article == exact.article && hits[i].display == exact.display) {
+      std::rotate(hits.begin(), hits.begin() + static_cast<long>(i), hits.begin() + static_cast<long>(i) + 1);
+      return;
+    }
+  }
+  hits.insert(hits.begin(), std::move(exact));
+  if (hits.size() > limit) hits.resize(limit);
 }
 
 void WikiSearch::listAll(const std::string& text, std::vector<WikiRow>& rows, std::vector<xwa::Hit>& hits) {
@@ -47,6 +65,7 @@ void WikiSearch::listAll(const std::string& text, std::vector<WikiRow>& rows, st
   if (!index.fold(text.c_str(), key_)) return;
   std::vector<xwa::Hit> best;
   index.popular(key_, BEST_ROWS, best);
+  exactFirst(text, best, BEST_ROWS);
   if (!best.empty()) {
     WikiRow h;
     h.label = tr(STR_WIKI_BEST_MATCHES);

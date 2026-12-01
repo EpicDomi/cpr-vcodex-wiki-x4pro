@@ -29,6 +29,7 @@ class WikiSearch final : public KeyboardSuggestions {
 
  private:
   std::string detailFor(const xwa::Hit& h) const;
+  void exactFirst(const std::string& text, std::vector<xwa::Hit>& hits, size_t limit);
 
   std::shared_ptr<WikiSession> session_;
   std::vector<xwa::Hit> hits_;

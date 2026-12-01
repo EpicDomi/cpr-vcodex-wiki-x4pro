@@ -55,12 +55,13 @@ struct DrawItem {
 
 // Something on the page that responds to a tap.
 struct HitArea {
-  enum Kind : uint8_t { Link, Table, Picture };
+  enum Kind : uint8_t { Link, Table, Picture, Sidebar };
   Kind kind = Link;
   bool anchored = false;  // Link: `place` is an anchor hash, else a section
   int16_t x = 0, y = 0, w = 0, h = 0;
   uint16_t group = 0;   // areas of one link share a group (it may wrap)
-  uint32_t target = 0;  // Link: article; Table: table index; Picture: image id
+  uint32_t target = 0;  // Link: article; Table: table index; Picture: image id;
+                        // Sidebar: its index, or UINT32_MAX for a choice of them
   uint32_t place = 0;
 };
 
@@ -149,6 +150,7 @@ class Layout {
   bool layBlock(const Cursor& at, const xwa::BlockItem& b, BlockLines& out);
   bool layInfobox(int16_t x, int16_t w, BlockLines& out);
   bool layGallery(const xwa::BlockItem& b, int16_t x, int16_t w, BlockLines& out);
+  bool layTree(const xwa::BlockItem& b, int16_t x, int16_t w, BlockLines& out);
   bool layTablePlaceholder(uint32_t index, int16_t x, int16_t w, BlockLines& out);
   void layPicture(uint32_t image, int16_t x, int16_t w, int16_t maxH, BlockLines& out) const;
   void layFormula(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines& out);

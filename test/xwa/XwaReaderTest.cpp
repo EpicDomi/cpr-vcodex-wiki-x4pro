@@ -260,6 +260,25 @@ class Dumper {
           }
           break;
         }
+        case block_op::TREE: {
+          o += pad + "TREE " + run(r, b.runPos, b.runLen) + "\n";
+          ASSERT_TRUE(r.seek(b.dataPos));
+          // Pre-order: the depth of the next node comes from a stack of
+          // children still to read at each level.
+          std::vector<uint32_t> open;
+          for (uint32_t i = 0; i < b.value; i++) {
+            TreeNodeItem n;
+            ASSERT_TRUE(readTreeNode(r, n));
+            const uint32_t back = r.pos();
+            o += pad + fmt("  NODE d=%zu c=%u ", open.size() + 1, n.children) + run(r, n.labelPos, n.labelLen) + " | " +
+                 run(r, n.subPos, n.subLen) + " | " + run(r, n.leafPos, n.leafLen) + "\n";
+            ASSERT_TRUE(r.seek(back));
+            if (!open.empty()) open.back()--;
+            if (n.children > 0) open.push_back(n.children);
+            while (!open.empty() && open.back() == 0) open.pop_back();
+          }
+          break;
+        }
         default:
           ADD_FAILURE() << "block op " << int(b.op);
       }
@@ -302,6 +321,7 @@ class Dumper {
       o += "\n";
       o += h.hasInfobox ? fmt("INFOBOX %u\n", h.infobox) : std::string("INFOBOX -\n");
       for (const auto& a : h.anchors) o += fmt("ANCHOR %08x %u\n", a.hash, a.section);
+      for (const auto& sb : h.sidebars) o += fmt("SIDEBARREF %u ", sb.pos) + esc(sb.title) + "\n";
       o += "BODY\n";
       blocks(o, r, h);
       for (uint32_t i = 0; i < h.tables.size(); i++) {
@@ -330,6 +350,18 @@ class Dumper {
               break;
             default:
               o += "  IFULL " + run(r, row.runPos, row.runLen) + "\n";
+          }
+        }
+      }
+      for (uint32_t i = 0; i < h.sidebars.size(); i++) {
+        std::vector<SidebarGroup> groups;
+        EXPECT_TRUE(readSidebar(r, h, i, groups));
+        o += fmt("SIDEBAR %u ", i) + esc(h.sidebars[i].title) + "\n";
+        for (const auto& g : groups) {
+          o += "  SGROUP " + esc(g.heading) + "\n";
+          for (const auto& l : g.links) {
+            o +=
+                fmt(l.anchored ? "    SLINK %u a%08x " : "    SLINK %u s%u ", l.article, l.place) + esc(l.label) + "\n";
           }
         }
       }
@@ -528,20 +560,20 @@ TEST(XwaOpen, RefusesWhatItCannotRead) {
   EXPECT_EQ(openBytes(b), Status::Incomplete);
 
   b = good;
-  b.push_back(0);
-  EXPECT_EQ(openBytes(b), Status::Damaged);
+  b.resize(b.size() + 5000, 0xAB);  // bytes after file_size are not the archive's (spec 2)
+  EXPECT_EQ(openBytes(b), Status::Ok);
 
   b = good;
   b[100] ^= 1;  // superblock bit flip
   EXPECT_EQ(openBytes(b), Status::Damaged);
 
   b = good;
-  b[10] = 3;  // version 0.3
+  b[10] = 4;  // version 0.4
   resealSuperblock(b);
   EXPECT_EQ(openBytes(b), Status::TooOld);
 
   b = good;
-  b[10] = 5;  // version 0.5
+  b[10] = 6;  // version 0.6
   resealSuperblock(b);
   EXPECT_EQ(openBytes(b), Status::TooNew);
 
@@ -670,6 +702,26 @@ TEST(XwaRaster, HalfPixelEdgesAreGrey) {
   EXPECT_EQ(c.at(3, 3), 255);
   EXPECT_NEAR(c.at(5, 5), 64, 1);
   EXPECT_NEAR(c.ink(), 9.0, 0.02);
+}
+
+TEST(XwaRaster, ManyTinyEdgesKeepTheArea) {
+  // A circle of radius 10 px drawn with 2,000 edges a few hundredths of a
+  // pixel long, as detailed outlines drawn small are: merging them must not
+  // change the area beyond a fraction of a pixel.
+  Canvas c(32, 32);
+  Rasterizer r;
+  ASSERT_TRUE(r.begin(0, 0, 32, 32));
+  const int n = 2000;
+  r.moveTo(26, 16);
+  for (int i = 1; i < n; i++) {
+    const double a = 2 * M_PI * i / n;
+    r.lineTo(static_cast<float>(16 + 10 * std::cos(a)), static_cast<float>(16 + 10 * std::sin(a)));
+  }
+  r.close();
+  r.fill(Canvas::put, &c);
+  EXPECT_NEAR(c.ink(), M_PI * 100, 1.0);
+  EXPECT_EQ(c.at(16, 16), 255);
+  EXPECT_EQ(c.at(2, 2), 0);
 }
 
 TEST(XwaRaster, NonzeroWinding) {
@@ -814,9 +866,21 @@ void walk(Archive& ar) {
     StreamReader r;
     ArticleHeader h;
     if (!r.open(ar, id) || !readHeader(r, h)) continue;
+    for (uint32_t i = 0; i < h.sidebars.size(); i++) {
+      std::vector<SidebarGroup> groups;
+      readSidebar(r, h, i, groups);
+    }
     r.seek(h.bodyStart);
     BlockItem b;
     for (int guard = 0; guard < 100000 && readBlock(r, h.bodyEnd(), b) && b.op != 0; guard++) {
+      if (b.op == block_op::TREE) {
+        const uint32_t back = r.pos();
+        r.seek(b.dataPos);
+        TreeNodeItem n;
+        for (uint32_t i = 0; i < b.value && readTreeNode(r, n); i++) {
+        }
+        r.seek(back);
+      }
       if (b.runLen) {
         r.seek(b.runPos);
         InlineItem it;

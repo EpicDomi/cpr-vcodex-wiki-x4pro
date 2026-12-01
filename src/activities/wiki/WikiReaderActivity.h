@@ -43,6 +43,8 @@ class WikiReaderActivity final : public Activity {
     ACT_RECENT,
     ACT_RANDOM,
     ACT_HOME,
+    ACT_TABLES,
+    ACT_SIDEBAR = 1000,  // + the sidebar's index
   };
 
   bool open(const Target& target);
@@ -58,6 +60,10 @@ class WikiReaderActivity final : public Activity {
   void openMenu();
   void openContents();
   void openLinks();
+  // A sidebar's links (spec 7.5); with `index` out of range, a choice of
+  // the article's sidebars first.
+  void openSidebar(uint32_t index);
+  void openTables();
   void openSearch();
   void openRecent();
   void openTable(uint32_t index);
