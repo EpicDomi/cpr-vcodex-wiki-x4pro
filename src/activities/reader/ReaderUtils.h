@@ -17,6 +17,8 @@
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "activities/ActivityManager.h"
+#include "fork/ReaderLightControls.h"
+#include "fork/ReaderSideButtons.h"
 
 namespace ReaderUtils {
 
@@ -91,12 +93,21 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
     if (usePress) return input.wasPressed(button);
     return input.wasLongPressed(button, SKIP_HOLD_MS) || input.wasReleased(button);
   };
-  const bool prev =
-      tiltPrev || (pageButtonTriggered(MappedInputManager::Button::PageBack) || pageButtonTriggered(prevButton));
+  // Fork: remapped side buttons (src/fork/ReaderSideButtons) replace the stock
+  // PageBack / PageForward mapping for this pass; otherwise it runs as before.
+  const auto sideEvents = readersidebuttons::pageEvents();
+  bool sidePrev = false;
+  bool sideNext = false;
+  if (sideEvents.handled) {
+    readersidebuttons::resolve(sideEvents, input.isNavDirectionSwapped(), sidePrev, sideNext);
+  } else {
+    sidePrev = pageButtonTriggered(MappedInputManager::Button::PageBack);
+    sideNext = pageButtonTriggered(MappedInputManager::Button::PageForward);
+  }
+  const bool prev = tiltPrev || sidePrev || pageButtonTriggered(prevButton);
   const bool powerTurn = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN &&
                          input.wasReleased(MappedInputManager::Button::Power);
-  const bool next = input.homeButtonAction() == HomeButtonAction::NextPage || tiltNext ||
-                    pageButtonTriggered(MappedInputManager::Button::PageForward) || powerTurn ||
+  const bool next = input.homeButtonAction() == HomeButtonAction::NextPage || tiltNext || sideNext || powerTurn ||
                     pageButtonTriggered(nextButton);
   return {prev, next, tiltPrev || tiltNext};
 }
