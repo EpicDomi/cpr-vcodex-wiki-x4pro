@@ -78,6 +78,60 @@ notes differ from the upstream rules above, these notes win for this fork.
   workarounds) were deliberately removed; do not re-import them with wiki
   updates. `src/activities/wiki/` keeps Metske's formatting and is excluded from
   the CI clang-format check.
+- Fork-only features outside the wiki live in `src/fork/` and `lib/PerfLog/`,
+  again with one-line hooks in upstream files (each marked `Fork:`):
+  - Reader light controls (`src/fork/ReaderLightControls`): in a book, a
+    vertical slide along the left screen edge sets brightness and along the
+    right edge sets warmth. Hooks: the three reader `loop()`s. Setting
+    `readerEdgeLightSlide`. The slide idea and scale follow CrossInk
+    (`uxjulia/crossink`, MIT).
+  - Reader side-button actions (`src/fork/ReaderSideButtons`,
+    `src/fork/SideButtonSettingsActivity`): tap, double-tap and long-press
+    actions for the left (`BTN_UP`) and right (`BTN_DOWN`) side buttons while
+    a book page is on screen, modelled on the Home button gestures. Non-page
+    actions are injected into the Home-key action channel by
+    `MappedInputManager::applyReaderSideButtons()`, which `main.cpp` calls
+    right after `update()`; it is deliberately not inside `update()`, which
+    `test/button_press_navigation` extracts. Page actions come back through
+    `ReaderUtils::detectPageTurn`. With every row on Default the module is
+    inert and the stock mapping runs. Settings `side{Left,Right}{Tap,
+    DoubleTap,LongPress}Action`.
+  - Reading stats and Wi-Fi on touch boards. Wi-Fi screens empty the stats
+    from memory (`NetworkMemory::prepareBeforeNetwork`) and rely on the
+    `silentRestart()` reboot at exit to reload them, but touch boards skip
+    that reboot (`finishWifiSessionWithoutRestart`). Upstream never reloaded
+    there, so the next save replaced `reading_stats.json` with the emptied
+    copy. Three guards, keep all of them through merges: the reload in
+    `finishWifiSessionWithoutRestart`, the main-loop safety net (released
+    and Wi-Fi off), and `ReadingStatsStore::releasedForNetwork`, which blocks
+    saves of the main file while released and reloads on `beginSession`.
+  - Wiki screens on touch boards: the drawn four-button hint bar is live
+    (`WikiGUI::hintButtonAt`): a tap acts like the key it labels and a hold
+    like the key's hold action (search: hold Back = "Choose .img file", also
+    in the "..." menu; reader: hold Back = back to search).
+  - On the carousel home a horizontal swipe that starts on the covers or the
+    icon strip is never treated as the Back swipe (stock Home maps Back to
+    "resume the latest book").
+  - Timing log (`lib/PerfLog`, `src/fork/PerfLogWriter`): with the System
+    setting `timingLog` on, input, activity enter/exit, render and panel
+    refresh times are appended to `/.crosspoint/cpr-vcodex-logs/timing.log`
+    while idle. Hooks: `main.cpp`, `Activity.cpp`,
+    `ActivityManager::renderTaskLoop`, and the `GfxRenderer` display calls.
+    Do not hook the `ActivityManager` methods that
+    `test/activity_lifecycle` extracts.
+  - `HomeActivity::render` clears the framebuffer only in the cover-grid
+    branch (upstream clears unconditionally, which blanks the Lyra Carousel).
+    The carousel's reuse of the frame already in the framebuffer is guarded by
+    a framebuffer fingerprint, so a screen drawn over Home (the light panel)
+    forces a reload instead of leaving its pixels behind.
+  - Lyra Carousel home, touch: a horizontal swipe moves the row under the
+    finger whichever row has focus. On the covers it steps one book; on the
+    icon strip it pages by a full window (`MappedInputManager::wasSwipeStart`).
+  - A new setting needs a row in two places: `SettingsActivity.cpp`
+    (`build*Settings`, the on-device menu) and `SettingsList.cpp` (the web
+    settings page), plus the field, the `JsonSettingsIO.cpp` load/save lines
+    and the string in `english.yaml`. Check the on-device menu in the
+    simulator; the first build of the light settings missed it.
 - `ci.yml` uploads X4 Pro binaries as CI artifacts with one-day retention for
   the owner's USB-recoverable device. Do not attach X4 Pro binaries to releases,
   Pages, or the auto-flash manifest without an explicit request from the owner
