@@ -233,6 +233,22 @@ void zipColumns(const BlockLines* columns, const int16_t* xs, int count, BlockLi
   }
 }
 
+std::string foldForFind(std::string text) {
+  for (char& c : text) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    } else if (c == '\t' || c == '\n' || c == '\r') {
+      c = ' ';
+    }
+  }
+  return text;
+}
+
+size_t findFolded(const std::string& hay, const std::string& needle, size_t from) {
+  if (needle.empty()) return std::string::npos;
+  return hay.find(needle, from);
+}
+
 std::string runText(xwa::StreamReader& r, uint32_t pos, uint32_t len, size_t maxBytes) {
   std::string out;
   if (!r.seek(pos)) return out;
@@ -962,6 +978,36 @@ void Layout::applyStructure(Cursor& c, const xwa::BlockItem& b) const {
     default:
       break;
   }
+}
+
+int Layout::matchLine(uint32_t block, const std::string& needle, uint32_t nth) {
+  xwa::BlockItem b;
+  if (needle.empty() || !reader_.seek(block) || !xwa::readBlock(reader_, header_.bodyEnd(), b) || b.op == 0) {
+    return -1;
+  }
+  Cursor c;
+  c.block = block;
+  BlockLines lines;
+  if (!layBlock(c, b, lines)) return -1;
+  // The block's words line by line, as the page shows them.
+  std::string all;
+  std::vector<size_t> starts;
+  for (const Line& ln : lines.lines) {
+    starts.push_back(all.size());
+    for (uint16_t k = 0; k < ln.items; k++) {
+      const DrawItem& it = lines.items[ln.item + k];
+      if (!it.hasText()) continue;
+      all.append(lines.text.c_str() + it.a, it.b);
+      all += ' ';
+    }
+  }
+  all = foldForFind(all);
+  size_t at = findFolded(all, needle);
+  for (uint32_t i = 0; i < nth && at != std::string::npos; i++) at = findFolded(all, needle, at + 1);
+  if (at == std::string::npos) return -1;
+  int line = 0;
+  while (line + 1 < static_cast<int>(starts.size()) && starts[line + 1] <= at) line++;
+  return line;
 }
 
 bool Layout::flowRun(uint32_t pos, uint32_t len, uint8_t font, uint8_t style, int16_t width, uint8_t align,

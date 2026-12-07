@@ -64,7 +64,7 @@ void WikiListActivity::buildScreen(UiScreen& screen) {
   props.count = static_cast<uint16_t>(items_.size());
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
-  props.labelText.maxLines = 3;
+  props.labelText.maxLines = 2;
   syncListViewport(screen, props);
   screen.list(props);
 }

@@ -302,6 +302,10 @@ std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry) {
                           {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
                            StrId::STR_INVERTED_TAP, StrId::STR_DISABLED},
                           "previousPageGesture", StrId::STR_CAT_CONTROLS),
+        // Fork: page-turn swipe direction (ReaderUtils::detectTouchPageTurn).
+        SettingInfo::Enum(StrId::STR_PAGE_SWIPE_DIRECTION, &CrossPointSettings::pageSwipeVertical,
+                          {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}, "pageSwipeVertical",
+                          StrId::STR_CAT_CONTROLS),
         // Persisted under the legacy "tapForReaderMenu" key: old saves map
         // 0 = Off, 1 = Tap.
         SettingInfo::Enum(StrId::STR_SHOW_READER_MENU, &CrossPointSettings::showReaderMenu,

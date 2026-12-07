@@ -269,6 +269,9 @@ std::vector<SettingInfo> buildControlsSettings() {
     v.push_back(SettingInfo::Enum(StrId::STR_PREV_PAGE_GESTURE, &CrossPointSettings::previousPageGesture,
                                   {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
                                    StrId::STR_INVERTED_TAP, StrId::STR_DISABLED}));
+    // Fork: page-turn swipe direction.
+    v.push_back(SettingInfo::Enum(StrId::STR_PAGE_SWIPE_DIRECTION, &CrossPointSettings::pageSwipeVertical,
+                                  {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
   }
   // The reader-menu gesture choice only makes sense where the menu stays
   // reachable without the tap and the bottom edge is free (the capacitive

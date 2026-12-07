@@ -425,6 +425,9 @@ class CrossPointSettings {
   // Fork (X4 Pro, src/fork/ReaderLightControls): in a book, slide the left
   // screen edge for brightness and the right edge for warmth.
   uint8_t readerEdgeLightSlide = 1;
+  // Fork (ReaderUtils::detectTouchPageTurn): page-turn swipes go
+  // left/right (0, stock) or up/down (1: up = next page).
+  uint8_t pageSwipeVertical = 0;
   // Fork (src/fork/ReaderSideButtons): per-gesture actions for the two side
   // buttons in a book; 0 = Default (stock page turn / nothing on double tap).
   uint8_t sideLeftTapAction = 0;

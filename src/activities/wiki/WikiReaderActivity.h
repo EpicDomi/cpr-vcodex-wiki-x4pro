@@ -44,6 +44,8 @@ class WikiReaderActivity final : public Activity {
     ACT_RANDOM,
     ACT_HOME,
     ACT_TABLES,
+    ACT_FIND,
+    ACT_FIND_NEXT,
     ACT_SIDEBAR = 1000,  // + the sidebar's index
   };
 
@@ -58,12 +60,27 @@ class WikiReaderActivity final : public Activity {
   void computeViewport();
 
   void openMenu();
+  // Whether the list about to open was chosen in the article menu (its Back
+  // then returns to the menu); reading it clears it.
+  bool takeFromMenu() {
+    const bool m = fromMenu_;
+    fromMenu_ = false;
+    return m;
+  }
   void openContents();
   void openLinks();
   // A sidebar's links (spec 7.5); with `index` out of range, a choice of
   // the article's sidebars first.
   void openSidebar(uint32_t index);
   void openTables();
+  // Find in article: the matches of a text in the body, their list, and a
+  // jump to the page of one (its words then highlighted).
+  void openFind();
+  void runFind(const std::string& text);
+  void showMatch(int index);
+  void drawMatches() const;
+  bool pageHasPictures() const;
+  void displayPicturePage(bool full);
   void openSearch();
   void openRecent();
   void openTable(uint32_t index);
@@ -93,6 +110,15 @@ class WikiReaderActivity final : public Activity {
   static constexpr size_t GLYPH_PIXMAP_BUDGET = 24u << 10;
 #endif
   bool pixmapsReady_ = false;
+  bool fromMenu_ = false;
+  struct FindHit {
+    uint32_t block = 0;  // stream position of the block holding it
+    uint32_t nth = 0;    // which occurrence in the block
+    std::string snippet;
+  };
+  std::string find_;  // folded; empty when nothing is being found
+  std::vector<FindHit> findHits_;
+  int findIndex_ = -1;
   bool failed_ = false;
 
   int marginTop_ = 0;
