@@ -1,6 +1,8 @@
 #include "WikiSource.h"
 
+#include <Arduino.h>
 #include <Logging.h>
+#include <PerfLog.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -103,8 +105,13 @@ void WikiSource::close() {
 bool WikiSource::read(uint64_t offset, void* buf, size_t len) {
   if (!open_ || offset > size_ || len > size_ - offset) return false;
   if (len == 0) return true;
-  if (!extents_.empty()) return readDirect(offset, static_cast<uint8_t*>(buf), len);
-  return readFile(offset, buf, len);
+  const uint32_t started = millis();
+  const bool ok = !extents_.empty() ? readDirect(offset, static_cast<uint8_t*>(buf), len) : readFile(offset, buf, len);
+  // Timing log: card reads that took long (a read is normally a few ms).
+  const uint32_t took = millis() - started;
+  if (took >= 20)
+    perflog::add(extents_.empty() ? "wiki.fileread" : "wiki.cardread", started, took, static_cast<int32_t>(len / 1024));
+  return ok;
 }
 
 bool WikiSource::readFile(uint64_t offset, void* buf, size_t len) {

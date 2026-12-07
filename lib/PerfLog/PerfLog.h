@@ -25,6 +25,8 @@ void mark(const char* tag, int32_t value = 0);
 void markNamed(const char* prefix, const char* name);
 // Instant "input" event, at most one every 250 ms.
 void markInput();
+// An event timed by the caller (to record only the slow ones of many).
+void add(const char* tag, uint32_t startMs, uint32_t durationMs, int32_t value = 0);
 
 // Records the tag with the elapsed time when it goes out of scope.
 class Scope {

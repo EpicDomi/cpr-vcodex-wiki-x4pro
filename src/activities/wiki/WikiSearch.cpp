@@ -1,6 +1,7 @@
 #include "WikiSearch.h"
 
 #include <I18n.h>
+#include <PerfLog.h>
 
 #include <algorithm>
 
@@ -20,6 +21,7 @@ std::string WikiSearch::detailFor(const xwa::Hit& h) const {
 }
 
 void WikiSearch::update(const std::string& text) {
+  perflog::Scope timing("wiki.search", static_cast<int32_t>(text.size()));
   hits_.clear();
   details_.clear();
   xwa::TitleIndex& index = session_->index();

@@ -1,10 +1,12 @@
 #include "WikiLayout.h"
 
+#include <Arduino.h>
 #include <BidiUtils.h>
 #include <EpdFontFamily.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <PerfLog.h>
 #include <XwaMath.h>
 
 #include <algorithm>
@@ -397,6 +399,22 @@ class Flow {
                                                       static_cast<EpdFontFamily::Style>(a.style), st_.tracking));
   }
 
+  // An SD-card reading font knows only the characters loaded so far:
+  // measuring any other one reads the card, a glyph at a time. Load the
+  // text's characters in one pass first, as the book reader does per
+  // paragraph (the loaded widths persist, so this is cheap after the first
+  // pages).
+  void warmSdFont(const char* s, size_t n, uint8_t font, uint8_t style) const {
+    const int id = fontId(font);
+    if (!rend_.isSdCardFont(id)) return;
+    const uint32_t started = millis();
+    std::string text(s, n);
+    text += "-";  // the hyphen hyphenation adds
+    rend_.ensureSdCardFontReady(id, text.c_str(), static_cast<uint8_t>(1u << (style & 3)));
+    const uint32_t took = millis() - started;
+    if (took >= 20) perflog::add("wiki.sdfont", started, took, static_cast<int32_t>(n));
+  }
+
   // Whether a character comes from the archive's fallback font: the
   // reader's font lacks it and FONT has it (spec 10).
   bool fromFallback(uint32_t cp, uint8_t font, uint8_t style) const {
@@ -444,6 +462,7 @@ class Flow {
   }
 
   void addText(const char* s, size_t n, uint8_t font, uint8_t style, uint16_t link) {
+    warmSdFont(s, n, font, style);
     if (!rtlKnown_) {
       rtlKnown_ = true;
       std::string probe(s, std::min<size_t>(n, 64));
@@ -1030,6 +1049,7 @@ bool Layout::layPre(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines
   std::string text(len, '\0');
   if (len && (!reader_.seek(pos) || !reader_.bytes(&text[0], len))) return false;
   const int font = style_.id[FONT_SMALL];
+  if (renderer_.isSdCardFont(font)) renderer_.ensureSdCardFontReady(font, text.c_str(), 0x01);
   const int16_t lh = style_.lineHeight[FONT_SMALL];
   xwa::FallbackFont* fallback = session_.fallback();
   // Calls fn(offset, length, fromFallback) for each run of `s` that one font

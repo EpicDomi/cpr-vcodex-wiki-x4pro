@@ -4,6 +4,7 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <PerfLog.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -55,6 +56,7 @@ WikiSession::~WikiSession() {
 std::shared_ptr<WikiSession> WikiSession::current() { return sessionSlot().lock(); }
 
 std::shared_ptr<WikiSession> WikiSession::open(const std::string& path, xwa::Status& status) {
+  perflog::Scope timing("wiki.open");
   if (auto existing = current()) {
     if (existing->path_ == path) {
       status = xwa::Status::Ok;
@@ -104,6 +106,7 @@ xwa::GlyphTable* WikiSession::glyphs() {
 xwa::FallbackFont* WikiSession::fallback() {
   if (!fallbackTried_) {
     fallbackTried_ = true;
+    perflog::Scope timing("wiki.font");
     fallback_.open(archive_);
   }
   return fallback_.isOpen() ? &fallback_ : nullptr;

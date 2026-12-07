@@ -5,6 +5,7 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <PerfLog.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -85,6 +86,7 @@ void WikiReaderActivity::remember() {
 }
 
 bool WikiReaderActivity::open(const Target& target) {
+  perflog::Scope timing("wiki.article", static_cast<int32_t>(target.place.article));
   failed_ = false;
   pixmaps_.clear();
   pixmapsReady_ = false;
@@ -136,6 +138,7 @@ bool WikiReaderActivity::open(const Target& target) {
 }
 
 void WikiReaderActivity::showPage(int index) {
+  perflog::Scope timing("wiki.page", index);
   pageIndex_ = std::max(0, std::min(index, static_cast<int>(pages_.size()) - 1));
   pixmaps_.clear();
   pixmapsReady_ = false;
@@ -158,7 +161,12 @@ bool WikiReaderActivity::paginateOne() {
   if (counted_ || !layout_) return false;
   wiki::Page tmp;
   wiki::Cursor next;
-  if (!layout_->page(pages_.back(), tmp, next) || next.end) {
+  const uint32_t started = millis();
+  const bool laid = layout_->page(pages_.back(), tmp, next);
+  // Timing log: background page counting that held the screen for long.
+  const uint32_t took = millis() - started;
+  if (took >= 150) perflog::add("wiki.count", started, took, static_cast<int32_t>(pages_.size()));
+  if (!laid || next.end) {
     counted_ = true;
   } else {
     pages_.push_back(next);
@@ -593,6 +601,7 @@ void WikiReaderActivity::openPicture(uint32_t image) {
 void WikiReaderActivity::preparePixmaps() {
   if (pixmapsReady_) return;
   pixmapsReady_ = true;
+  perflog::Scope timing("wiki.pictures", static_cast<int32_t>(page_.items.size()));
   pixmaps_.clear();
   pixmaps_.resize(page_.items.size());
   size_t glyphBytes = 0;
