@@ -88,6 +88,7 @@ void WikiReaderActivity::remember() {
 }
 
 bool WikiReaderActivity::open(const Target& target) {
+  aheadIndex_ = -1;
   perflog::Scope timing("wiki.article", static_cast<int32_t>(target.place.article));
   failed_ = false;
   pixmaps_.clear();
@@ -151,10 +152,15 @@ void WikiReaderActivity::showPage(int index) {
   pixmaps_.clear();
   pixmapsReady_ = false;
   wiki::Cursor next;
-  if (!layout_ || !layout_->page(pages_[pageIndex_], page_, next)) {
+  if (pageIndex_ == aheadIndex_ && layout_) {
+    // Laid out ahead while the page before was read.
+    page_ = std::move(ahead_);
+    next = aheadNext_;
+  } else if (!layout_ || !layout_->page(pages_[pageIndex_], page_, next)) {
     failed_ = true;
     return;
   }
+  aheadIndex_ = -1;
   // The page's end is the next page's start: record it if it is new.
   if (pageIndex_ + 1 == static_cast<int>(pages_.size())) {
     if (next.end) {
@@ -163,6 +169,26 @@ void WikiReaderActivity::showPage(int index) {
       pages_.push_back(next);
     }
   }
+}
+
+void WikiReaderActivity::prepareAhead() {
+  const int index = pageIndex_ + 1;
+  aheadIndex_ = index;  // tried, whatever the outcome
+  ahead_.clear();
+  if (!layout_->page(pages_[index], ahead_, aheadNext_)) {
+    aheadIndex_ = -2;
+    return;
+  }
+  auto* fcm = renderer.getFontCacheManager();
+  if (!fcm) return;
+  const uint32_t started = millis();
+  auto scope = fcm->createPrewarmScope();
+  for (const auto& it : ahead_.items) {
+    if (it.kind != wiki::DrawItem::Text) continue;
+    fcm->recordText(ahead_.text.c_str() + it.a, style_.id[it.font], static_cast<EpdFontFamily::Style>(it.style));
+  }
+  scope.endScanAndPrewarm();
+  perflog::add("wiki.ahead", started, millis() - started, index);
 }
 
 bool WikiReaderActivity::paginateOne() {
@@ -293,7 +319,8 @@ void WikiReaderActivity::loop() {
     return;
   }
 
-  const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput);
+  const auto touch =
+      ReaderUtils::detectTouchPageTurn(renderer, mappedInput, false, SETTINGS.wikiPageSwipeVertical != 0 ? 1 : 0);
   auto [prev, next, fromTilt] = ReaderUtils::detectPageTurn(mappedInput);
   (void)fromTilt;
   prev = prev || touch.prev;
@@ -302,6 +329,19 @@ void WikiReaderActivity::loop() {
     RenderLock lock(*this);
     if (turn(next ? 1 : -1)) requestUpdate();
     return;
+  }
+
+  // Idle, once the page is on screen: lay out the next page and load its
+  // letters from an SD-card font, so turning to it waits for neither (the
+  // book reader does the same).
+  if (aheadIndex_ != pageIndex_ + 1 && !failed_ && layout_ && pageIndex_ + 1 < static_cast<int>(pages_.size()) &&
+      lastRenderMs_ != 0 && millis() - lastRenderMs_ > 400) {
+    // Only when the screen is free: a page still drawing is not waited for.
+    RenderLock lock(RenderLock::Mode::Try);
+    if (lock.ownsLock()) {
+      prepareAhead();
+      return;
+    }
   }
 
   // Idle: count one more page, so the page total is known soon.
@@ -759,6 +799,7 @@ void WikiReaderActivity::preparePixmaps() {
   perflog::Scope timing("wiki.pictures", static_cast<int32_t>(page_.items.size()));
   pixmaps_.clear();
   pixmaps_.resize(page_.items.size());
+  computeMatchBars();
   size_t glyphBytes = 0;
   for (size_t i = 0; i < page_.items.size(); i++) {
     const wiki::DrawItem& it = page_.items[i];
@@ -835,19 +876,39 @@ void WikiReaderActivity::displayPicturePage(bool full) {
   const auto mode = full                          ? HalDisplay::FULL_REFRESH
                     : pagesUntilFullRefresh_ <= 1 ? HalDisplay::HALF_REFRESH
                                                   : HalDisplay::FAST_REFRESH;
-  if (absolute) {
-    if (!renderer.displayGrayscaleBase(HalDisplay::GrayscaleMode::Absolute, mode)) {
-      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, full);
-      return;
-    }
-  } else {
-    renderer.displayBuffer(mode);
-  }
   pagesUntilFullRefresh_ = 1;
-  ReaderUtils::renderAntiAliased(renderer, [this]() { drawPage(); });
+  if (!absolute) {
+    renderer.displayBuffer(mode);
+    ReaderUtils::renderAntiAliased(renderer, [this]() { drawPage(); });
+    return;
+  }
+  if (!renderer.displayGrayscaleBase(HalDisplay::GrayscaleMode::Absolute, mode)) {
+    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, full);
+    return;
+  }
+  // The absolute planes hold the whole screen: they start white (not 0x00,
+  // which is black in this encoding) and get the status bar too.
+  if (!renderer.storeBwBuffer()) {
+    renderer.setRenderMode(GfxRenderer::BW);
+    return;
+  }
+  renderer.clearScreen(0xFF);
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+  drawPage();
+  drawStatusBar();
+  renderer.copyGrayscaleLsbBuffers();
+  renderer.clearScreen(0xFF);
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
+  drawPage();
+  drawStatusBar();
+  renderer.copyGrayscaleMsbBuffers();
+  renderer.displayGrayBuffer();
+  renderer.setRenderMode(GfxRenderer::BW);
+  renderer.restoreBwBuffer();
 }
 
-void WikiReaderActivity::drawMatches() const {
+void WikiReaderActivity::computeMatchBars() {
+  matchBars_.clear();
   if (find_.empty()) return;
   // The page's words in order, as Find compares text, and where each one is.
   std::string all;
@@ -860,22 +921,47 @@ void WikiReaderActivity::drawMatches() const {
     all += ' ';
   }
   all = wiki::foldForFind(all);
-  // Every word that is part of a match gets a bar under it.
-  std::vector<bool> marked(page_.items.size(), false);
+  // The width of the first n bytes of item `it`'s text.
+  auto widthOf = [&](const wiki::DrawItem& it, size_t n) -> int {
+    if (n == 0) return 0;
+    if (n >= it.b) return it.w;
+    const std::string part(page_.text.c_str() + it.a, n);
+    if (it.kind == wiki::DrawItem::Glyphs) {
+      return wiki::measureGlyphRun(*session_, part.data(), part.size(), style_.em[it.font], it.style, style_.tracking);
+    }
+    return renderer.getTextAdvanceX(style_.id[it.font], part.c_str(), static_cast<EpdFontFamily::Style>(it.style),
+                                    style_.tracking);
+  };
+  // A bar under the matching part of each word a match touches.
   for (size_t at = wiki::findFolded(all, find_); at != std::string::npos; at = wiki::findFolded(all, find_, at + 1)) {
     const size_t end = at + find_.size();
     for (size_t i = 0; i < spans.size(); i++) {
-      if (spans[i].second > spans[i].first && spans[i].first < end && spans[i].second > at) marked[i] = true;
+      const auto [from, to] = spans[i];
+      if (to <= from || from >= end || to <= at) continue;
+      const wiki::DrawItem& it = page_.items[i];
+      size_t s = at > from ? at - from : 0;
+      size_t e = std::min(end, to) - from;
+      // Right-to-left words are drawn reordered: mark the whole word.
+      bool rtl = false;
+      for (size_t k = 0; k < it.b && !rtl; k++) {
+        const auto c = static_cast<uint8_t>(page_.text[it.a + k]);
+        rtl = c >= 0xD6 && c <= 0xDB;
+      }
+      if (rtl) {
+        s = 0;
+        e = it.b;
+      }
+      const int x0 = widthOf(it, s);
+      const int x1 = widthOf(it, e);
+      if (x1 <= x0) continue;
+      matchBars_.push_back({static_cast<int16_t>(it.x + x0), static_cast<int16_t>(it.y + style_.ascent[it.font] + 2),
+                            static_cast<int16_t>(x1 - x0)});
     }
   }
-  const int ox = marginLeft_;
-  const int oy = marginTop_;
-  for (size_t i = 0; i < page_.items.size(); i++) {
-    if (!marked[i]) continue;
-    const wiki::DrawItem& it = page_.items[i];
-    const int base = oy + it.y + style_.ascent[it.font];
-    renderer.fillRect(ox + it.x, base + 2, it.w, 3, true);
-  }
+}
+
+void WikiReaderActivity::drawMatches() const {
+  for (const auto& bar : matchBars_) renderer.fillRect(marginLeft_ + bar.x, marginTop_ + bar.y, bar.w, 3, true);
 }
 
 void WikiReaderActivity::drawStatusBar() const {
@@ -907,6 +993,11 @@ void WikiReaderActivity::drawStatusBar() const {
 }
 
 void WikiReaderActivity::render(RenderLock&&) {
+  // When the screen last settled: idle work waits a little after it.
+  struct Settled {
+    uint32_t& at;
+    ~Settled() { at = millis(); }
+  } settled{lastRenderMs_};
   renderer.clearScreen();
   if (failed_ || !layout_) {
     const int y = renderer.getScreenHeight() / 2 - renderer.getLineHeight(UI_12_FONT_ID);

@@ -53,6 +53,8 @@ class WikiReaderActivity final : public Activity {
   void showPage(int index);
   bool turn(int delta);
   bool paginateOne();
+  // Lays out the page after this one and loads its letters (idle work).
+  void prepareAhead();
   WikiPlace here() const;
   void follow(uint32_t article, uint32_t place, bool anchored);
   void goBack();
@@ -78,6 +80,7 @@ class WikiReaderActivity final : public Activity {
   void openFind();
   void runFind(const std::string& text);
   void showMatch(int index);
+  void computeMatchBars();
   void drawMatches() const;
   bool pageHasPictures() const;
   void displayPicturePage(bool full);
@@ -111,6 +114,10 @@ class WikiReaderActivity final : public Activity {
 #endif
   bool pixmapsReady_ = false;
   bool fromMenu_ = false;
+  wiki::Page ahead_;        // the next page, laid out while this one is read
+  wiki::Cursor aheadNext_;  // where the page after it starts
+  int aheadIndex_ = -1;     // which page ahead_ is (-1: none)
+  uint32_t lastRenderMs_ = 0;
   struct FindHit {
     uint32_t block = 0;  // stream position of the block holding it
     uint32_t nth = 0;    // which occurrence in the block
@@ -119,6 +126,10 @@ class WikiReaderActivity final : public Activity {
   std::string find_;  // folded; empty when nothing is being found
   std::vector<FindHit> findHits_;
   int findIndex_ = -1;
+  struct MatchBar {
+    int16_t x, y, w;
+  };
+  std::vector<MatchBar> matchBars_;  // under this page's matches, in page coordinates
   bool failed_ = false;
 
   int marginTop_ = 0;

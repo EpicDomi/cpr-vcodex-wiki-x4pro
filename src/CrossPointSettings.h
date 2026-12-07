@@ -428,6 +428,8 @@ class CrossPointSettings {
   // Fork (ReaderUtils::detectTouchPageTurn): page-turn swipes go
   // left/right (0, stock) or up/down (1: up = next page).
   uint8_t pageSwipeVertical = 0;
+  // Fork: the same for the wiki reader, set on its own.
+  uint8_t wikiPageSwipeVertical = 0;
   // Fork (src/fork/ReaderSideButtons): per-gesture actions for the two side
   // buttons in a book; 0 = Default (stock page turn / nothing on double tap).
   uint8_t sideLeftTapAction = 0;

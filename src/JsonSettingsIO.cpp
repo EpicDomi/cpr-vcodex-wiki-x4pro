@@ -621,6 +621,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   loadToggle("doubleClickPwrLight", s.doubleClickPwrLight);
   loadToggle("readerEdgeLightSlide", s.readerEdgeLightSlide);
   loadToggle("pageSwipeVertical", s.pageSwipeVertical);
+  loadToggle("wikiPageSwipeVertical", s.wikiPageSwipeVertical);
   for (int i = 0; i < readersidebuttons::ROW_COUNT; ++i) {
     loadEnum(readersidebuttons::KEYS[i], s.*readersidebuttons::FIELDS[i],
              static_cast<uint8_t>(readersidebuttons::Action::Count));
@@ -1126,6 +1127,7 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["doubleClickPwrLight"] = s.doubleClickPwrLight;
   doc["readerEdgeLightSlide"] = s.readerEdgeLightSlide;
   doc["pageSwipeVertical"] = s.pageSwipeVertical;
+  doc["wikiPageSwipeVertical"] = s.wikiPageSwipeVertical;
   for (int i = 0; i < readersidebuttons::ROW_COUNT; ++i) {
     doc[readersidebuttons::KEYS[i]] = s.*readersidebuttons::FIELDS[i];
   }

@@ -85,7 +85,15 @@ void WikiPictureActivity::loop() {
     requestUpdate();
     return;
   }
-  if (!zoomed_) return;
+  if (!zoomed_) {
+    // Fitted to the screen, a page turn (buttons or swipe) goes back to the
+    // article, as Back does. Zoomed in, they pan the picture instead.
+    const auto turn = ReaderUtils::detectPageTurn(mappedInput);
+    const auto touch =
+        ReaderUtils::detectTouchPageTurn(renderer, mappedInput, false, SETTINGS.wikiPageSwipeVertical != 0 ? 1 : 0);
+    if (turn.next || turn.prev || touch.next || touch.prev) finish();
+    return;
+  }
   int dx = 0;
   int dy = 0;
   const auto swipe = mappedInput.wasSwipe();

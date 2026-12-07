@@ -118,8 +118,10 @@ struct TouchPageTurn {
   unsigned long heldMs;
 };
 
+// `verticalSwipes`: -1 follows the books' Page Turn Swipe setting; 0 or 1
+// sets it (the wiki has its own setting).
 inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const MappedInputManager& input,
-                                         const bool rtlBook = false) {
+                                         const bool rtlBook = false, const int verticalSwipes = -1) {
   TouchPageTurn result{false, false, 0};
   if (!SETTINGS.touchReaderControls || !input.hasTouch()) {
     return result;
@@ -131,7 +133,7 @@ inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const Mapp
     using SwipeDir = MappedInputManager::SwipeDir;
     // Fork: with vertical page swipes, up is the next page and down the
     // previous one, whatever the book's direction.
-    const bool vertical = SETTINGS.pageSwipeVertical != 0;
+    const bool vertical = verticalSwipes < 0 ? SETTINGS.pageSwipeVertical != 0 : verticalSwipes != 0;
     const SwipeDir nextDir = vertical ? SwipeDir::Up : (rtlBook ? SwipeDir::Right : SwipeDir::Left);
     const SwipeDir prevDir = vertical ? SwipeDir::Down : (rtlBook ? SwipeDir::Left : SwipeDir::Right);
     result.next = dir == nextDir && gestureAllowsSwipe(SETTINGS.pageTurnGesture);
