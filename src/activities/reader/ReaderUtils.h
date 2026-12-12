@@ -118,8 +118,10 @@ struct TouchPageTurn {
   unsigned long heldMs;
 };
 
+// `verticalSwipes`: -1 follows the books' Page Turn Swipe setting; 0 or 1
+// sets it (the wiki has its own setting).
 inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const MappedInputManager& input,
-                                         const bool rtlBook = false) {
+                                         const bool rtlBook = false, const int verticalSwipes = -1) {
   TouchPageTurn result{false, false, 0};
   if (!SETTINGS.touchReaderControls || !input.hasTouch()) {
     return result;
@@ -128,10 +130,14 @@ inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const Mapp
   // A slow swipe never becomes a long-press chapter skip.
   const auto dir = input.wasSwipe();
   if (dir != MappedInputManager::SwipeDir::None) {
-    result.next = dir == (rtlBook ? MappedInputManager::SwipeDir::Right : MappedInputManager::SwipeDir::Left) &&
-                  gestureAllowsSwipe(SETTINGS.pageTurnGesture);
-    result.prev = dir == (rtlBook ? MappedInputManager::SwipeDir::Left : MappedInputManager::SwipeDir::Right) &&
-                  gestureAllowsSwipe(SETTINGS.previousPageGesture);
+    using SwipeDir = MappedInputManager::SwipeDir;
+    // Fork: with vertical page swipes, up is the next page and down the
+    // previous one, whatever the book's direction.
+    const bool vertical = verticalSwipes < 0 ? SETTINGS.pageSwipeVertical != 0 : verticalSwipes != 0;
+    const SwipeDir nextDir = vertical ? SwipeDir::Up : (rtlBook ? SwipeDir::Right : SwipeDir::Left);
+    const SwipeDir prevDir = vertical ? SwipeDir::Down : (rtlBook ? SwipeDir::Left : SwipeDir::Right);
+    result.next = dir == nextDir && gestureAllowsSwipe(SETTINGS.pageTurnGesture);
+    result.prev = dir == prevDir && gestureAllowsSwipe(SETTINGS.previousPageGesture);
     return result;
   }
 

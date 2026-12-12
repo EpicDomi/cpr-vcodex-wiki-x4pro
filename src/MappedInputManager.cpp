@@ -402,7 +402,16 @@ bool MappedInputManager::wasBackGesture() const {
   // Back = left-to-right swipe starting near the left edge. Edge-anchored so that
   // mid-screen horizontal swipes stay available to activities that consume
   // SwipeDir::Left/Right (e.g. percent selection, image viewer).
-  return wasEdgeSwipe(fui::ScreenEdge::Left);
+  // Fork: Settings > Controls > Back Swipe moves it to the right edge
+  // (right-to-left) or turns it off; the header back tap above stays.
+  switch (SETTINGS.backGestureEdge) {
+    case 1:
+      return wasEdgeSwipe(fui::ScreenEdge::Right);
+    case 2:
+      return false;
+    default:
+      return wasEdgeSwipe(fui::ScreenEdge::Left);
+  }
 }
 
 bool MappedInputManager::wasTopEdgeDownSwipe() const { return wasEdgeSwipe(fui::ScreenEdge::Top); }

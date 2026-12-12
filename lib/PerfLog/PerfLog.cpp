@@ -61,6 +61,11 @@ void markInput() {
   push("input", now, 0, 0);
 }
 
+void add(const char* tag, const uint32_t startMs, const uint32_t durationMs, const int32_t value) {
+  if (!enabled()) return;
+  push(tag, startMs, durationMs, value);
+}
+
 Scope::Scope(const char* tag, const int32_t value) : tag_(tag), value_(value), startMs_(0), active_(enabled()) {
   if (active_) startMs_ = millis();
 }

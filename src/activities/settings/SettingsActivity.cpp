@@ -269,6 +269,12 @@ std::vector<SettingInfo> buildControlsSettings() {
     v.push_back(SettingInfo::Enum(StrId::STR_PREV_PAGE_GESTURE, &CrossPointSettings::previousPageGesture,
                                   {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
                                    StrId::STR_INVERTED_TAP, StrId::STR_DISABLED}));
+    // Fork: page-turn swipe direction.
+    v.push_back(SettingInfo::Enum(StrId::STR_PAGE_SWIPE_DIRECTION, &CrossPointSettings::pageSwipeVertical,
+                                  {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
+    // Fork: which edge the Back swipe starts from, everywhere.
+    v.push_back(SettingInfo::Enum(StrId::STR_BACK_SWIPE, &CrossPointSettings::backGestureEdge,
+                                  {StrId::STR_FROM_LEFT_EDGE, StrId::STR_FROM_RIGHT_EDGE, StrId::STR_STATE_OFF}));
   }
   // The reader-menu gesture choice only makes sense where the menu stays
   // reachable without the tap and the bottom edge is free (the capacitive
@@ -422,6 +428,18 @@ std::vector<SettingInfo> buildAppSettings() {
       SettingInfo::Enum(StrId::STR_SESSION_SIZE, &CrossPointSettings::flashcardSessionSize,
                         {StrId::STR_NUM_10, StrId::STR_NUM_20, StrId::STR_NUM_30, StrId::STR_NUM_50, StrId::STR_ALL}));
 
+  // Fork: the wiki reader's own settings (the wiki home screen's "Wiki
+  // settings" row opens Settings here).
+  v.push_back(SettingInfo::Section(StrId::STR_WIKI));
+  v.push_back(
+      SettingInfo::Enum(StrId::STR_WIKI_ORIENTATION, &CrossPointSettings::wikiOrientation,
+                        {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW}));
+  if (BoardConfig::hasTouch()) {
+    v.push_back(SettingInfo::Enum(StrId::STR_WIKI_PAGE_SWIPE_DIRECTION, &CrossPointSettings::wikiPageSwipeVertical,
+                                  {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
+    v.push_back(SettingInfo::Toggle(StrId::STR_WIKI_EDGE_BACK, &CrossPointSettings::wikiEdgeBack));
+  }
+
   v.push_back(SettingInfo::Section(StrId::STR_SHORTCUTS_SECTION));
   v.push_back(SettingInfo::Action(StrId::STR_SHORTCUT_LOCATION, SettingAction::ShortcutLocation));
   v.push_back(SettingInfo::Action(StrId::STR_SHORTCUT_VISIBILITY, SettingAction::ShortcutVisibility));
@@ -547,8 +565,8 @@ std::string getActionValueText(const SettingInfo& setting) {
 }
 }  // namespace
 
-SettingsActivity::SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : UiTabListActivity("Settings", renderer, mappedInput) {}
+SettingsActivity::SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const Start start)
+    : UiTabListActivity("Settings", renderer, mappedInput), openedAtSection_(start == Start::Wiki) {}
 
 void SettingsActivity::rebuildSettingsLists() {
   // Pick up any fonts uploaded/deleted over the web server since the last
@@ -576,6 +594,22 @@ void SettingsActivity::onEnter() {
   syncQuickResumeTimeoutForSleepScreen(/*sleepScreenChanged=*/true, /*quickResumeTimeoutChanged=*/false);
 
   rebuildSettingsLists();
+  if (openedAtSection_) openAtSection(StrId::STR_WIKI);
+}
+
+// Fork: open on the Apps tab with a section's heading at the top of the list
+// and its first setting selected (the wiki home screen's "Wiki settings").
+void SettingsActivity::openAtSection(const StrId section) {
+  constexpr int appsTab = categoryCount - 1;
+  for (size_t i = 0; i < appSettings.size(); i++) {
+    if (appSettings[i].type != SettingType::SECTION || appSettings[i].nameId != section) continue;
+    selectCategory(appsTab);
+    activeNav().top = static_cast<int>(i);
+    // Ring position = row + 1; the first setting is the row after the heading.
+    activeNav().requestSelection(static_cast<int>(i) + 2);
+    requestUpdate();
+    return;
+  }
 }
 
 void SettingsActivity::onExit() {
@@ -736,7 +770,8 @@ bool SettingsActivity::handleButtons() {
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    if (ringPos() > 0) {
+    // Opened at a section from elsewhere (the wiki): Back goes straight back.
+    if (ringPos() > 0 && !openedAtSection_) {
       activeNav().selected = 0;
       requestUpdate();
     } else {

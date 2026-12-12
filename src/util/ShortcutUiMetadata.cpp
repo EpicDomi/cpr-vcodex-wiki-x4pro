@@ -124,7 +124,7 @@ std::string ShortcutUiMetadata::getSubtitle(const ShortcutDefinition& definition
     case ShortcutId::OpdsBrowser:
       return std::to_string(OPDS_STORE.getCount());
     case ShortcutId::Wiki:
-      return "Offline ZIM";
+      return "Offline wiki";
     default:
       return (definition.descriptionId == StrId::STR_NONE_OPT) ? "" : std::string(I18N.get(definition.descriptionId));
   }

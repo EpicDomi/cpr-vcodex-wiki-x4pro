@@ -218,6 +218,9 @@ class SettingsActivity final : public UiTabListActivity {
   std::vector<SettingInfo> appSettings;
   const std::vector<SettingInfo>* currentSettings = nullptr;
 
+  bool openedAtSection_ = false;  // Start::Wiki
+  void openAtSection(StrId section);
+
   bool preserveQuickResumeTimeoutOn = false;
   bool quickResumeTimeoutAutoEnabled = false;
 
@@ -274,7 +277,10 @@ class SettingsActivity final : public UiTabListActivity {
   void drawFooter() override;
 
  public:
-  explicit SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  // Fork: Wiki opens on the Apps tab at its Wiki section (the wiki home
+  // screen's "Wiki settings"), and Back then returns straight to the wiki.
+  enum class Start : uint8_t { Default, Wiki };
+  explicit SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, Start start = Start::Default);
   void onEnter() override;
   void onExit() override;
   void render(RenderLock&&) override;

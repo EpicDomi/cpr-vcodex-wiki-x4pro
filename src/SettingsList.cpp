@@ -302,6 +302,14 @@ std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry) {
                           {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
                            StrId::STR_INVERTED_TAP, StrId::STR_DISABLED},
                           "previousPageGesture", StrId::STR_CAT_CONTROLS),
+        // Fork: page-turn swipe direction (ReaderUtils::detectTouchPageTurn).
+        SettingInfo::Enum(StrId::STR_PAGE_SWIPE_DIRECTION, &CrossPointSettings::pageSwipeVertical,
+                          {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}, "pageSwipeVertical",
+                          StrId::STR_CAT_CONTROLS),
+        // Fork: which edge the Back swipe starts from, everywhere.
+        SettingInfo::Enum(StrId::STR_BACK_SWIPE, &CrossPointSettings::backGestureEdge,
+                          {StrId::STR_FROM_LEFT_EDGE, StrId::STR_FROM_RIGHT_EDGE, StrId::STR_STATE_OFF},
+                          "backGestureEdge", StrId::STR_CAT_CONTROLS),
         // Persisted under the legacy "tapForReaderMenu" key: old saves map
         // 0 = Off, 1 = Tap.
         SettingInfo::Enum(StrId::STR_SHOW_READER_MENU, &CrossPointSettings::showReaderMenu,
@@ -388,6 +396,15 @@ std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry) {
         SettingInfo::Toggle(StrId::STR_ENABLE_ACHIEVEMENTS, &CrossPointSettings::achievementsEnabled,
                             "achievementsEnabled", StrId::STR_APPS),
         SettingInfo::Toggle(StrId::STR_ACHIEVEMENT_POPUPS, &CrossPointSettings::achievementPopups, "achievementPopups",
+                            StrId::STR_APPS),
+        // Fork: the wiki reader's own settings (Apps > Wiki on the device).
+        SettingInfo::Enum(StrId::STR_WIKI_ORIENTATION, &CrossPointSettings::wikiOrientation,
+                          {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW},
+                          "wikiOrientation", StrId::STR_APPS),
+        SettingInfo::Enum(StrId::STR_WIKI_PAGE_SWIPE_DIRECTION, &CrossPointSettings::wikiPageSwipeVertical,
+                          {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}, "wikiPageSwipeVertical",
+                          StrId::STR_APPS),
+        SettingInfo::Toggle(StrId::STR_WIKI_EDGE_BACK, &CrossPointSettings::wikiEdgeBack, "wikiEdgeBack",
                             StrId::STR_APPS),
 
         // --- Shortcuts (web-only launcher placement) ---
