@@ -99,8 +99,10 @@ void WikiPictureActivity::loop() {
   const auto swipe = mappedInput.wasSwipe();
   if (swipe == MappedInputManager::SwipeDir::Up) dy = 1;
   if (swipe == MappedInputManager::SwipeDir::Down) dy = -1;
-  if (swipe == MappedInputManager::SwipeDir::Left) dx = 1;
-  if (swipe == MappedInputManager::SwipeDir::Right && !mappedInput.wasBackGesture()) dx = -1;
+  // The Back swipe (from the left or right edge, per Settings) is not a pan.
+  const bool backSwipe = mappedInput.wasBackGesture();
+  if (swipe == MappedInputManager::SwipeDir::Left && !backSwipe) dx = 1;
+  if (swipe == MappedInputManager::SwipeDir::Right && !backSwipe) dx = -1;
   if (mappedInput.wasReleased(MappedInputManager::Button::Left)) dx = -1;
   if (mappedInput.wasReleased(MappedInputManager::Button::Right)) dx = 1;
   const auto turn = ReaderUtils::detectPageTurn(mappedInput);

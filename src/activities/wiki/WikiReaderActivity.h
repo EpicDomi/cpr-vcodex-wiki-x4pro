@@ -46,6 +46,7 @@ class WikiReaderActivity final : public Activity {
     ACT_TABLES,
     ACT_FIND,
     ACT_FIND_NEXT,
+    ACT_FIND_CLEAR,
     ACT_SIDEBAR = 1000,  // + the sidebar's index
   };
 
@@ -80,6 +81,7 @@ class WikiReaderActivity final : public Activity {
   void openFind();
   void runFind(const std::string& text);
   void showMatch(int index);
+  void clearFind();  // drops the matches and their bars
   void computeMatchBars();
   void drawMatches() const;
   bool pageHasPictures() const;
@@ -118,6 +120,7 @@ class WikiReaderActivity final : public Activity {
   wiki::Cursor aheadNext_;  // where the page after it starts
   int aheadIndex_ = -1;     // which page ahead_ is (-1: none)
   uint32_t lastRenderMs_ = 0;
+  GfxRenderer::Orientation savedOrientation_ = GfxRenderer::Orientation::Portrait;
   struct FindHit {
     uint32_t block = 0;  // stream position of the block holding it
     uint32_t nth = 0;    // which occurrence in the block

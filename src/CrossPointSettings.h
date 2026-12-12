@@ -430,6 +430,14 @@ class CrossPointSettings {
   uint8_t pageSwipeVertical = 0;
   // Fork: the same for the wiki reader, set on its own.
   uint8_t wikiPageSwipeVertical = 0;
+  // Fork: the edge swipe that means Back (MappedInputManager::wasBackGesture):
+  // from the left edge (0, stock), the right edge (1), or off (2).
+  uint8_t backGestureEdge = 0;
+  // Fork: in the wiki reader the Back swipe goes to the previous article
+  // (on by default; off leaves it to turn pages back, as before).
+  uint8_t wikiEdgeBack = 1;
+  // Fork: the wiki reader's orientation (ORIENTATION), apart from books'.
+  uint8_t wikiOrientation = PORTRAIT;
   // Fork (src/fork/ReaderSideButtons): per-gesture actions for the two side
   // buttons in a book; 0 = Default (stock page turn / nothing on double tap).
   uint8_t sideLeftTapAction = 0;

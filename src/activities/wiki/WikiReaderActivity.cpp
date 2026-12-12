@@ -39,6 +39,10 @@ WikiReaderActivity::~WikiReaderActivity() = default;
 void WikiReaderActivity::onEnter() {
   Activity::onEnter();
   pagesUntilFullRefresh_ = SETTINGS.getRefreshFrequency();
+  // The wiki's own orientation (Settings > Reader > Orientation (Wiki)),
+  // put back on exit. Before computeViewport: it decides the page size.
+  savedOrientation_ = renderer.getOrientation();
+  ReaderUtils::applyOrientation(renderer, SETTINGS.wikiOrientation);
   computeViewport();
   // Hyphenation patterns for the archive's language.
   Hyphenator::setPreferredLanguage(session_->archive().metaValue("language"));
@@ -52,6 +56,7 @@ void WikiReaderActivity::onExit() {
   remember();
   pixmaps_.clear();
   layout_.reset();
+  renderer.setOrientation(savedOrientation_);
   Activity::onExit();
 }
 
@@ -294,7 +299,14 @@ void WikiReaderActivity::loop() {
   }
 
   // Back: the previous article, or out of the reader. Held: out at once.
-  if (!mappedInput.wasBackGesture()) {
+  // The edge swipe does the same when Settings > Controls > Back Swipe Goes
+  // Back in Wiki is on (the default); off, it is ignored here.
+  if (mappedInput.wasBackGesture()) {
+    if (SETTINGS.wikiEdgeBack) {
+      goBack();
+      return;
+    }
+  } else {
     if (mappedInput.wasLongPressed(MappedInputManager::Button::Back, ReaderUtils::GO_BACK_OR_HOME_MS)) {
       finish();
       return;
@@ -374,6 +386,7 @@ void WikiReaderActivity::openMenu() {
            std::to_string(findHits_.size()) + ")";
     add(next.c_str(), ACT_FIND_NEXT);
   }
+  if (!find_.empty()) add(tr(STR_WIKI_FIND_CLEAR), ACT_FIND_CLEAR);
   if (!header_.tables.empty()) {
     const std::string tables = std::string(tr(STR_WIKI_TABLES)) + " (" + std::to_string(header_.tables.size()) + ")";
     add(tables.c_str(), ACT_TABLES);
@@ -429,6 +442,9 @@ void WikiReaderActivity::openMenu() {
                                break;
                              case ACT_FIND_NEXT:
                                showMatch(findIndex_ + 1);
+                               break;
+                             case ACT_FIND_CLEAR:
+                               clearFind();
                                break;
                              default:
                                if (chosen->value >= ACT_SIDEBAR) {
@@ -737,6 +753,15 @@ void WikiReaderActivity::showMatch(int index) {
     target = static_cast<int>(i + 1);
   }
   showPage(target);
+  requestUpdate();
+}
+
+void WikiReaderActivity::clearFind() {
+  RenderLock lock(*this);
+  find_.clear();
+  findHits_.clear();
+  findIndex_ = -1;
+  matchBars_.clear();
   requestUpdate();
 }
 

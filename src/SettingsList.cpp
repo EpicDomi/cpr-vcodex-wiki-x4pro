@@ -263,6 +263,10 @@ std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry) {
         SettingInfo::Enum(StrId::STR_ORIENTATION, &CrossPointSettings::orientation,
                           {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW},
                           "orientation", StrId::STR_CAT_READER),
+        // Fork: the wiki reader's own orientation.
+        SettingInfo::Enum(StrId::STR_WIKI_ORIENTATION, &CrossPointSettings::wikiOrientation,
+                          {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW},
+                          "wikiOrientation", StrId::STR_CAT_READER),
         SettingInfo::Toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing,
                             "extraParagraphSpacing", StrId::STR_CAT_READER)
             .withTextSettings(),
@@ -309,6 +313,12 @@ std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry) {
         SettingInfo::Enum(StrId::STR_WIKI_PAGE_SWIPE_DIRECTION, &CrossPointSettings::wikiPageSwipeVertical,
                           {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}, "wikiPageSwipeVertical",
                           StrId::STR_CAT_CONTROLS),
+        // Fork: Back swipe edge (everywhere) and its use in the wiki reader.
+        SettingInfo::Enum(StrId::STR_BACK_SWIPE, &CrossPointSettings::backGestureEdge,
+                          {StrId::STR_FROM_LEFT_EDGE, StrId::STR_FROM_RIGHT_EDGE, StrId::STR_STATE_OFF},
+                          "backGestureEdge", StrId::STR_CAT_CONTROLS),
+        SettingInfo::Toggle(StrId::STR_WIKI_EDGE_BACK, &CrossPointSettings::wikiEdgeBack, "wikiEdgeBack",
+                            StrId::STR_CAT_CONTROLS),
         // Persisted under the legacy "tapForReaderMenu" key: old saves map
         // 0 = Off, 1 = Tap.
         SettingInfo::Enum(StrId::STR_SHOW_READER_MENU, &CrossPointSettings::showReaderMenu,

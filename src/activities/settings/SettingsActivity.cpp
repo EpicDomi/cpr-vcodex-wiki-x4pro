@@ -227,6 +227,9 @@ std::vector<SettingInfo> buildReaderSettings(const SdCardFontRegistry* registry)
                         {ReaderSettingLabels::bionic.begin(), ReaderSettingLabels::bionic.end()}),
       SettingInfo::Enum(StrId::STR_ORIENTATION, &CrossPointSettings::orientation,
                         {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW}),
+      // Fork: the wiki reader's own orientation.
+      SettingInfo::Enum(StrId::STR_WIKI_ORIENTATION, &CrossPointSettings::wikiOrientation,
+                        {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW}),
       SettingInfo::Toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing),
       SettingInfo::Toggle(StrId::STR_FORCE_PARAGRAPH_INDENTS, &CrossPointSettings::forceParagraphIndents),
       SettingInfo::Value(StrId::STR_PARAGRAPH_INDENTATION, &CrossPointSettings::paragraphIndentSpaces, {0, 5, 1}),
@@ -274,6 +277,11 @@ std::vector<SettingInfo> buildControlsSettings() {
                                   {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
     v.push_back(SettingInfo::Enum(StrId::STR_WIKI_PAGE_SWIPE_DIRECTION, &CrossPointSettings::wikiPageSwipeVertical,
                                   {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
+    // Fork: which edge the Back swipe starts from, everywhere; and whether
+    // it goes to the previous article in the wiki reader.
+    v.push_back(SettingInfo::Enum(StrId::STR_BACK_SWIPE, &CrossPointSettings::backGestureEdge,
+                                  {StrId::STR_FROM_LEFT_EDGE, StrId::STR_FROM_RIGHT_EDGE, StrId::STR_STATE_OFF}));
+    v.push_back(SettingInfo::Toggle(StrId::STR_WIKI_EDGE_BACK, &CrossPointSettings::wikiEdgeBack));
   }
   // The reader-menu gesture choice only makes sense where the menu stays
   // reachable without the tap and the bottom edge is free (the capacitive
