@@ -1,6 +1,7 @@
 #include "SettingsActivity.h"
 
 #include <Arduino.h>
+#include <BlePageTurner.h>
 #include <BoardConfig.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
@@ -18,8 +19,10 @@
 #include <cstring>
 #include <iterator>
 
+#include "ReaderLineSpacing.h"
 #include "AboutActivity.h"
 #include "AchievementsStore.h"
+#include "BleSettingsActivity.h"
 #include "ButtonRemapActivity.h"
 #include "ClearCacheActivity.h"
 #include "ClockSettingsActivity.h"
@@ -69,6 +72,7 @@
 #include "fontIds.h"
 #include "fork/SideButtonSettingsActivity.h"
 #include "util/HeaderDateUtils.h"
+#include "util/PluginEvents.h"
 #include "util/ShortcutRegistry.h"
 #include "util/ShortcutUiMetadata.h"
 #include "util/TimeUtils.h"
@@ -213,8 +217,7 @@ std::vector<SettingInfo> buildReaderSettings(const SdCardFontRegistry* registry)
       SettingInfo::Enum(StrId::STR_FONT_FAMILY, &CrossPointSettings::fontFamily,
                         {StrId::STR_BOOKERLY, StrId::STR_NOTO_SANS}),
       buildReaderFontSizeSetting(registry),
-      SettingInfo::Enum(StrId::STR_LINE_SPACING, &CrossPointSettings::lineSpacing,
-                        {StrId::STR_TIGHT, StrId::STR_NORMAL, StrId::STR_WIDE, StrId::STR_EXTRA_WIDE}),
+      SettingInfo::StaticEnum(StrId::STR_LINE_SPACING, &CrossPointSettings::lineSpacing, LINE_SPACING_IDS),
       SettingInfo::Value(StrId::STR_SCREEN_MARGIN, &CrossPointSettings::screenMargin,
                          {CrossPointSettings::SCREEN_MARGIN_MIN, CrossPointSettings::SCREEN_MARGIN_MAX,
                           CrossPointSettings::SCREEN_MARGIN_STEP}),
@@ -243,10 +246,11 @@ std::vector<SettingInfo> buildReaderSettings(const SdCardFontRegistry* registry)
                         {StrId::STR_REFRESH_MODE_AUTO, StrId::STR_REFRESH_MODE_FAST, StrId::STR_REFRESH_MODE_HALF,
                          StrId::STR_REFRESH_MODE_FULL}),
       SettingInfo::Enum(StrId::STR_IMAGES, &CrossPointSettings::imageRendering,
-                        {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER, StrId::STR_IMAGES_SUPPRESS}),
+                        {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER, StrId::STR_IMAGES_SUPPRESS,
+                         StrId::STR_IMAGES_DISPLAY_BW}),
   };
-  // No dictionary row here: the fork's dictionary picker lives in the
-  // Dictionary app (DICTIONARIES is authoritative, not SETTINGS.dictionaryName).
+  // No dictionary row here: the dictionary picker lives in the Dictionary app
+  // (and in the web settings).
   v.push_back(SettingInfo::Enum(StrId::STR_READER_MENU_STYLE, &CrossPointSettings::readerMenuStyle,
                                 {StrId::STR_MENU_STYLE_LIST, StrId::STR_MENU_STYLE_TOOLBAR}));
   v.push_back(SettingInfo::Action(StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar));
@@ -329,7 +333,7 @@ std::vector<SettingInfo> buildControlsSettings() {
 }
 
 std::vector<SettingInfo> buildSystemSettings() {
-  return {
+  std::vector<SettingInfo> v = {
       // Minutes picker (IntervalSelectionActivity), see openSleepTimeoutPicker.
       SettingInfo::Value(
           StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
@@ -340,8 +344,6 @@ std::vector<SettingInfo> buildSystemSettings() {
       SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents),
       SettingInfo::Action(StrId::STR_WIFI_NETWORKS, SettingAction::Network),
       SettingInfo::Action(StrId::STR_KOREADER_SYNC, SettingAction::KOReaderSync),
-      SettingInfo::Enum(StrId::STR_OPDS_FILENAME_FORMAT, &CrossPointSettings::opdsFilenameFormat,
-                        {StrId::STR_AUTHOR_TITLE, StrId::STR_TITLE_AUTHOR}),
       SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser),
       SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache),
       // OTA fetches this board's own release asset (see OtaUpdater); boards whose
@@ -356,6 +358,11 @@ std::vector<SettingInfo> buildSystemSettings() {
       SettingInfo::Toggle(StrId::STR_TIMING_LOG, &CrossPointSettings::timingLog),
       SettingInfo::Action(StrId::STR_ABOUT, SettingAction::About),
   };
+  if (bleturner::status().compiledIn) {
+    const auto wifi = std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_WIFI_NETWORKS; });
+    v.insert(wifi == v.end() ? v.end() : wifi + 1, SettingInfo::Action(StrId::STR_BT_PAGE_TURNER, SettingAction::Bluetooth));
+  }
+  return v;
 }
 
 // Fork: the Apps tab. On X3 with a synced RTC, the Sync Day action becomes a
@@ -1016,8 +1023,29 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
     case SettingAction::SideButtons:  // Fork
       startActivityForResult(std::make_unique<SideButtonSettingsActivity>(renderer, mappedInput), rebuildingHandler);
       break;
-    case SettingAction::Plugins:
-      activityManager.goToPlugins(false);
+    case SettingAction::Plugins: {
+      // Master switch for SD-card plugin discovery and execution; the plugins
+      // themselves open from the Plugins shortcut.
+      static constexpr StrId OPTIONS[] = {StrId::STR_ENABLED, StrId::STR_DISABLED, StrId::STR_CANCEL};
+      optionPopup.show(StrId::STR_PLUGINS, OPTIONS, 3, SETTINGS.pluginsEnabled ? 0 : 1, [this](const int idx) {
+        if (idx == 2) return;
+        SETTINGS.pluginsEnabled = idx == 0 ? 1 : 0;
+        // Turning plugins on brings back a dismissed Plugin Hub install row.
+        if (SETTINGS.pluginsEnabled) SETTINGS.pluginHubPromptHidden = 0;
+        SETTINGS.saveToFile();
+        // Applies to event delivery now, not after a reboot.
+        pluginevents::refreshSubscriptions();
+        requestUpdate();
+      });
+      requestUpdate();
+      break;
+    }
+    case SettingAction::Bluetooth:
+      if (auto activity = makeUniqueNoThrow<BleSettingsActivity>(renderer, mappedInput)) {
+        startActivityForResult(std::move(activity), resultHandler);
+      } else {
+        LOG_ERR("SETTINGS", "OOM: BleSettingsActivity");
+      }
       break;
     case SettingAction::About:
       startActivityForResult(std::make_unique<AboutActivity>(renderer, mappedInput), resultHandler);
@@ -1192,6 +1220,7 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) const
   if (setting.nameId == StrId::STR_FONT_FAMILY && SETTINGS.sdFontFamilyName[0] != '\0') {
     return SETTINGS.sdFontFamilyName;
   }
+  if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
   if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
     return SETTINGS.*(setting.valuePtr) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
   }

@@ -803,6 +803,131 @@ AlphaOverlayResult tryRenderTransparentOverlayBmp(HalFile& file, GfxRenderer& re
   return AlphaOverlayResult::Rendered;
 }
 
+enum class SleepShufflePool : uint8_t { Standard, Overlay };
+
+// One step of a pool's shuffle cycle. pick() is pure; commit() persists it once
+// the image actually rendered, so a failed decode doesn't consume a slot.
+struct SleepShufflePick {
+  SleepShufflePool pool = SleepShufflePool::Standard;
+  uint16_t index = 0;
+  uint32_t seed = 0;
+  uint32_t state = 0;
+  uint16_t indexesLeft = 0;
+  uint16_t indexesTotal = 0;
+};
+
+void getShuffleState(const SleepShufflePool pool, SleepShufflePick& pick) {
+  if (pool == SleepShufflePool::Overlay) {
+    APP_STATE.getSleepOverlayLCG(pick.seed, pick.state, pick.indexesLeft, pick.indexesTotal);
+  } else {
+    APP_STATE.getSleepLCG(pick.seed, pick.state, pick.indexesLeft, pick.indexesTotal);
+  }
+}
+
+void commitShufflePick(const SleepShufflePick& pick) {
+  const auto left = static_cast<uint16_t>(pick.indexesLeft - 1);
+  if (pick.pool == SleepShufflePool::Overlay) {
+    APP_STATE.setSleepOverlayLCG(pick.seed, pick.state, left, pick.indexesTotal);
+  } else {
+    APP_STATE.setSleepLCG(pick.seed, pick.state, left, pick.indexesTotal);
+  }
+}
+
+// Shows every image once, in random order, before any repeats (upstream #3841).
+// Hull-Dobell theorem conditions for full period over mod 2^k: odd increment c and multiplier a = 5
+// (a - 1 divisible by 4) give period m for any seed; m = 1 is trivial.
+// https://en.wikipedia.org/wiki/Linear_congruential_generator#Period_length
+// Cycle-walking skips states >= fileCount, visiting every image once per cycle and finding a valid index
+// within at most lcgM steps.
+SleepShufflePick pickShuffledSleepIndex(const SleepShufflePool pool, const uint16_t fileCount) {
+  SleepShufflePick pick;
+  pick.pool = pool;
+  getShuffleState(pool, pick);
+  uint32_t& lcgSeed = pick.seed;
+  uint32_t& lcgState = pick.state;
+  uint16_t& lcgIndexesLeft = pick.indexesLeft;
+  uint16_t& lcgIndexesTotal = pick.indexesTotal;
+  uint16_t randomFileIndex = 0;
+  uint32_t lcgM = 1;
+  while (lcgM < fileCount) {
+    lcgM <<= 1;
+  }
+
+  uint32_t lcgC = (lcgSeed * 2u + 1u) % lcgM;
+  if (lcgIndexesLeft == 0 || lcgIndexesTotal != fileCount || lcgIndexesLeft > fileCount || lcgState >= lcgM) {
+    uint16_t previousIndexes[CrossPointState::SLEEP_AVOID_REPEAT_LOOKBACK];
+    uint8_t previousCount = 0;
+    const uint8_t window =
+        static_cast<uint8_t>(std::min<uint16_t>(fileCount / 2, CrossPointState::SLEEP_AVOID_REPEAT_LOOKBACK));
+    if (lcgIndexesLeft == 0 && lcgIndexesTotal == fileCount && lcgState < fileCount) {
+      // Invert the completed cycle (5 * 0xCCCCCCCD = 1 mod 2^32) to obtain recently shown image indexes
+      static constexpr uint32_t LCG_MULTIPLIER_INVERSE = 0xCCCCCCCDu;
+      uint32_t previousState = lcgState;
+      for (uint32_t step = 0; step < lcgM && previousCount < window; ++step) {
+        if (previousState < fileCount) previousIndexes[previousCount++] = static_cast<uint16_t>(previousState);
+        previousState = (LCG_MULTIPLIER_INVERSE * (previousState - lcgC)) & (lcgM - 1u);
+      }
+    }
+
+    lcgIndexesLeft = lcgIndexesTotal = fileCount;
+    const auto isPreviousIndex = [&](uint32_t index) {
+      return std::find(previousIndexes, previousIndexes + previousCount, index) != previousIndexes + previousCount;
+    };
+
+    // Find a new seed that
+    // 1. doesn't immediately repeat an image
+    // 2. has the fewest overlaps with previousIndexes in the remaining first "window" generations
+    // 3. ideally isn't the same seed as the previous one
+    uint8_t bestOverlapCount = window + 1;
+    const uint32_t prevLcgSeed = lcgSeed;
+    static constexpr uint8_t MAX_SEED_ATTEMPTS = 16;
+    for (uint8_t attempt = 0; attempt < MAX_SEED_ATTEMPTS; ++attempt) {
+      const uint32_t candidateSeed = static_cast<uint32_t>(random(lcgM));
+      const uint32_t candidateC = (candidateSeed * 2u + 1u) % lcgM;
+      uint32_t candidateState = candidateSeed;
+      for (uint32_t step = 0; step < lcgM; ++step) {
+        candidateState = (5u * candidateState + candidateC) % lcgM;
+        if (candidateState < fileCount && !isPreviousIndex(candidateState)) break;
+      }
+
+      const uint32_t firstState = candidateState;
+      uint8_t overlapCount = 0;
+
+      if (previousCount > 0 && candidateSeed == prevLcgSeed) {
+        // assume some overlaps for the previous seed to penalize it for selection.
+        overlapCount = window > 1 ? window / 2 : 1;
+      } else {
+        uint8_t generatedCount = 1;
+        for (uint32_t step = 0; step < lcgM && generatedCount < window && previousCount > 0; ++step) {
+          candidateState = (5u * candidateState + candidateC) % lcgM;
+          if (candidateState >= fileCount) continue;
+          ++generatedCount;
+          if (isPreviousIndex(candidateState)) ++overlapCount;
+        }
+      }
+
+      if (overlapCount < bestOverlapCount) {
+        bestOverlapCount = overlapCount;
+        lcgSeed = candidateSeed;
+        lcgState = firstState;
+      }
+      if (overlapCount == 0) break;
+    }
+    randomFileIndex = static_cast<uint16_t>(lcgState);
+  } else {
+    for (uint32_t attempt = 0; attempt < lcgM; ++attempt) {
+      lcgState = (5u * lcgState + lcgC) % lcgM;
+      if (lcgState < fileCount) {
+        randomFileIndex = lcgState;
+        break;
+      }
+    }
+  }
+
+  pick.index = randomFileIndex;
+  return pick;
+}
+
 bool findNextValidOverlayImage(HalFile& dir, char* name) {
   for (auto dirFile = dir.openNextFile(); dirFile; dirFile = dir.openNextFile()) {
     if (dirFile.isDirectory()) {
@@ -839,8 +964,8 @@ bool findNextValidOverlayImage(HalFile& dir, char* name) {
   return false;
 }
 
-// Picks an overlay from dirPath, excluding recently shown ones (separate recent
-// ring from the full-screen wallpapers). Two passes over the directory instead
+// Picks the next overlay from dirPath's shuffle cycle (separate from the
+// full-screen wallpapers). Two passes over the directory instead
 // of collecting names, so the selection never allocates a filename vector.
 bool selectRandomOverlayFile(const char* dirPath, std::string& selectedPath) {
   auto dir = Storage.open(dirPath);
@@ -863,11 +988,8 @@ bool selectRandomOverlayFile(const char* dirPath, std::string& selectedPath) {
     return false;
   }
 
-  const uint8_t window = static_cast<uint8_t>(std::min<uint16_t>(APP_STATE.recentOverlaySleepFill, fileCount - 1));
-  auto randomFileIndex = static_cast<uint16_t>(random(fileCount));
-  for (uint8_t attempt = 0; attempt < 20 && APP_STATE.isRecentOverlaySleep(randomFileIndex, window); attempt++) {
-    randomFileIndex = static_cast<uint16_t>(random(fileCount));
-  }
+  const SleepShufflePick pick = pickShuffledSleepIndex(SleepShufflePool::Overlay, fileCount);
+  const uint16_t randomFileIndex = pick.index;
 
   dir.rewindDirectory();
   for (uint16_t index = 0; index <= randomFileIndex; ++index) {
@@ -882,7 +1004,7 @@ bool selectRandomOverlayFile(const char* dirPath, std::string& selectedPath) {
   selectedPath = dirPath;
   selectedPath += "/";
   selectedPath += name.get();
-  APP_STATE.pushRecentOverlaySleep(randomFileIndex);
+  commitShufflePick(pick);
   APP_STATE.saveToFile();
   return true;
 }
@@ -899,13 +1021,16 @@ struct CustomSleepImage {
   std::string path;
   bool isPng = false;
   uint16_t index = UINT16_MAX;
+  bool shuffled = false;
+  SleepShufflePick pick;
 };
 
 void commitCustomSleepImage(const CustomSleepImage& selected) {
   if (selected.index == UINT16_MAX) {
     return;
   }
-  APP_STATE.pushRecentSleep(selected.index);
+  if (selected.shuffled) commitShufflePick(selected.pick);
+  APP_STATE.lastSleepImageIndex = selected.index;
   APP_STATE.saveToFile();
 }
 
@@ -1100,20 +1225,14 @@ bool selectConfiguredCustomSleepImage(CustomSleepImage& selected) {
   }
 
   uint16_t fileIndex = 0;
-  const uint16_t recentIndex = APP_STATE.getMostRecentSleepIndex();
+  const uint16_t fileCount = static_cast<uint16_t>(std::min(numFiles, static_cast<size_t>(UINT16_MAX)));
   if (SETTINGS.sleepImageOrder == CrossPointSettings::SLEEP_IMAGE_SEQUENTIAL) {
-    if (recentIndex == UINT16_MAX || recentIndex >= numFiles - 1) {
-      fileIndex = 0;
-    } else {
-      fileIndex = static_cast<uint16_t>(recentIndex + 1);
-    }
+    const uint16_t lastIndex = APP_STATE.lastSleepImageIndex;
+    fileIndex = (lastIndex == UINT16_MAX || lastIndex + 1 >= fileCount) ? 0 : static_cast<uint16_t>(lastIndex + 1);
   } else {
-    const uint16_t fileCount = static_cast<uint16_t>(std::min(numFiles, static_cast<size_t>(UINT16_MAX)));
-    const uint8_t window = static_cast<uint8_t>(std::min(static_cast<size_t>(APP_STATE.recentSleepFill), numFiles - 1));
-    fileIndex = static_cast<uint16_t>(random(fileCount));
-    for (uint8_t attempt = 0; attempt < 20 && APP_STATE.isRecentSleep(fileIndex, window); attempt++) {
-      fileIndex = static_cast<uint16_t>(random(fileCount));
-    }
+    selected.pick = pickShuffledSleepIndex(SleepShufflePool::Standard, fileCount);
+    selected.shuffled = true;
+    fileIndex = selected.pick.index;
   }
 
   selected.path = sleepDir + "/" + files[static_cast<size_t>(fileIndex)];

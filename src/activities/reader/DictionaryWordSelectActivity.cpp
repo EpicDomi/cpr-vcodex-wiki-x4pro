@@ -13,7 +13,7 @@
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
-#include "DictionaryStore.h"
+#include "ReaderUtils.h"
 #include "DictionarySuggestionsActivity.h"
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
@@ -72,7 +72,7 @@ void DictionaryWordSelectActivity::extractWords() {
     const size_t count = block->wordCount();
     for (size_t i = 0; i < count; ++i) {
       const std::string word = block->wordText(i);
-      const std::string cleaned = highlightPhraseMode ? visibleHighlightWord(word) : DictionaryStore::cleanWord(word);
+      const std::string cleaned = highlightPhraseMode ? visibleHighlightWord(word) : Dictionary::cleanWord(word.c_str());
       if (cleaned.find_first_not_of(" \t\r\n") == std::string::npos) continue;
       const int16_t x = static_cast<int16_t>(line.xPos + block->wordXpos(i) + marginLeft);
       const int16_t y = static_cast<int16_t>(line.yPos + marginTop + rubyShift);
@@ -148,7 +148,7 @@ void DictionaryWordSelectActivity::mergeHyphenatedWords() {
       first.erase(first.size() - 2);
     }
 
-    const std::string merged = DictionaryStore::cleanWord(first + words[nextIndex].text);
+    const std::string merged = Dictionary::cleanWord((first + words[nextIndex].text).c_str());
     if (merged.empty()) continue;
     words[lastIndex].lookupText = merged;
     words[nextIndex].lookupText = merged;
@@ -465,7 +465,7 @@ void DictionaryWordSelectActivity::confirmHighlightSelection() {
 void DictionaryWordSelectActivity::lookupSelectedWord() {
   if (rows.empty()) return;
   const int wordIndex = rows[currentRow].wordIndices[currentWordInRow];
-  const std::string query = words[wordIndex].lookupText.empty() ? DictionaryStore::cleanWord(words[wordIndex].text)
+  const std::string query = words[wordIndex].lookupText.empty() ? Dictionary::cleanWord(words[wordIndex].text.c_str())
                                                                 : words[wordIndex].lookupText;
   freeSelectionRegionCache();
   if (auto* fcm = renderer.getFontCacheManager()) {
@@ -492,60 +492,34 @@ void DictionaryWordSelectActivity::lookupSelectedWord() {
     return;
   }
 
-  Rect popup;
-  {
+  auto outcome = dictionary.find(renderer, mappedInput, query, /*wantSuggestions=*/true, [this](const StrId message) {
     RenderLock lock(*this);
-    popup = GUI.drawPopup(renderer, tr(STR_DICTIONARY_PREPARING));
-  }
-  if (!DICTIONARIES.prepareActive([this, &popup](int percent) {
-        RenderLock lock(*this);
-        GUI.fillPopupProgress(renderer, popup, percent);
-      })) {
-    GUI.drawPopup(renderer, tr(STR_DICTIONARY_NOT_READY));
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-    delay(900);
+    GUI.drawPopup(renderer, I18N.get(message));
+  });
+  // A short Back from the definition (or the suggestions) returns here to pick
+  // another word; a long Back returns to the book.
+  const auto onChildDone = [this](const ActivityResult& result) {
+    if (result.isCancelled) {
+      setResult(ActivityResult{});
+      finish();
+      return;
+    }
     requestUpdate();
+  };
+  if (outcome.definition) {
+    startActivityForResult(std::move(outcome.definition), onChildDone);
     return;
   }
-
-  {
-    RenderLock lock(*this);
-    popup = GUI.drawPopup(renderer, tr(STR_DICTIONARY_LOOKUP));
-  }
-  const auto lookup = DICTIONARIES.lookup(query, true);
-  if (lookup.status == DictionaryLookupResult::Status::Found) {
-    startActivityForResult(std::make_unique<DictionaryDefinitionActivity>(
-                               renderer, mappedInput, page, lookup.headword, lookup.definition, lookup.truncated,
-                               readerFontId, DICTIONARIES.getDefinitionFontId(readerFontId), marginLeft, marginTop),
-                           [this](const ActivityResult& result) {
-                             if (!result.isCancelled) {
-                               setResult(ActivityResult{});
-                               finish();
-                               return;
-                             }
-                             requestUpdate();
-                           });
-    return;
-  }
-
-  if (!lookup.suggestions.empty()) {
+  if (!outcome.suggestions.empty()) {
     startActivityForResult(
-        std::make_unique<DictionarySuggestionsActivity>(renderer, mappedInput, page, query, lookup.suggestions,
-                                                        readerFontId, marginLeft, marginTop),
-        [this](const ActivityResult& result) {
-          if (!result.isCancelled) {
-            setResult(ActivityResult{});
-            finish();
-            return;
-          }
-          requestUpdate();
-        });
+        std::make_unique<DictionarySuggestionsActivity>(renderer, mappedInput, page, query,
+                                                        std::move(outcome.suggestions), readerFontId, marginLeft,
+                                                        marginTop, dictionary),
+        onChildDone);
     return;
   }
 
-  GUI.drawPopup(renderer, lookup.status == DictionaryLookupResult::Status::NoDictionary
-                              ? tr(STR_DICTIONARY_NONE_SELECTED)
-                              : tr(STR_DEFINITION_NOT_FOUND));
+  GUI.drawPopup(renderer, I18N.get(outcome.message));
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   delay(900);
   requestUpdate();
@@ -613,10 +587,10 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   if (page) {
     if (auto* fcm = renderer.getFontCacheManager()) {
       fontPrewarm.emplace(*fcm);
-      page->recordFontUsage(*fcm, readerFontId, SETTINGS.bionicReading);
+      page->recordFontUsage(renderer, *fcm, readerFontId, ReaderUtils::prepareFocusReading());
       fontPrewarm->endScanAndPrewarm();
     }
-    page->render(renderer, readerFontId, marginLeft, marginTop, SETTINGS.bionicReading);
+    page->render(renderer, readerFontId, marginLeft, marginTop);
   }
 
   if (rows.empty()) {

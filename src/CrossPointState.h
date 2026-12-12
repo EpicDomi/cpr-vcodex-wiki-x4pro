@@ -64,16 +64,16 @@ class CrossPointState {
   static CrossPointState instance;
 
  public:
-  static constexpr uint8_t SLEEP_RECENT_COUNT = 16;
+  static constexpr uint8_t SLEEP_AVOID_REPEAT_LOOKBACK = 5;
 
   std::string openEpubPath;
-  uint16_t recentSleepImages[SLEEP_RECENT_COUNT] = {};  // circular buffer of recent wallpaper indices
-  uint8_t recentSleepPos = 0;                           // next write slot
-  uint8_t recentSleepFill = 0;                          // valid entries (0..SLEEP_RECENT_COUNT)
-  // Same ring for the transparent overlay sleep-screen images (upstream TRANSPARENT_CUSTOM).
-  uint16_t recentOverlaySleepImages[SLEEP_RECENT_COUNT] = {};
-  uint8_t recentOverlaySleepPos = 0;
-  uint8_t recentOverlaySleepFill = 0;
+  // Shuffle-cycle state per pool (see SleepActivity): every image is shown once before any repeats.
+  uint32_t sleepLcgCount = 0;
+  uint32_t sleepLcgState = 0;
+  uint32_t sleepOverlayLcgCount = 0;
+  uint32_t sleepOverlayLcgState = 0;
+  // Last full-screen sleep image index, for the sequential order setting (UINT16_MAX = none yet).
+  uint16_t lastSleepImageIndex = UINT16_MAX;
   uint8_t readerActivityLoadCount = 0;
   bool lastSleepFromReader = false;
   // One-shot wake target; only set after the active flashcard session is saved.
@@ -95,11 +95,10 @@ class CrossPointState {
   bool saveToFile();
 
   bool loadFromFile();
-  bool isRecentSleep(uint16_t idx, uint8_t checkCount) const;
-  bool isRecentOverlaySleep(uint16_t idx, uint8_t checkCount) const;
-  void pushRecentSleep(uint16_t idx);
-  void pushRecentOverlaySleep(uint16_t idx);
-  uint16_t getMostRecentSleepIndex() const;
+  void getSleepLCG(uint32_t& seed, uint32_t& state, uint16_t& indexesLeft, uint16_t& indexesTotal) const;
+  void getSleepOverlayLCG(uint32_t& seed, uint32_t& state, uint16_t& indexesLeft, uint16_t& indexesTotal) const;
+  void setSleepLCG(uint32_t seed, uint32_t state, uint16_t indexesLeft, uint16_t indexesTotal);
+  void setSleepOverlayLCG(uint32_t seed, uint32_t state, uint16_t indexesLeft, uint16_t indexesTotal);
   void recordUsefulStart(uint8_t reminderThreshold);
   void registerValidTimeSync(uint32_t validTimestamp);
   bool shouldShowSyncDayReminder(uint8_t reminderThreshold) const;

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "DictionaryLookup.h"
 #include "activities/Activity.h"
 
 // Word selection over the current reader page (fork StarDict dictionary +
@@ -77,7 +78,9 @@ class DictionaryWordSelectActivity final : public Activity {
   int currentWordInRow = 0;
   int anchorWordIndex = -1;
   bool highlightPhraseMode = false;
-  bool isWikiLookup_ = false;  // Offline Wikipedia: selected word opens the wiki search
+  bool isWikiLookup_ = false;
+  // Stays open while a definition screen this opened is up (lookups from inside it).
+  DictionaryLookup dictionary;  // Offline Wikipedia: selected word opens the wiki search
   SelectionRegionCache selectionRegions[MAX_SELECTION_REGIONS];
   size_t selectionRegionCount = 0;
 

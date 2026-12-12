@@ -7,6 +7,7 @@ enum class ImageFileFormat : uint8_t {
   Unknown,
   Jpeg,
   Png,
+  Gif,
 };
 
 constexpr ImageFileFormat detectImageFormatSignature(const uint8_t* data, const size_t size) {
@@ -17,6 +18,9 @@ constexpr ImageFileFormat detectImageFormatSignature(const uint8_t* data, const 
   }
   if (size >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) {
     return ImageFileFormat::Jpeg;
+  }
+  if (size >= 4 && data[0] == 'G' && data[1] == 'I' && data[2] == 'F' && data[3] == '8') {
+    return ImageFileFormat::Gif;
   }
   return ImageFileFormat::Unknown;
 }

@@ -6,6 +6,7 @@
 #include <HalTiltSensor.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
+#include <Epub/blocks/TextBlock.h>
 #include <components/bars/tap-zones.h>
 
 #include <algorithm>
@@ -21,6 +22,14 @@
 #include "fork/ReaderSideButtons.h"
 
 namespace ReaderUtils {
+
+// Focus reading: NORMAL is baked into the section layout, SUBTLE is a render-time
+// flag. Call before recording or drawing page text; the result says whether the
+// bold focus face needs prewarming.
+inline bool prepareFocusReading() {
+  TextBlock::setSubtleFocus(SETTINGS.bionicReading == CrossPointSettings::BIONIC_READING_SUBTLE);
+  return SETTINGS.bionicReading == CrossPointSettings::BIONIC_READING_NORMAL;
+}
 
 constexpr unsigned long GO_HOME_MS = 1000;
 constexpr unsigned long GO_BACK_OR_HOME_MS = GO_HOME_MS;

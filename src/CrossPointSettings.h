@@ -1,4 +1,5 @@
 #pragma once
+#include <BlePageTurner.h>
 #include <Epub/ReaderRenderSpec.h>
 #include <HalDisplay.h>
 #include <HalStorage.h>
@@ -156,7 +157,17 @@ class CrossPointSettings {
     BIONIC_READING_SUBTLE = 2,
     BIONIC_READING_MODE_COUNT
   };
-  enum LINE_COMPRESSION { TIGHT = 0, NORMAL = 1, WIDE = 2, EXTRA_WIDE = 3, LINE_COMPRESSION_COUNT };
+  // Line height as a percent of font size.
+  enum LINE_COMPRESSION {
+    LINE_SPACING_100 = 0,
+    LINE_SPACING_110 = 1,
+    LINE_SPACING_120 = 2,
+    LINE_SPACING_130 = 3,
+    LINE_SPACING_145 = 4,
+    LINE_SPACING_160 = 5,
+    LINE_SPACING_175 = 6,
+    LINE_COMPRESSION_COUNT
+  };
   enum PARAGRAPH_ALIGNMENT {
     JUSTIFIED = 0,
     LEFT_ALIGN = 1,
@@ -195,9 +206,9 @@ class CrossPointSettings {
     READER_REFRESH_MODE_COUNT
   };
 
-  // Short power button press actions. Persisted by index: TOGGLE_STATUS_BAR is
-  // the fork's value 4, upstream's FOOTNOTES / PWR_CONFIRM are appended after it.
-  // Any enum label list (SettingsList, web UI) must follow this order.
+  // Short power button press actions. Persisted by index: append only.
+  // TOGGLE_STATUS_BAR is the fork's value 4; upstream's later actions follow it.
+  // SettingsList.h maps them to the device-specific option list.
   enum SHORT_PWRBTN {
     IGNORE = 0,
     SLEEP = 1,
@@ -206,6 +217,10 @@ class CrossPointSettings {
     TOGGLE_STATUS_BAR = 4,
     FOOTNOTES = 5,
     PWR_CONFIRM = 6,
+    CREATE_CLIPPING = 7,
+    PWR_BOOKMARK = 8,
+    PWR_SYNC = 9,
+    PWR_READER_MENU = 10,
     SHORT_PWRBTN_COUNT
   };
   enum TILT_PAGE_TURN {
@@ -216,15 +231,16 @@ class CrossPointSettings {
     TILT_PAGE_TURN_COUNT
   };
 
-  // Long-press Confirm action while reading an EPUB. The setting cycles through these values.
-  // Persisted in settings.json by index: any new function MUST use a value >= 2 and be appended at
-  // the END of the enumValues array in SettingsList, otherwise stored indices shift.
+  // Long-press Confirm action while reading an EPUB. Persisted values are stable;
+  // SettingsList maps them to the device-specific option list shown to the user.
   enum LONG_PRESS_MENU_FUNCTION {
     LP_MENU_KOSYNC = 0,
     LP_MENU_DISABLED = 1,
     LP_MENU_BOOKMARK = 2,
     LP_MENU_DICTIONARY = 3,
     LP_MENU_READER_MENU = 4,
+    LP_MENU_CREATE_CLIPPING = 5,
+    LP_MENU_FOOTNOTES = 6,
     LONG_PRESS_MENU_FUNCTION_COUNT
   };
 
@@ -306,14 +322,23 @@ class CrossPointSettings {
   enum OPDS_FILENAME_FORMAT {
     OPDS_FILENAME_AUTHOR_TITLE = 0,
     OPDS_FILENAME_TITLE_AUTHOR = 1,
+    OPDS_FILENAME_TITLE_ONLY = 2,  // matches OpdsFilenameFormat (util/OpdsFilename.h)
     OPDS_FILENAME_FORMAT_COUNT
   };
   enum SHORTCUT_LOCATION { SHORTCUT_HOME = 0, SHORTCUT_APPS = 1, SHORTCUT_LOCATION_COUNT };
   enum HOME_BOOK_SOURCE { HOME_BOOKS_RECENTS = 0, HOME_BOOKS_FAVORITES = 1, HOME_BOOK_SOURCE_COUNT };
   enum SLEEP_IMAGE_ORDER { SLEEP_IMAGE_SHUFFLE = 0, SLEEP_IMAGE_SEQUENTIAL = 1, SLEEP_IMAGE_ORDER_COUNT };
 
-  // Image rendering in EPUB reader
-  enum IMAGE_RENDERING { IMAGES_DISPLAY = 0, IMAGES_PLACEHOLDER = 1, IMAGES_SUPPRESS = 2, IMAGE_RENDERING_COUNT };
+  // Image rendering in EPUB reader. IMAGES_DISPLAY_BW lays images out like
+  // IMAGES_DISPLAY but draws them as a B/W dither, so image pages skip the
+  // extra grayscale refresh.
+  enum IMAGE_RENDERING {
+    IMAGES_DISPLAY = 0,
+    IMAGES_PLACEHOLDER = 1,
+    IMAGES_SUPPRESS = 2,
+    IMAGES_DISPLAY_BW = 3,
+    IMAGE_RENDERING_COUNT
+  };
 
   // How Select opens the reader menu: the classic full-screen list, or a toolbar
   // overlay (top/bottom bars with Contents / Text / More bottom-sheet panels).
@@ -470,7 +495,7 @@ class CrossPointSettings {
   // are selectable; SdCardFontSystem::ensureLoaded() snaps this to the nearest
   // available size (and persists the snap) whenever the family changes.
   uint8_t fontPointSize = DEFAULT_FONT_POINT_SIZE;
-  uint8_t lineSpacing = NORMAL;
+  uint8_t lineSpacing = LINE_SPACING_120;
   uint8_t paragraphAlignment = JUSTIFIED;
   // Auto-sleep timeout in minutes (default 10). Legacy SLEEP_TIMEOUT enum values are migration-only.
   uint8_t sleepTimeoutMinutes = 10;
@@ -483,9 +508,7 @@ class CrossPointSettings {
   // toggles this through the focusReadingEnabled alias below.
   uint8_t bionicReading = 0;
   char sdFontFamilyName[32] = "";
-  // Dictionary folder name under /dictionaries (upstream setting, empty = none).
-  // The fork's DictionaryStore (DICTIONARIES) remains authoritative for its own
-  // StarDict feature; this field is persisted for upstream-derived code paths.
+  // Active dictionary: folder name under /dictionaries or /.dictionaries (empty = none).
   char dictionaryName[32] = "";
 
   // Reader screen margin settings
@@ -608,6 +631,12 @@ class CrossPointSettings {
   // Use book's embedded CSS styles for EPUB rendering (1 = enabled, 0 = disabled)
   uint8_t embeddedStyle = 1;
   uint8_t readerMenuStyle = READER_MENU_LIST;
+  // Master switch for all SD-card plugin discovery/execution. New installs keep
+  // this disabled; settings migration enables it when pre-existing plugin files
+  // are found so a firmware update never silently disables an existing setup.
+  uint8_t pluginsEnabled = 0;
+  // User hid the Plugin Hub install row; cleared when plugins are turned back on.
+  uint8_t pluginHubPromptHidden = 0;
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)
   uint8_t showHiddenFiles = 0;
   // Hide the file-browser extension value so long titles get more row width.
@@ -637,12 +666,22 @@ class CrossPointSettings {
   // Restore the saved on/off state after a normal boot or wake. Brightness and
   // warmth are always remembered even when this is disabled.
   uint8_t frontlightRestoreOnWake = 1;
+  // What the slide switch controls (boards with one): frontlight on/off or
+  // night mode. The switch's position is applied at boot and on each change.
+  enum SLIDE_SWITCH_ACTION : uint8_t {
+    SLIDE_SWITCH_FRONTLIGHT = 0,
+    SLIDE_SWITCH_NIGHT_MODE = 1,
+    SLIDE_SWITCH_TOUCH_CONTROLS = 2,
+  };
+  uint8_t slideSwitchAction = SLIDE_SWITCH_FRONTLIGHT;
   // Runtime enum index, persisted as an ISO code. Unset until boot migrates
   // language.bin; do not serialize an English default before that migration.
   uint8_t language = UINT8_MAX;
   // Keyboard layouts the user can reach, using keyboard_layouts::ALL table bits.
   // 0 means "not configured", resolved to the UI language's layout plus English.
   uint16_t keyboardLayouts = 0;
+  // Bluetooth page turner, saved under the keys lib/BlePageTurner reads and writes (BlePageTurnerJson.h).
+  bleturner::Config ble;
   // Quick Resume: keep current content visible with moon icon instead of showing a static sleep screen.
   uint8_t quickResumeSleepScreen = QUICK_RESUME_NEVER;
 

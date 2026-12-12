@@ -316,6 +316,29 @@ KOReaderSyncBehavior KOReaderCredentialStore::getSyncBehavior() const {
                           : KOReaderSyncBehavior::ASK_EVERY_TIME;
 }
 
+void KOReaderCredentialStore::setSyncClippings(const bool enabled) {
+  if (activeIndex < 0) return;
+  profiles[static_cast<size_t>(activeIndex)].syncClippings = enabled;
+}
+
+bool KOReaderCredentialStore::getSyncClippings() const {
+  return activeIndex >= 0 && profiles[static_cast<size_t>(activeIndex)].syncClippings;
+}
+
+void KOReaderCredentialStore::setCustomHeader(const size_t index, const std::string& name, const std::string& value) {
+  if (activeIndex < 0 || index >= MAX_CUSTOM_HEADERS) return;
+  auto& header = profiles[static_cast<size_t>(activeIndex)].customHeaders[index];
+  header.name = name;
+  header.value = value;
+  LOG_DBG("KRS", "Set custom header %zu: %s", index, name.empty() ? "(cleared)" : name.c_str());
+}
+
+const std::array<HttpHeader, KOReaderCredentialStore::MAX_CUSTOM_HEADERS>& KOReaderCredentialStore::getCustomHeaders()
+    const {
+  static const std::array<HttpHeader, MAX_CUSTOM_HEADERS> kNoHeaders{};
+  return activeIndex >= 0 ? profiles[static_cast<size_t>(activeIndex)].customHeaders : kNoHeaders;
+}
+
 bool KOReaderCredentialStore::addProfile(const KOReaderProfile& profile) {
   if (!canAddProfile()) {
     LOG_DBG("KRS", "Cannot add more profiles, limit of %zu reached", MAX_PROFILES);

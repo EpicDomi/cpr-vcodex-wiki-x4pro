@@ -361,7 +361,17 @@ void resetSessionClientForRetry() {
   }
 }
 
+// Caller-configured headers (e.g. a Cloudflare Access service token), applied
+// on top of the KOSync auth scheme, including on registration.
+void applyCustomHeaders(esp_http_client_handle_t client,
+                        const std::array<HttpHeader, KOREADER_MAX_CUSTOM_HEADERS>& headers) {
+  for (const auto& header : headers) {
+    if (!header.name.empty()) esp_http_client_set_header(client, header.name.c_str(), header.value.c_str());
+  }
+}
+
 void applyAuthHeaders(esp_http_client_handle_t client) {
+  applyCustomHeaders(client, KOREADER_STORE.getCustomHeaders());
   esp_http_client_set_header(client, "Accept", "application/vnd.koreader.v1+json");
   esp_http_client_set_header(client, "x-auth-user", KOREADER_STORE.getUsername().c_str());
   esp_http_client_set_header(client, "x-auth-key", KOREADER_STORE.getMd5Password().c_str());
@@ -436,8 +446,9 @@ KOReaderSyncClient::Error KOReaderSyncClient::registerUser() {
   return registerUser(KOREADER_STORE.getUsername(), KOREADER_STORE.getMd5Password(), KOREADER_STORE.getBaseUrl());
 }
 
-KOReaderSyncClient::Error KOReaderSyncClient::registerUser(const std::string& username, const std::string& md5Password,
-                                                           const std::string& baseUrl) {
+KOReaderSyncClient::Error KOReaderSyncClient::registerUser(
+    const std::string& username, const std::string& md5Password, const std::string& baseUrl,
+    const std::array<HttpHeader, KOREADER_MAX_CUSTOM_HEADERS>* customHeaders) {
   beginRequest("register", baseUrl);
   if (username.empty() || md5Password.empty()) return NO_CREDENTIALS;
   if (!checkHeapForTls()) return NETWORK_ERROR;
@@ -473,6 +484,8 @@ KOReaderSyncClient::Error KOReaderSyncClient::registerUser(const std::string& us
     return NETWORK_ERROR;
   }
 
+  applyCustomHeaders(client, customHeaders ? *customHeaders : KOREADER_STORE.getCustomHeaders());
+  esp_http_client_set_header(client, "Accept", "application/vnd.koreader.v1+json");
   esp_http_client_set_header(client, "Content-Type", "application/json");
   esp_http_client_set_post_field(client, body.c_str(), body.length());
 
@@ -610,7 +623,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   for (int profileIndex = 0; profileIndex < profileCount; profileIndex++) {
     const EndpointProfile profile = profiles[profileIndex];
     const bool hasFallback = profileIndex + 1 < profileCount;
-    const std::string url = buildEndpointUrl(profile, "/syncs/progress/" + documentHash);
+    const std::string url = buildEndpointUrl(profile, "/syncs/progress/" + documentHash + "?position_kinds=locator,percentage");
     esp_err_t err = ESP_FAIL;
     int httpCode = 0;
 

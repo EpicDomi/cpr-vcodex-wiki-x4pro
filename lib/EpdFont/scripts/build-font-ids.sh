@@ -44,7 +44,7 @@ echo "#define NOTOSANS_16_FONT_ID ($(font_id ./notosans_16_regular.h ./notosans_
 echo "#define NOTOSANS_18_FONT_ID ($(font_id ./notosans_18_regular.h ./notosans_18_bold.h ./notosans_18_bolditalic.h ./notosans_18_italic.h))"
 echo "#define UI_10_FONT_ID ($(font_id ./ubuntu_10_regular.h ./ubuntu_10_bold.h))"
 echo "#define UI_12_FONT_ID ($(font_id ./ubuntu_12_regular.h ./ubuntu_12_bold.h))"
-echo "#define SMALL_FONT_ID ($(font_id ./notosans_8_regular.h))"
+echo "#define SMALL_FONT_ID ($(font_id ./ubuntu_8_regular.h))"
 
 FONT_ID_NAMES=(
   BOOKERLY_10_FONT_ID

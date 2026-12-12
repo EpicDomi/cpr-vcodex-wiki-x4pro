@@ -1,4 +1,7 @@
 #pragma once
+#include <KOReaderCredentialStore.h>
+
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -94,7 +97,9 @@ class KOReaderSyncClient {
    * @return OK on success, USER_EXISTS if taken, REGISTRATION_DISABLED if server disallows it
    */
   static Error registerUser();
-  static Error registerUser(const std::string& username, const std::string& md5Password, const std::string& baseUrl);
+  // customHeaders: the target profile's extra headers (nullptr = active profile's).
+  static Error registerUser(const std::string& username, const std::string& md5Password, const std::string& baseUrl,
+                            const std::array<HttpHeader, KOREADER_MAX_CUSTOM_HEADERS>* customHeaders = nullptr);
   /** Upstream name for registerUser() (stored credentials). */
   static Error createUser() { return registerUser(); }
 

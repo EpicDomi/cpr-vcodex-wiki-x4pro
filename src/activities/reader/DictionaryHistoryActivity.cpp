@@ -9,8 +9,9 @@
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
-#include "DictionaryStore.h"
+#include "DictionaryHistory.h"
 #include "MappedInputManager.h"
+#include "ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -27,7 +28,7 @@ constexpr int OVERLAY_LIST_BOTTOM_PAD = 10;
 
 void DictionaryHistoryActivity::onEnter() {
   UiListActivity::onEnter();
-  history = DICTIONARIES.getHistory();
+  history = DictionaryHistory::load();
   rebuildRowItems();
 }
 
@@ -68,9 +69,13 @@ void DictionaryHistoryActivity::onBackButton() {
 
 void DictionaryHistoryActivity::activateIndex(const int index) {
   if (index < 0 || index >= listCount()) return;
-  const auto lookup = DICTIONARIES.lookup(history[index], true);
-  if (lookup.status != DictionaryLookupResult::Status::Found) {
-    GUI.drawPopup(renderer, tr(STR_DEFINITION_NOT_FOUND));
+  auto outcome = dictionary.find(renderer, mappedInput, history[index], /*wantSuggestions=*/false,
+                                 [this](const StrId message) {
+                                   RenderLock lock(*this);
+                                   GUI.drawPopup(renderer, I18N.get(message));
+                                 });
+  if (!outcome.definition) {
+    GUI.drawPopup(renderer, I18N.get(outcome.message));
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     delay(800);
     requestUpdate();
@@ -80,20 +85,22 @@ void DictionaryHistoryActivity::activateIndex(const int index) {
   // The definition screen covers this one; a lingering flash would gray an
   // unrelated row when the list next appears.
   app.clearTapFlash();
-  startActivityForResult(std::make_unique<DictionaryDefinitionActivity>(
-                             renderer, mappedInput, page, lookup.headword, lookup.definition, lookup.truncated,
-                             readerFontId, DICTIONARIES.getDefinitionFontId(readerFontId), marginLeft, marginTop),
-                         [this](const ActivityResult&) {
-                           // The lookup moved the word to the top of the
-                           // history; the old row table is stale until the
-                           // next render republishes it.
-                           closeRouting();
-                           history = DICTIONARIES.getHistory();
-                           rebuildRowItems();
-                           nav.selected = std::min(nav.selected.load(), std::max(0, listCount() - 1));
-                           nav.follow(listCount());
-                           requestUpdate();
-                         });
+  startActivityForResult(std::move(outcome.definition), [this](const ActivityResult& result) {
+    // A long Back from the definition returns to the book.
+    if (result.isCancelled) {
+      setResult(ActivityResult{});
+      finish();
+      return;
+    }
+    // The lookup moved the word to the top of the history; the old row table is
+    // stale until the next render republishes it.
+    closeRouting();
+    history = DictionaryHistory::load();
+    rebuildRowItems();
+    nav.selected = std::min(nav.selected.load(), std::max(0, listCount() - 1));
+    nav.follow(listCount());
+    requestUpdate();
+  });
 }
 
 void DictionaryHistoryActivity::drawChrome() {
@@ -101,10 +108,10 @@ void DictionaryHistoryActivity::drawChrome() {
   if (page) {
     if (auto* fcm = renderer.getFontCacheManager()) {
       pageFontPrewarm.emplace(*fcm);
-      page->recordFontUsage(*fcm, readerFontId, SETTINGS.bionicReading);
+      page->recordFontUsage(renderer, *fcm, readerFontId, ReaderUtils::prepareFocusReading());
       pageFontPrewarm->endScanAndPrewarm();
     }
-    page->render(renderer, readerFontId, marginLeft, marginTop, SETTINGS.bionicReading);
+    page->render(renderer, readerFontId, marginLeft, marginTop);
   }
 
   const Rect rect = overlayRect();

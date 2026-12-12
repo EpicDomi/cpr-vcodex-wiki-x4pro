@@ -13,23 +13,24 @@
 #include "blocks/ImageBlock.h"
 #include "blocks/TextBlock.h"
 
-class FontCacheManager;
-
 enum PageElementTag : uint8_t {
   TAG_PageLine = 1,
   TAG_PageImage = 2,
   TAG_PageHorizontalRule = 3,
-  TAG_PageTableFragment = 4,
+  TAG_PageDropCap = 4,
+  TAG_PageBorderBox = 5,
 };
 
 // represents something that has been added to a page
+class FontCacheManager;
+
 class PageElement {
  public:
   int16_t xPos;
   int16_t yPos;
   explicit PageElement(const int16_t xPos, const int16_t yPos) : xPos(xPos), yPos(yPos) {}
   virtual ~PageElement() = default;
-  virtual void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t bionicReadingMode = 0) = 0;
+  virtual void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) = 0;
   virtual bool serialize(HalFile& file) = 0;
   virtual PageElementTag getTag() const = 0;  // Add type identification
 };
@@ -42,7 +43,7 @@ class PageLine final : public PageElement {
   PageLine(std::unique_ptr<TextBlock> block, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), block(std::move(block)) {}
   const TextBlock* getBlock() const { return block.get(); }
-  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t bionicReadingMode = 0) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageLine; }
   static std::unique_ptr<PageLine> deserialize(HalFile& file);
@@ -55,7 +56,7 @@ class PageImage final : public PageElement {
  public:
   PageImage(std::unique_ptr<ImageBlock> block, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), imageBlock(std::move(block)) {}
-  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t bionicReadingMode = 0) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   void renderPlaceholder(GfxRenderer& renderer, int xOffset, int yOffset) const;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageImage; }
@@ -71,58 +72,55 @@ class PageHorizontalRule final : public PageElement {
   PageHorizontalRule(uint16_t width, uint8_t thickness, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), width(width), thickness(thickness) {}
 
-  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t bionicReadingMode = 0) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageHorizontalRule; }
   static std::unique_ptr<PageHorizontalRule> deserialize(HalFile& file);
 };
 
-struct TableFragmentCell {
-  static constexpr uint8_t MAX_SERIALIZED_LINES = 64;
-  bool isHeader = false;
-  std::vector<std::shared_ptr<TextBlock>> lines;
-
-  bool serialize(HalFile& file) const;
-  static bool deserialize(HalFile& file, TableFragmentCell& outCell);
-};
-
-struct TableFragmentRow {
-  static constexpr uint8_t MAX_SERIALIZED_CELLS = 8;
-  uint16_t height = 0;
-  bool headerSeparator = false;
-  std::vector<TableFragmentCell> cells;
-
-  bool serialize(HalFile& file) const;
-  static bool deserialize(HalFile& file, TableFragmentRow& outRow);
-};
-
-class PageTableFragment final : public PageElement {
+// An initial letter spanning several lines, drawn scaled up from a font's glyph.
+// yPos is the baseline of the last spanned line.
+class PageDropCap final : public PageElement {
  public:
-  static constexpr uint8_t MAX_SERIALIZED_ROWS = 64;
+  static constexpr size_t MAX_TEXT_BYTES = 12;  // leading punctuation plus the letter
 
  private:
-  uint16_t width;
-  uint8_t columnCount;
-  uint8_t cellPadding;
-  uint16_t lineHeight;
-  std::vector<TableFragmentRow> rows;
+  int32_t fontId;
+  uint16_t scale256;
+  EpdFontFamily::Style style;
+  char text[MAX_TEXT_BYTES + 1] = {};
 
  public:
-  PageTableFragment(uint16_t width, uint8_t columnCount, uint8_t cellPadding, uint16_t lineHeight,
-                    std::vector<TableFragmentRow> rows, const int16_t xPos, const int16_t yPos)
+  PageDropCap(int32_t fontId, uint16_t scale256, EpdFontFamily::Style style, const char* utf8, int16_t xPos,
+              int16_t yPos);
+  const char* getText() const { return text; }
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
+  bool serialize(HalFile& file) override;
+  PageElementTag getTag() const override { return TAG_PageDropCap; }
+  static std::unique_ptr<PageDropCap> deserialize(HalFile& file);
+};
+
+// A CSS border and/or background shade around a block element's slice on this page.
+// Sides split off by a page break have zero width.
+class PageBorderBox final : public PageElement {
+  uint16_t width;
+  uint16_t height;
+  CssBorderSide sides[4];  // top, right, bottom, left
+  bool shaded;
+
+ public:
+  PageBorderBox(uint16_t width, uint16_t height, const CssBorderSide (&sides)[4], bool shaded, int16_t xPos,
+                int16_t yPos)
       : PageElement(xPos, yPos),
         width(width),
-        columnCount(columnCount),
-        cellPadding(cellPadding),
-        lineHeight(lineHeight),
-        rows(std::move(rows)) {}
-
-  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t bionicReadingMode = 0) override;
+        height(height),
+        sides{sides[0], sides[1], sides[2], sides[3]},
+        shaded(shaded) {}
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
-  PageElementTag getTag() const override { return TAG_PageTableFragment; }
-  static std::unique_ptr<PageTableFragment> deserialize(HalFile& file);
-  uint16_t getHeight() const;
-  void recordFontUsage(FontCacheManager& fontCacheManager, int fontId, uint8_t bionicReadingMode = 0) const;
+  PageElementTag getTag() const override { return TAG_PageBorderBox; }
+  static std::unique_ptr<PageBorderBox> deserialize(HalFile& file);
+  void renderBackground(GfxRenderer& renderer, int xOffset, int yOffset) const;
 };
 
 class Page {
@@ -168,23 +166,25 @@ class Page {
     return true;
   }
 
-  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset, uint8_t bionicReadingMode = 0) const;
-  void recordFontUsage(FontCacheManager& fontCacheManager, int fontId, uint8_t bionicReadingMode = 0) const;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) const;
+  // Records every glyph the page's text lines draw so the font cache can be prewarmed
+  // without a scan-mode render pass. focusBold also records focus reading's bold face.
+  void recordFontUsage(const GfxRenderer& renderer, FontCacheManager& fontCacheManager, int fontId,
+                       bool focusBold) const;
   void renderImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) const;
-  void renderWithImagePlaceholders(GfxRenderer& renderer, int fontId, int xOffset, int yOffset,
-                                   uint8_t bionicReadingMode = 0) const;
+  void renderWithImagePlaceholders(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) const;
   bool serialize(HalFile& file) const;
   static std::unique_ptr<Page> deserialize(HalFile& file);
 
   // Check if page contains any images (used to force full refresh)
   bool hasImages() const {
     return std::any_of(elements.begin(), elements.end(),
-                       [](const std::unique_ptr<PageElement>& el) { return el && el->getTag() == TAG_PageImage; });
+                       [](const std::unique_ptr<PageElement>& el) { return el->getTag() == TAG_PageImage; });
   }
 
   bool hasImagesNeedingDecode() const {
     return std::any_of(elements.begin(), elements.end(), [](const std::unique_ptr<PageElement>& element) {
-      return element && element->getTag() == TAG_PageImage &&
+      return element->getTag() == TAG_PageImage &&
              static_cast<const PageImage&>(*element).getImageBlock().needsDecode();
     });
   }
@@ -195,7 +195,6 @@ class Page {
     bool found = false;
     int16_t minX = INT16_MAX, minY = INT16_MAX, maxX = INT16_MIN, maxY = INT16_MIN;
     for (const auto& el : elements) {
-      if (!el) continue;
       if (el->getTag() == TAG_PageImage) {
         const auto& img = static_cast<const PageImage&>(*el);
         int16_t x = img.xPos;

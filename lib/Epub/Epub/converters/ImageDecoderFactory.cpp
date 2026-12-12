@@ -1,6 +1,7 @@
 #include "ImageDecoderFactory.h"
 
 #include <Logging.h>
+#include <Memory.h>
 
 #include <cctype>
 #include <memory>
@@ -8,11 +9,13 @@
 #include <string>
 
 #include "ImageFormatSignature.h"
+#include "GifToFramebufferConverter.h"
 #include "JpegToFramebufferConverter.h"
 #include "PngToFramebufferConverter.h"
 
 std::unique_ptr<JpegToFramebufferConverter> ImageDecoderFactory::jpegDecoder = nullptr;
 std::unique_ptr<PngToFramebufferConverter> ImageDecoderFactory::pngDecoder = nullptr;
+std::unique_ptr<GifToFramebufferConverter> ImageDecoderFactory::gifDecoder = nullptr;
 
 namespace {
 
@@ -30,6 +33,7 @@ ImageFileFormat formatFromExtension(const std::string& imagePath) {
 
   if (JpegToFramebufferConverter::supportsFormat(ext)) return ImageFileFormat::Jpeg;
   if (PngToFramebufferConverter::supportsFormat(ext)) return ImageFileFormat::Png;
+  if (GifToFramebufferConverter::supportsFormat(ext)) return ImageFileFormat::Gif;
   return ImageFileFormat::Unknown;
 }
 
@@ -68,6 +72,16 @@ ImageToFramebufferDecoder* ImageDecoderFactory::getDecoder(const std::string& im
     }
     if (!pngDecoder) LOG_ERR("DEC", "Could not allocate PNG decoder");
     return pngDecoder.get();
+  }
+  if (format == ImageFileFormat::Gif) {
+    if (!gifDecoder) {
+      gifDecoder = makeUniqueNoThrow<GifToFramebufferConverter>();
+      if (!gifDecoder) {
+        LOG_ERR("DEC", "OOM: GIF decoder");
+        return nullptr;
+      }
+    }
+    return gifDecoder.get();
   }
 
   LOG_ERR("DEC", "No decoder found for image: %s", imagePath.c_str());

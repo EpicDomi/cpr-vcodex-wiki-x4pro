@@ -9,7 +9,7 @@
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
-#include "DictionaryStore.h"
+#include "ReaderUtils.h"
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -55,17 +55,20 @@ Rect DictionarySuggestionsActivity::overlayRect() const {
 }
 
 void DictionarySuggestionsActivity::onBackButton() {
-  ActivityResult result;
-  result.isCancelled = true;
-  setResult(std::move(result));
+  // Back to the word selection under this list.
+  setResult(ActivityResult{});
   finish();
 }
 
 void DictionarySuggestionsActivity::activateIndex(const int index) {
   if (index < 0 || index >= listCount()) return;
-  const auto lookup = DICTIONARIES.lookup(suggestions[index], false);
-  if (lookup.status != DictionaryLookupResult::Status::Found) {
-    GUI.drawPopup(renderer, tr(STR_DEFINITION_NOT_FOUND));
+  auto outcome = dictionary.find(renderer, mappedInput, suggestions[index], /*wantSuggestions=*/false,
+                                 [this](const StrId message) {
+                                   RenderLock lock(*this);
+                                   GUI.drawPopup(renderer, I18N.get(message));
+                                 });
+  if (!outcome.definition) {
+    GUI.drawPopup(renderer, I18N.get(outcome.message));
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     delay(700);
     requestUpdate();
@@ -75,17 +78,17 @@ void DictionarySuggestionsActivity::activateIndex(const int index) {
   // The definition screen covers this one; a lingering flash would gray an
   // unrelated row when the list next appears.
   app.clearTapFlash();
-  startActivityForResult(std::make_unique<DictionaryDefinitionActivity>(
-                             renderer, mappedInput, page, lookup.headword, lookup.definition, lookup.truncated,
-                             readerFontId, DICTIONARIES.getDefinitionFontId(readerFontId), marginLeft, marginTop),
-                         [this](const ActivityResult& result) {
-                           if (!result.isCancelled) {
-                             setResult(ActivityResult{});
-                             finish();
-                             return;
-                           }
-                           requestUpdate();
-                         });
+  startActivityForResult(std::move(outcome.definition), [this](const ActivityResult& result) {
+    // A long Back from the definition returns to the book; a short one to this list.
+    if (result.isCancelled) {
+      ActivityResult done;
+      done.isCancelled = true;
+      setResult(std::move(done));
+      finish();
+      return;
+    }
+    requestUpdate();
+  });
 }
 
 void DictionarySuggestionsActivity::drawChrome() {
@@ -93,10 +96,10 @@ void DictionarySuggestionsActivity::drawChrome() {
   if (page) {
     if (auto* fcm = renderer.getFontCacheManager()) {
       pageFontPrewarm.emplace(*fcm);
-      page->recordFontUsage(*fcm, readerFontId, SETTINGS.bionicReading);
+      page->recordFontUsage(renderer, *fcm, readerFontId, ReaderUtils::prepareFocusReading());
       pageFontPrewarm->endScanAndPrewarm();
     }
-    page->render(renderer, readerFontId, marginLeft, marginTop, SETTINGS.bionicReading);
+    page->render(renderer, readerFontId, marginLeft, marginTop);
   }
 
   const Rect rect = overlayRect();

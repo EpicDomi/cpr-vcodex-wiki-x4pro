@@ -55,46 +55,38 @@ void PendingBookmarkJumpState::clear() {
 }
 
 namespace {
-bool isRecentIndex(const uint16_t* recentImages, const uint8_t recentPos, const uint8_t recentFill, const uint16_t idx,
-                   const uint8_t checkCount) {
-  const uint8_t effectiveCount = std::min(checkCount, recentFill);
-  for (uint8_t i = 0; i < effectiveCount; i++) {
-    const uint8_t slot =
-        (recentPos + CrossPointState::SLEEP_RECENT_COUNT - 1 - i) % CrossPointState::SLEEP_RECENT_COUNT;
-    if (recentImages[slot] == idx) return true;
-  }
-  return false;
+// Packs a shuffle cycle (LCG seed/state plus remaining/total counts) into two persisted words.
+void getLCG(uint32_t packedState, uint32_t packedCount, uint32_t& seed, uint32_t& state, uint16_t& indexesLeft,
+            uint16_t& indexesTotal) {
+  indexesLeft = packedCount >> 16;
+  indexesTotal = packedCount & 0xffff;
+  seed = packedState >> 16;
+  state = packedState & 0xffff;
 }
 
-void pushRecentIndex(uint16_t* recentImages, uint8_t& recentPos, uint8_t& recentFill, const uint16_t idx) {
-  recentImages[recentPos] = idx;
-  recentPos = (recentPos + 1) % CrossPointState::SLEEP_RECENT_COUNT;
-  if (recentFill < CrossPointState::SLEEP_RECENT_COUNT) recentFill++;
+void setLCG(uint32_t& packedState, uint32_t& packedCount, uint32_t seedVal, uint32_t stateVal, uint16_t indexesLeftVal,
+            uint16_t indexesTotalVal) {
+  packedCount = (static_cast<uint32_t>(indexesLeftVal) << 16) | indexesTotalVal;
+  packedState = (seedVal << 16) | (stateVal & 0xffff);
 }
 }  // namespace
 
-bool CrossPointState::isRecentSleep(const uint16_t idx, const uint8_t checkCount) const {
-  return isRecentIndex(recentSleepImages, recentSleepPos, recentSleepFill, idx, checkCount);
+void CrossPointState::getSleepLCG(uint32_t& seed, uint32_t& state, uint16_t& indexesLeft,
+                                  uint16_t& indexesTotal) const {
+  getLCG(sleepLcgState, sleepLcgCount, seed, state, indexesLeft, indexesTotal);
 }
 
-bool CrossPointState::isRecentOverlaySleep(const uint16_t idx, const uint8_t checkCount) const {
-  return isRecentIndex(recentOverlaySleepImages, recentOverlaySleepPos, recentOverlaySleepFill, idx, checkCount);
+void CrossPointState::getSleepOverlayLCG(uint32_t& seed, uint32_t& state, uint16_t& indexesLeft,
+                                         uint16_t& indexesTotal) const {
+  getLCG(sleepOverlayLcgState, sleepOverlayLcgCount, seed, state, indexesLeft, indexesTotal);
 }
 
-void CrossPointState::pushRecentSleep(const uint16_t idx) {
-  pushRecentIndex(recentSleepImages, recentSleepPos, recentSleepFill, idx);
+void CrossPointState::setSleepLCG(uint32_t seed, uint32_t state, uint16_t indexesLeft, uint16_t indexesTotal) {
+  setLCG(sleepLcgState, sleepLcgCount, seed, state, indexesLeft, indexesTotal);
 }
 
-void CrossPointState::pushRecentOverlaySleep(const uint16_t idx) {
-  pushRecentIndex(recentOverlaySleepImages, recentOverlaySleepPos, recentOverlaySleepFill, idx);
-}
-
-uint16_t CrossPointState::getMostRecentSleepIndex() const {
-  if (recentSleepFill == 0) {
-    return UINT16_MAX;
-  }
-  const uint8_t slot = (recentSleepPos + SLEEP_RECENT_COUNT - 1) % SLEEP_RECENT_COUNT;
-  return recentSleepImages[slot];
+void CrossPointState::setSleepOverlayLCG(uint32_t seed, uint32_t state, uint16_t indexesLeft, uint16_t indexesTotal) {
+  setLCG(sleepOverlayLcgState, sleepOverlayLcgCount, seed, state, indexesLeft, indexesTotal);
 }
 
 bool CrossPointState::saveToFile() {
@@ -180,15 +172,13 @@ bool CrossPointState::loadFromBinaryFile() {
     return false;
   }
 
-  std::fill(std::begin(recentSleepImages), std::end(recentSleepImages), 0);
-  recentSleepPos = 0;
-  recentSleepFill = 0;
+  lastSleepImageIndex = UINT16_MAX;
   serialization::readString(inputFile, openEpubPath);
   if (version >= 2) {
     uint8_t legacyLastSleep = UINT8_MAX;
     serialization::readPod(inputFile, legacyLastSleep);
     if (legacyLastSleep != UINT8_MAX) {
-      pushRecentSleep(static_cast<uint16_t>(legacyLastSleep));
+      lastSleepImageIndex = legacyLastSleep;
     }
   }
 

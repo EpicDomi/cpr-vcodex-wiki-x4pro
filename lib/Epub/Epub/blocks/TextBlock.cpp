@@ -8,25 +8,21 @@
 #include <MemoryManager.h>
 #include <Serialization.h>
 
-#include <algorithm>
 #include <cstring>
+#include <string_view>
+
+#include "../../../../src/fontIds.h"
+#include "../CjkBreaks.h"
+
+bool TextBlock::subtleFocus = false;
 
 namespace {
-constexpr uint8_t BIONIC_READING_OFF = 0;
-constexpr uint8_t BIONIC_READING_NORMAL = 1;
-constexpr uint8_t BIONIC_READING_SUBTLE = 2;
-constexpr int DECORATION_LINE_THICKNESS = 4;
-constexpr int STRIKETHROUGH_ASCENDER_PERCENT = 66;
-constexpr int UNDERLINE_BASELINE_OFFSET_PX = 6;
-constexpr uint16_t MAX_SERIALIZED_LINE_WORDS = 512;
+// Subtle focus reading (render-only): the first half of each word run is drawn twice, 1px
+// apart, instead of switching to the bold face, so line layout stays that of plain text.
+// Midpoint follows metaguiding.py: 1 if n in (1,3) else ceil(n/2).
+constexpr int focusMidpoint(const int n) { return (n == 1 || n == 3) ? 1 : (n + 1) / 2; }
 
-// Bionic Reading helpers — no heap, no std::string, stack-only slicing.
-
-// Faithful port of metaguiding.py:78 — midpoint = 1 if n in (1,3) else ceil(n/2)
-static constexpr int bionicMidpoint(int n) { return (n == 1 || n == 3) ? 1 : (n + 1) / 2; }
-
-// Count UTF-8 codepoints in [begin, end) by skipping continuation bytes.
-static int utf8CodepointCount(const char* begin, const char* end) {
+int utf8CodepointCount(const char* begin, const char* end) {
   int n = 0;
   for (const char* p = begin; p < end; ++p) {
     if ((static_cast<uint8_t>(*p) & 0xC0) != 0x80) ++n;
@@ -34,37 +30,70 @@ static int utf8CodepointCount(const char* begin, const char* end) {
   return n;
 }
 
-// Mirrors Python's \w under re.UNICODE: ASCII alnum/underscore + all non-ASCII bytes (UTF-8).
-static inline bool isWordByte(uint8_t b) {
+// Python's \w under re.UNICODE: ASCII alnum/underscore plus every non-ASCII byte.
+bool isWordByte(const uint8_t b) {
   if (b >= 0x80) return true;
   return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b == '_');
 }
+
+void drawSubtleFocusWord(const GfxRenderer& renderer, const int fontId, const int x, const int y, const char* w,
+                         const EpdFontFamily::Style style, const BidiUtils::BidiBaseDir baseDir, const int8_t tracking) {
+  const size_t wLen = strlen(w);
+  char buf[128];  // words this long are drawn plainly below
+  int cursorX = x;
+  size_t i0 = 0;
+  const auto drawRun = [&](const size_t from, const size_t to, const bool emphasize) {
+    const size_t n = to - from;
+    memcpy(buf, w + from, n);
+    buf[n] = '\0';
+    renderer.drawText(fontId, cursorX, y, buf, true, style, baseDir, tracking);
+    if (emphasize) renderer.drawText(fontId, cursorX + 1, y, buf, true, style, baseDir, tracking);
+    cursorX += renderer.getTextAdvanceX(fontId, buf, style, tracking);
+  };
+  while (i0 < wLen) {
+    size_t j = i0;
+    while (j < wLen && !isWordByte(static_cast<uint8_t>(w[j]))) ++j;
+    if (j > i0) {
+      drawRun(i0, j, false);
+      i0 = j;
+      if (i0 >= wLen) break;
+    }
+    size_t k = i0;
+    while (k < wLen && isWordByte(static_cast<uint8_t>(w[k]))) ++k;
+    const int target = focusMidpoint(utf8CodepointCount(w + i0, w + k));
+    size_t split = i0;
+    for (int seen = 0; split < k && seen < target; ++seen) {
+      ++split;
+      while (split < k && (static_cast<uint8_t>(w[split]) & 0xC0) == 0x80) ++split;
+    }
+    drawRun(i0, split, true);
+    if (split < k) drawRun(split, k, false);
+    i0 = k;
+  }
+}
 }  // namespace
 
-size_t TextBlock::arenaSize(const uint16_t wc, const bool hasFocus, const bool hasRuby, const bool hasLayoutFlags,
-                            const uint16_t baseBytes, const uint16_t rubyBytes) {
-  size_t size = static_cast<size_t>(wc) * (sizeof(uint16_t) + sizeof(int16_t) + sizeof(uint8_t));
-  if (hasRuby) size += static_cast<size_t>(wc) * sizeof(uint16_t);
-  if (hasFocus) size += static_cast<size_t>(wc) * (sizeof(uint16_t) + sizeof(uint8_t));
-  if (hasLayoutFlags) size += static_cast<size_t>(wc) * sizeof(uint8_t);
-  return size + baseBytes + rubyBytes;
+size_t TextBlock::arenaSize(const uint16_t wordCount, const bool hasFocus, const uint16_t textBytes) {
+  // Layout documented in TextBlock.h: 16-bit arrays first, then 8-bit arrays, then text.
+  size_t size =
+      static_cast<size_t>(wordCount) * (sizeof(SourceRange) + sizeof(uint16_t) + sizeof(int16_t) + sizeof(uint8_t));
+  if (hasFocus) {
+    size += static_cast<size_t>(wordCount) * (sizeof(uint16_t) + sizeof(uint8_t));
+  }
+  return size + textBytes;
 }
 
 void TextBlock::bindArenaPointers() {
   uint8_t* base = arena.get();
   const size_t wc = numWords;
-  size_t off = 0;
-  textOffArr = reinterpret_cast<const uint16_t*>(base + off);
-  off += wc * sizeof(uint16_t);
-  if (rubyPresent) {
-    rubyOffArr = reinterpret_cast<const uint16_t*>(base + off);
-    off += wc * sizeof(uint16_t);
-  }
-  xposArr = reinterpret_cast<const int16_t*>(base + off);
-  off += wc * sizeof(int16_t);
+  sourceRanges = reinterpret_cast<const SourceRange*>(base);
+  base += wc * sizeof(SourceRange);
+  textOffArr = reinterpret_cast<const uint16_t*>(base);
+  xposArr = reinterpret_cast<const int16_t*>(base + wc * 2);
+  size_t off = wc * 4;
   if (focusPresent) {
-    focusSuffixXArr = reinterpret_cast<const uint16_t*>(base + off);
-    off += wc * sizeof(uint16_t);
+    focusSplitXArr = reinterpret_cast<const uint16_t*>(base + off);
+    off += wc * 2;
   }
   stylesArr = base + off;
   off += wc;
@@ -72,53 +101,61 @@ void TextBlock::bindArenaPointers() {
     focusBoundaryArr = base + off;
     off += wc;
   }
-  if (layoutFlagsPresent) {
-    layoutFlagsArr = base + off;
-    off += wc;
-  }
   textArr = reinterpret_cast<const char*>(base + off);
-  off += textBytes;
-  rubyTextArr = rubyPresent ? reinterpret_cast<const char*>(base + off) : nullptr;
 }
 
 TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<int16_t>& wordXpos,
                      const std::vector<EpdFontFamily::Style>& wordStyles, const std::vector<uint8_t>& focusBoundary,
-                     const std::vector<uint16_t>& focusSuffixX, const std::vector<uint8_t>& layoutFlags,
-                     const BlockStyle& style, const std::vector<std::string>& rubyTexts,
-                     std::vector<LinkSpan> linkSpans)
-    : blockStyle(style), linkSpans(std::move(linkSpans)) {
+                     const std::vector<uint16_t>& focusSplitX, const BlockStyle& blockStyle,
+                     std::vector<std::string> rubyTexts, std::vector<LinkSpan> linkSpans,
+                     const std::vector<SourceRange>& ranges, const uint16_t paragraphStartWord)
+    : blockStyle(blockStyle),
+      paragraphStartWord(paragraphStartWord),
+      rubyTexts(std::move(rubyTexts)),
+      linkSpans(std::move(linkSpans)) {
+  // Same invariant as deserialize(): a block never holds an all-empty rubyTexts, so a
+  // ruby-less line costs nothing beyond its arena. The layout engine hands one over for
+  // every line it extracts, ruby or not; release it here rather than carrying it for the
+  // block's lifetime. Move-assigning an empty vector frees the buffer (clear() would not).
+  if (!hasRuby()) {
+    this->rubyTexts = std::vector<std::string>{};
+  }
+
+  // Focus annotations are optional: empty vectors mean no word in this block has a split.
+  // When present, they must be sized in lockstep with words[].
   const bool hasFocus = !focusBoundary.empty();
-  const bool hasRuby = std::any_of(rubyTexts.begin(), rubyTexts.end(), [](const std::string& s) { return !s.empty(); });
-  const bool hasLayoutFlags =
-      std::any_of(layoutFlags.begin(), layoutFlags.end(), [](const uint8_t flags) { return flags != 0; });
-  if (words.size() != wordXpos.size() || words.size() != wordStyles.size() ||
-      words.size() > MAX_SERIALIZED_LINE_WORDS ||
-      (hasFocus && (words.size() != focusBoundary.size() || words.size() != focusSuffixX.size())) ||
-      (!layoutFlags.empty() && words.size() != layoutFlags.size()) || (hasRuby && rubyTexts.size() != words.size())) {
-    LOG_ERR("TXB", "Construction failed: inconsistent word arrays");
+  if ((!ranges.empty() && ranges.size() != words.size()) || words.size() != wordXpos.size() ||
+      words.size() != wordStyles.size() || words.size() > 10000 ||
+      (paragraphStartWord != UINT16_MAX && paragraphStartWord >= words.size()) ||
+      (hasFocus && (words.size() != focusBoundary.size() || words.size() != focusSplitX.size()))) {
+    LOG_ERR("TXB", "Construction failed: size mismatch (words=%u, xpos=%u, styles=%u, boundary=%u, splitX=%u)",
+            static_cast<uint32_t>(words.size()), static_cast<uint32_t>(wordXpos.size()),
+            static_cast<uint32_t>(wordStyles.size()), static_cast<uint32_t>(focusBoundary.size()),
+            static_cast<uint32_t>(focusSplitX.size()));
     isValid = false;
     return;
   }
+
   numWords = static_cast<uint16_t>(words.size());
   focusPresent = hasFocus;
-  rubyPresent = hasRuby;
-  layoutFlagsPresent = hasLayoutFlags;
-  size_t baseTotal = 0;
-  size_t rubyTotal = 0;
-  for (const auto& word : words) baseTotal += word.size() + 1;
-  if (hasRuby)
-    for (const auto& ruby : rubyTexts)
-      if (!ruby.empty()) rubyTotal += ruby.size() + 1;
-  if (baseTotal > UINT16_MAX || rubyTotal > UINT16_MAX) {
-    LOG_ERR("TXB", "Construction failed: text arena exceeds 16-bit offsets");
+  if (numWords == 0) {
+    return;  // valid empty block, no arena
+  }
+
+  // Pass 1: total text size, one NUL per word. A line is at most a physical
+  // row of the page, so uint16_t offsets are ample; reject anything larger.
+  size_t totalText = 0;
+  for (const auto& w : words) totalText += w.size() + 1;
+  if (totalText > UINT16_MAX) {
+    LOG_ERR("TXB", "Construction failed: text size %u exceeds arena limit", static_cast<uint32_t>(totalText));
     numWords = 0;
+    focusPresent = false;
     isValid = false;
     return;
   }
-  textBytes = static_cast<uint16_t>(baseTotal);
-  rubyTextBytes = static_cast<uint16_t>(rubyTotal);
-  if (numWords == 0) return;
-  const size_t size = arenaSize(numWords, focusPresent, rubyPresent, layoutFlagsPresent, textBytes, rubyTextBytes);
+  textBytes = static_cast<uint16_t>(totalText);
+
+  const size_t size = arenaSize(numWords, focusPresent, textBytes);
   arena = makeUniqueNoThrow<uint8_t[]>(size);
   if (!arena) {
     // Evict rebuildable caches (SD-font mini data, render glyph cache) and
@@ -129,104 +166,197 @@ TextBlock::TextBlock(const std::vector<std::string>& words, const std::vector<in
   if (!arena) {
     LOG_ERR("TXB", "OOM: arena %u bytes", static_cast<uint32_t>(size));
     numWords = 0;
-    textBytes = rubyTextBytes = 0;
+    textBytes = 0;
     focusPresent = false;
     isValid = false;
     return;
   }
   bindArenaPointers();
-  auto* offsets = const_cast<uint16_t*>(textOffArr);
-  auto* rubyOffsets = const_cast<uint16_t*>(rubyOffArr);
+
+  // Pass 2: fill. Mutable aliases of the const views bound above.
+  auto* textOff = const_cast<uint16_t*>(textOffArr);
   auto* xpos = const_cast<int16_t*>(xposArr);
   auto* styles = const_cast<uint8_t*>(stylesArr);
   auto* text = const_cast<char*>(textArr);
-  auto* rubyText = const_cast<char*>(rubyTextArr);
-  uint16_t textOff = 0;
-  uint16_t rubyOff = 0;
-  for (uint16_t i = 0; i < numWords; ++i) {
-    offsets[i] = textOff;
+  uint16_t off = 0;
+  for (uint16_t i = 0; i < numWords; i++) {
+    const_cast<SourceRange*>(sourceRanges)[i] = ranges.empty() ? SourceRange{} : ranges[i];
+    textOff[i] = off;
     xpos[i] = wordXpos[i];
     styles[i] = static_cast<uint8_t>(wordStyles[i]);
-    memcpy(text + textOff, words[i].c_str(), words[i].size() + 1);
-    textOff += static_cast<uint16_t>(words[i].size() + 1);
-    if (rubyPresent) {
-      if (rubyTexts[i].empty()) {
-        rubyOffsets[i] = UINT16_MAX;
-      } else {
-        rubyOffsets[i] = rubyOff;
-        memcpy(rubyText + rubyOff, rubyTexts[i].c_str(), rubyTexts[i].size() + 1);
-        rubyOff += static_cast<uint16_t>(rubyTexts[i].size() + 1);
-      }
-    }
+    memcpy(text + off, words[i].data(), words[i].size());
+    off += static_cast<uint16_t>(words[i].size());
+    text[off++] = '\0';
   }
   if (focusPresent) {
-    auto* suffix = const_cast<uint16_t*>(focusSuffixXArr);
+    auto* splitX = const_cast<uint16_t*>(focusSplitXArr);
     auto* boundary = const_cast<uint8_t*>(focusBoundaryArr);
-    for (uint16_t i = 0; i < numWords; ++i) {
-      suffix[i] = focusSuffixX[i];
+    for (uint16_t i = 0; i < numWords; i++) {
+      splitX[i] = focusSplitX[i];
       boundary[i] = focusBoundary[i];
     }
   }
-  if (layoutFlagsPresent) {
-    auto* flags = const_cast<uint8_t*>(layoutFlagsArr);
-    memcpy(flags, layoutFlags.data(), numWords);
-  }
 }
 
-void TextBlock::recordFontUsage(FontCacheManager& fontCacheManager, const int fontId,
-                                const uint8_t bionicReadingMode) const {
+bool TextBlock::hasRuby() const {
+  for (const auto& rt : rubyTexts) {
+    if (!rt.empty()) return true;
+  }
+  return false;
+}
+
+bool TextBlock::setWordFonts(const uint8_t* slots, const int32_t (&fonts)[MAX_WORD_FONTS]) {
+  wordFontData = makeUniqueNoThrow<uint8_t[]>(sizeof(fonts) + numWords);
+  if (!wordFontData) return false;
+  memcpy(wordFontData.get(), fonts, sizeof(fonts));
+  memcpy(wordFontData.get() + sizeof(fonts), slots, numWords);
+  return true;
+}
+
+int TextBlock::renderFontId(const GfxRenderer& renderer, const int fontId, const int sectionFontId) {
+  return fontId == sectionFontId || renderer.ensureFontLoaded(fontId) ? fontId : sectionFontId;
+}
+
+int TextBlock::wordFontId(const uint16_t i, const int sectionFontId) const {
+  if (!wordFontData) return blockFontId(sectionFontId);
+  const uint8_t slot = wordFontData[sizeof(int32_t) * MAX_WORD_FONTS + i] & ~SMALL_CAPS_SLOT_FLAG;
+  if (slot == 0) return blockFontId(sectionFontId);
+  int32_t font = 0;
+  memcpy(&font, wordFontData.get() + sizeof(int32_t) * (slot - 1), sizeof(font));
+  return font;
+}
+
+int TextBlock::lineAscent(const GfxRenderer& renderer, const int sectionFontId) const {
+  int ascent = renderer.getFontAscenderSize(renderFontId(renderer, blockFontId(sectionFontId), sectionFontId));
+  if (!wordFontData) return ascent;
+  for (uint8_t slot = 0; slot < MAX_WORD_FONTS; ++slot) {
+    int32_t font = 0;
+    memcpy(&font, wordFontData.get() + sizeof(int32_t) * slot, sizeof(font));
+    if (font != 0) ascent = std::max(ascent, renderer.getFontAscenderSize(renderFontId(renderer, font, sectionFontId)));
+  }
+  return ascent;
+}
+
+int TextBlock::wordYOffset(const GfxRenderer& renderer, const int sectionFontId, const uint16_t i) const {
+  if (!wordFontData) return 0;
+  return lineAscent(renderer, sectionFontId) -
+         renderer.getFontAscenderSize(renderFontId(renderer, wordFontId(i, sectionFontId), sectionFontId));
+}
+
+int TextBlock::extraAscent(const GfxRenderer& renderer, const int sectionFontId) const {
+  if (!wordFontData) return 0;
+  return lineAscent(renderer, sectionFontId) -
+         renderer.getFontAscenderSize(renderFontId(renderer, blockFontId(sectionFontId), sectionFontId));
+}
+
+void TextBlock::recordFontUsage(const GfxRenderer& renderer, FontCacheManager& fontCacheManager,
+                                const int sectionFontId, const bool focusBold) const {
   if (!isValid) return;
+  const int fontId = renderFontId(renderer, blockFontId(sectionFontId), sectionFontId);
   for (uint16_t i = 0; i < numWords; i++) {
+    const int font = wordFontData ? renderFontId(renderer, wordFontId(i, sectionFontId), sectionFontId) : fontId;
     const EpdFontFamily::Style style = wordStyle(i);
-    fontCacheManager.recordText(wordText(i), fontId, style);
-    if (bionicReadingMode == BIONIC_READING_NORMAL && (style & EpdFontFamily::BOLD) == 0) {
-      fontCacheManager.recordStyle(fontId, static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD));
+    fontCacheManager.recordText(wordText(i), font, style);
+    if (focusBold && focusBoundary(i) > 0) {
+      fontCacheManager.recordStyle(font, static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD));
     }
-    if (rubyText(i)[0] != '\0') {
-      fontCacheManager.recordText(rubyText(i), fontId, EpdFontFamily::SUP);
+    if (i < rubyTexts.size() && !rubyTexts[i].empty()) {
+      fontCacheManager.recordText(rubyTexts[i].c_str(), fontId, EpdFontFamily::SUP);
     }
   }
 }
 
-void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int x, const int y,
-                       const uint8_t bionicReadingMode) const {
+void TextBlock::render(const GfxRenderer& renderer, const int sectionFontId, const int x, const int y) const {
   if (!isValid) {
     LOG_ERR("TXB", "Render skipped: invalid block");
     return;
   }
+  // A sized variant that can no longer be loaded falls back to the section font.
+  const int fontId = renderFontId(renderer, blockFontId(sectionFontId), sectionFontId);
   const int8_t tracking = blockStyle.characterSpacing;
 
   const bool scanning = renderer.isFontCacheScanning();
-  const int ascender = renderer.getFontAscenderSize(fontId);
+  // Words in other sizes share the baseline set by the line's tallest font.
+  const int ascender = lineAscent(renderer, sectionFontId);
 
   // Resolve ruby positions. Layout (extractLine) has already reserved extraStartOffset on the
   // left and extraEndOffset on the right, so the centered rubyX is always within the page margins.
   struct RubyDrawInfo {
-    int x;
-    const char* text;
-    BidiUtils::BidiBaseDir baseDir;
+    int x = 0;  // spread == 0: centered x. spread > 0: left edge of the base text.
+    std::string_view text;
+    BidiUtils::BidiBaseDir baseDir{};
+    // ruby-align: space-around. >0 when the ruby is narrower than its base: the width difference
+    // to distribute over the ruby tokens. 0 means plain centering.
+    int spread = 0;
+    // Gap before the first and after the last ruby token. Uncapped it is spread / 2n, but it is
+    // limited to half a base character; the inner gaps absorb the remainder.
+    int edge = 0;
+    std::vector<size_t> breaks;  // token boundaries inside `text` (see CjkBreaks)
+  };
+  // Copies ruby token k of s (tokens are delimited by br) into out.
+  const auto rubyToken = [](std::string_view s, const std::vector<size_t>& br, const size_t k, std::string& out) {
+    const size_t b = k == 0 ? 0 : br[k - 1];
+    const size_t e = k == br.size() ? s.size() : br[k];
+    out.assign(s.data() + b, e - b);
   };
   const bool blockHasRuby = hasRuby();
   std::vector<RubyDrawInfo> rubies;
-  if (blockHasRuby) {
+  if (blockHasRuby && !scanning) {
     rubies.resize(numWords);
     for (uint16_t i = 0; i < numWords; i++) {
-      if (rubyText(i)[0] != '\0' && (wordStyle(i) & EpdFontFamily::RUBY_CONTINUE) == 0) {
+      if (i < rubyTexts.size() && !rubyTexts[i].empty() && (wordStyle(i) & EpdFontFamily::RUBY_CONTINUE) == 0) {
         int groupWordCount = 1;
         while (i + groupWordCount < numWords && (wordStyle(i + groupWordCount) & EpdFontFamily::RUBY_CONTINUE) != 0) {
           groupWordCount++;
         }
-        int groupActualWidth = 0;
-        for (int k = 0; k < groupWordCount; ++k) {
-          groupActualWidth += renderer.getTextAdvanceX(fontId, wordText(i + k), wordStyle(i + k), tracking);
-        }
-        const int rubyWidth = renderer.getTextAdvanceX(fontId, rubyText(i), EpdFontFamily::SUP, tracking);
+        // Whole-string width: the same measure layout uses to decide whether the ruby overhangs.
+        const int rubyWidth = renderer.getTextAdvanceX(fontId, rubyTexts[i].c_str(), EpdFontFamily::SUP, tracking);
         const int leaderWordX = xposArr[i] + x;
         const auto baseDir =
             static_cast<BidiUtils::BidiBaseDir>(BidiUtils::detectParagraphLevel(wordText(i), blockStyle.isRtl ? 1 : 0));
-        int rubyX = leaderWordX - (rubyWidth - groupActualWidth) / 2;
-        rubyX = std::max(0, std::min(rubyX, renderer.getScreenWidth() - rubyWidth));
-        rubies[i] = {rubyX, rubyText(i), baseDir};
+
+        const int lastWordIdx = i + groupWordCount - 1;
+        const int lastWordWidth =
+            renderer.getTextAdvanceX(fontId, wordText(lastWordIdx), wordStyle(lastWordIdx), tracking);
+        const int groupActualWidth = (xposArr[lastWordIdx] + lastWordWidth) - xposArr[i];
+
+        RubyDrawInfo& info = rubies[i];
+        info.text = rubyTexts[i];
+        info.baseDir = baseDir;
+        info.x = leaderWordX - (rubyWidth - groupActualWidth) / 2;  // default: centered
+
+        // CSS Ruby ruby-align: space-around. When the ruby is narrower than its base, the free space is
+        // split so that each gap between ruby characters is twice the gap at either end; the centers
+        // still coincide. A ruby with a single token (e.g. Latin text) degenerates to centering.
+        if (rubyWidth < groupActualWidth) {
+          auto breaks = CjkBreaks::characterBreakByteOffsets(rubyTexts[i]);
+          if (!breaks.empty()) {
+            int tokenSum = 0;
+            std::string tok;
+            for (size_t k = 0; k <= breaks.size(); ++k) {
+              rubyToken(info.text, breaks, k, tok);
+              tokenSum += renderer.getTextAdvanceX(fontId, tok.c_str(), EpdFontFamily::SUP, tracking);
+            }
+            if (tokenSum < groupActualWidth) {
+              // Count base characters (UTF-8 lead bytes) to get the average base character width.
+              int baseChars = 0;
+              for (int k = 0; k < groupWordCount; ++k) {
+                for (const char* p = wordText(i + k); *p; ++p) {
+                  if ((static_cast<uint8_t>(*p) & 0xC0) != 0x80) baseChars++;
+                }
+              }
+              baseChars = std::max(baseChars, 1);
+              // CSS Ruby: the start/end spacing is capped at half the size of one base character.
+              const int edgeCap = groupActualWidth / (2 * baseChars);
+
+              const int n = static_cast<int>(breaks.size()) + 1;
+              info.x = leaderWordX;
+              info.spread = groupActualWidth - tokenSum;
+              info.edge = std::min(info.spread / (2 * n), edgeCap);
+              info.breaks = std::move(breaks);
+            }
+          }
+        }
         i += groupWordCount - 1;
       }
     }
@@ -234,7 +364,6 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
 
   struct DecorationLineTracker {
     EpdFontFamily::Style style;
-    int yOffset;
     int startX = -1;
     int endX = -1;
     int yPos = 0;
@@ -247,16 +376,14 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     }
   };
 
-  // y is the top of the text line; add ascender to reach baseline, then offset below.
   DecorationLineTracker decorationLines[] = {
-      {EpdFontFamily::UNDERLINE, ascender + UNDERLINE_BASELINE_OFFSET_PX},
-      {EpdFontFamily::STRIKETHROUGH, ascender * STRIKETHROUGH_ASCENDER_PERCENT / 100},
+      {EpdFontFamily::UNDERLINE},
+      {EpdFontFamily::STRIKETHROUGH},
   };
 
   const auto flushDecoration = [&](DecorationLineTracker& line) {
     if (line.active()) {
-      const int lineY = line.yPos - DECORATION_LINE_THICKNESS / 2;
-      renderer.drawLine(line.startX, lineY, line.endX, lineY, DECORATION_LINE_THICKNESS, true);
+      renderer.drawLine(line.startX, line.yPos, line.endX, line.yPos, 2, true);
       line.reset();
     }
   };
@@ -266,130 +393,86 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     }
   };
 
+  // Loop-invariant: hoisted out of the word loop so rubyTexts is scanned once,
+  // not once per word.
   const int rubyShift = getRubyShift(ascender);
-  const bool bionicEnabled = bionicReadingMode == BIONIC_READING_NORMAL || bionicReadingMode == BIONIC_READING_SUBTLE;
-  const bool bionicNormal = bionicReadingMode == BIONIC_READING_NORMAL;
 
   for (uint16_t i = 0; i < numWords; i++) {
-    const char* w = wordText(i);
-    const size_t wLen = wordTextLen(i);
+    const char* word = wordText(i);
     const int wordX = xposArr[i] + x;
     const EpdFontFamily::Style currentStyle = wordStyle(i);
     const auto baseDir =
-        static_cast<BidiUtils::BidiBaseDir>(BidiUtils::detectParagraphLevel(w, blockStyle.isRtl ? 1 : 0));
+        static_cast<BidiUtils::BidiBaseDir>(BidiUtils::detectParagraphLevel(word, blockStyle.isRtl ? 1 : 0));
+    const uint8_t boundary = focusBoundary(i);
+    const int wordFont = wordFontData ? renderFontId(renderer, wordFontId(i, sectionFontId), sectionFontId) : fontId;
+    const int wordAscender = wordFont == fontId && !wordFontData ? ascender : renderer.getFontAscenderSize(wordFont);
 
     // SUP/SUB shift the baseline passed to drawText; the glyph is also scaled 50% inside
     // drawText, so these offsets are chosen relative to the full-size ascender:
     //   SUP: raise by 40% of ascender — sits clearly above the cap-height
     //   SUB: lower by 25% of ascender — descends below baseline without clashing with ascenders below
-    int wordY = y + rubyShift;
+    int wordY = y + rubyShift + (ascender - wordAscender);
     if ((currentStyle & EpdFontFamily::SUP) != 0) {
       wordY -= ascender * 2 / 5;
     } else if ((currentStyle & EpdFontFamily::SUB) != 0) {
       wordY += ascender / 4;
     }
 
-    // Horizontal ruby text rendering
-    if (blockHasRuby && rubyText(i)[0] != '\0' && (currentStyle & EpdFontFamily::RUBY_CONTINUE) == 0) {
-      renderer.drawText(fontId, rubies[i].x, wordY - ascender, rubies[i].text, true, EpdFontFamily::SUP,
-                        rubies[i].baseDir, tracking);
+    const int drawX = wordX;
+
+    if (boundary > 0) {
+      // Place the logical prefix on the right for RTL words. Each run is reordered by drawText.
+      // The bold prefix is bounded to 9 codepoints by the clamp on targetBoldChars in
+      // ParsedText::addWord; 9 UTF-8 codepoints occupy at most 9 * 4 = 36 bytes, +1 for null = 37.
+      // The split offset is computed at cache-creation time to avoid font metric lookups at render time.
+      static constexpr size_t MAX_FOCUS_PREFIX_BYTES = 9 * 4 + 1;
+      char boldBuf[40];
+      static_assert(sizeof(boldBuf) >= MAX_FOCUS_PREFIX_BYTES,
+                    "boldBuf too small for max focus prefix (9 codepoints * 4 UTF-8 bytes + null)");
+      const auto boldStyle = static_cast<EpdFontFamily::Style>(currentStyle | EpdFontFamily::BOLD);
+      const size_t boldLen =
+          std::min<size_t>({static_cast<size_t>(boundary), static_cast<size_t>(wordTextLen(i)), sizeof(boldBuf) - 1});
+      memcpy(boldBuf, word, boldLen);
+      boldBuf[boldLen] = '\0';
+      // Numeric runs keep LTR order even inside an RTL paragraph. Match layout.
+      const bool rtl = BidiUtils::startsWithRtl(word);
+      const int prefixX = drawX + (rtl ? focusSplitXArr[i] : 0);
+      const int suffixX = drawX + (rtl ? 0 : focusSplitXArr[i]);
+      renderer.drawText(wordFont, prefixX, wordY, boldBuf, true, boldStyle, baseDir, tracking);
+      renderer.drawText(wordFont, suffixX, wordY, word + boldLen, true, currentStyle, baseDir, tracking);
+    } else if (subtleFocus && !scanning && (currentStyle & EpdFontFamily::BOLD) == 0 && wordTextLen(i) < 128) {
+      drawSubtleFocusWord(renderer, wordFont, drawX, wordY, word, currentStyle, baseDir, tracking);
+    } else {
+      renderer.drawText(wordFont, drawX, wordY, word, true, currentStyle, baseDir, tracking);
     }
 
-    // Normal uses layout-time focus annotations; Subtle remains render-only.
-    const bool alreadyBold = (currentStyle & EpdFontFamily::BOLD) != 0;
-    const uint8_t focusSplit = focusPresent && bionicNormal && !alreadyBold ? focusBoundary(i) : 0;
-    if (bionicNormal) {
-      if (focusSplit > 0) {
-        // The bold prefix is bounded to 9 codepoints by the clamp on targetBoldChars in
-        // ParsedText::addWord; 9 UTF-8 codepoints occupy at most 9 * 4 = 36 bytes, +1 for null = 37.
-        // suffixX is computed at cache-creation time to avoid font metric lookups at render time.
-        char buf[40];
-        size_t splitByte = std::min<size_t>({static_cast<size_t>(focusSplit), wLen, sizeof(buf) - 1});
-        while (splitByte > 0 && splitByte < wLen && (static_cast<uint8_t>(w[splitByte]) & 0xC0) == 0x80) {
-          --splitByte;
-        }
-        if (splitByte > 0 && splitByte < wLen) {
-          memcpy(buf, w, splitByte);
-          buf[splitByte] = '\0';
-          const EpdFontFamily::Style boldStyle = static_cast<EpdFontFamily::Style>(currentStyle | EpdFontFamily::BOLD);
-          renderer.drawText(fontId, wordX, wordY, buf, true, boldStyle, baseDir, tracking);
-          renderer.drawText(fontId, wordX + focusSuffixX(i), wordY, w + splitByte, true, currentStyle, baseDir,
+    // Horizontal ruby text rendering
+    if (blockHasRuby && i < rubyTexts.size() && !rubyTexts[i].empty() &&
+        (wordStyle(i) & EpdFontFamily::RUBY_CONTINUE) == 0) {
+      if (scanning) {
+        renderer.drawText(fontId, 0, 0, rubyTexts[i].c_str(), true, EpdFontFamily::SUP);
+      } else {
+        const int rubyY = wordY - ascender;
+        const RubyDrawInfo& ruby = rubies[i];
+        if (ruby.spread == 0) {
+          renderer.drawText(fontId, ruby.x, rubyY, rubyTexts[i].c_str(), true, EpdFontFamily::SUP, ruby.baseDir,
                             tracking);
         } else {
-          renderer.drawText(fontId, wordX, wordY, w, true, currentStyle, baseDir, tracking);
-        }
-      } else {
-        renderer.drawText(fontId, wordX, wordY, w, true, currentStyle, baseDir, tracking);
-      }
-    } else if (bionicReadingMode == BIONIC_READING_OFF || !bionicEnabled || alreadyBold || wLen >= 128) {
-      renderer.drawText(fontId, wordX, wordY, w, true, currentStyle, baseDir, tracking);
-    } else {
-      // Stack slice buffer (<128 bytes, well within CLAUDE.md <256 byte rule).
-      char buf[128];
-      int cursorX = wordX;
-      size_t i0 = 0;
-
-      while (i0 < wLen) {
-        // Non-word run: draw in original style, advance cursor.
-        size_t j = i0;
-        while (j < wLen && !isWordByte(static_cast<uint8_t>(w[j]))) ++j;
-        if (j > i0) {
-          const size_t n = j - i0;
-          memcpy(buf, w + i0, n);
-          buf[n] = '\0';
-          renderer.drawText(fontId, cursorX, wordY, buf, true, currentStyle, baseDir, tracking);
-          cursorX += renderer.getTextAdvanceX(fontId, buf, currentStyle, tracking);
-          i0 = j;
-          if (i0 >= wLen) break;
-        }
-
-        // Word run: emphasize the first M codepoints, regular for the rest.
-        size_t k = i0;
-        while (k < wLen && isWordByte(static_cast<uint8_t>(w[k]))) ++k;
-
-        const int ncp = utf8CodepointCount(w + i0, w + k);
-        const int mcp = bionicMidpoint(ncp);
-
-        // Find byte boundary after the M-th codepoint.
-        size_t splitByte = i0;
-        {
-          size_t p = i0;
-          int seen = 0;
-          while (p < k && seen < mcp) {
-            ++p;
-            while (p < k && (static_cast<uint8_t>(w[p]) & 0xC0) == 0x80) ++p;
-            ++seen;
-          }
-          splitByte = p;
-        }
-
-        // Emphasized prefix.
-        {
-          const size_t n = splitByte - i0;
-          memcpy(buf, w + i0, n);
-          buf[n] = '\0';
-          if (bionicReadingMode == BIONIC_READING_SUBTLE) {
-            renderer.drawText(fontId, cursorX, wordY, buf, true, currentStyle, baseDir, tracking);
-            renderer.drawText(fontId, cursorX + 1, wordY, buf, true, currentStyle, baseDir, tracking);
-            cursorX += renderer.getTextAdvanceX(fontId, buf, currentStyle, tracking);
-          } else {
-            const EpdFontFamily::Style boldStyle =
-                static_cast<EpdFontFamily::Style>(currentStyle | EpdFontFamily::BOLD);
-            renderer.drawText(fontId, cursorX, wordY, buf, true, boldStyle, baseDir, tracking);
-            cursorX += renderer.getTextAdvanceX(fontId, buf, boldStyle, tracking);
+          // The edge gap is capped (see layout), so the remaining space is split evenly over the n-1
+          // gaps between tokens. Token k starts after the edge gap plus k inner gaps. Computed from k
+          // rather than by accumulating a rounded gap, so rounding error does not build up.
+          const int n = static_cast<int>(ruby.breaks.size()) + 1;  // n >= 2 here
+          const int innerTotal = ruby.spread - 2 * ruby.edge;
+          int pen = 0;
+          std::string tok;
+          for (int k = 0; k < n; ++k) {
+            const int tokenIndex = ruby.baseDir == BidiUtils::BidiBaseDir::RTL ? n - 1 - k : k;
+            rubyToken(ruby.text, ruby.breaks, static_cast<size_t>(tokenIndex), tok);
+            const int gx = ruby.x + pen + ruby.edge + (innerTotal * k + (n - 1) / 2) / (n - 1);
+            renderer.drawText(fontId, gx, rubyY, tok.c_str(), true, EpdFontFamily::SUP, ruby.baseDir, tracking);
+            pen += renderer.getTextAdvanceX(fontId, tok.c_str(), EpdFontFamily::SUP, tracking);
           }
         }
-
-        // Regular suffix (if any).
-        if (splitByte < k) {
-          const size_t n = k - splitByte;
-          memcpy(buf, w + splitByte, n);
-          buf[n] = '\0';
-          renderer.drawText(fontId, cursorX, wordY, buf, true, currentStyle, baseDir, tracking);
-          cursorX += renderer.getTextAdvanceX(fontId, buf, currentStyle, tracking);
-        }
-
-        i0 = k;
       }
     }
 
@@ -398,17 +481,17 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
     }
 
     if (EpdFontFamily::hasTextDecoration(currentStyle)) {
-      int lineStartX = wordX;
-      int lineWidth =
-          renderer.getTextAdvanceX(fontId, w, currentStyle, tracking, baseDir, GfxRenderer::TextMeasureMode::Rendered);
+      int lineStartX = drawX;
+      int lineWidth = renderer.getTextAdvanceX(wordFont, word, currentStyle, tracking, baseDir,
+                                               GfxRenderer::TextMeasureMode::Rendered);
 
       // Do not decorate the synthetic em-space used for paragraph indentation.
-      if (wLen >= 3 && static_cast<uint8_t>(w[0]) == 0xE2 && static_cast<uint8_t>(w[1]) == 0x80 &&
-          static_cast<uint8_t>(w[2]) == 0x83) {
-        const char* visibleText = w + 3;
-        lineStartX += renderer.getTextAdvanceX(fontId, "\xe2\x80\x83", currentStyle, tracking, baseDir,
+      if (wordTextLen(i) >= 3 && static_cast<uint8_t>(word[0]) == 0xE2 && static_cast<uint8_t>(word[1]) == 0x80 &&
+          static_cast<uint8_t>(word[2]) == 0x83) {
+        const char* visibleText = word + 3;
+        lineStartX += renderer.getTextAdvanceX(wordFont, "\xe2\x80\x83", currentStyle, tracking, baseDir,
                                                GfxRenderer::TextMeasureMode::Rendered);
-        lineWidth = renderer.getTextAdvanceX(fontId, visibleText, currentStyle, tracking, baseDir,
+        lineWidth = renderer.getTextAdvanceX(wordFont, visibleText, currentStyle, tracking, baseDir,
                                              GfxRenderer::TextMeasureMode::Rendered);
       }
 
@@ -418,7 +501,23 @@ void TextBlock::render(const GfxRenderer& renderer, const int fontId, const int 
           continue;
         }
 
-        const int lineY = wordY + line.yOffset;
+        int offset = 2;
+        if (line.style == EpdFontFamily::STRIKETHROUGH) {
+          int32_t advance = 0;
+          int height = 0;
+          const bool smallCaps = (currentStyle & EpdFontFamily::SMALL_CAPS) != 0;
+          if (!renderer.getCodepointMetrics(wordFont, smallCaps ? 'X' : 'x', currentStyle, advance, height) ||
+              height <= 0) {
+            height = wordAscender * 2 / 3;
+          }
+          if ((currentStyle & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0) {
+            height = (height + 1) / 2;
+          } else if (smallCaps) {
+            height = (height * 3 + 3) / 4;
+          }
+          offset = -std::max(1, height / 2);
+        }
+        const int lineY = wordY + wordAscender + offset;
         if (line.active() && line.yPos != lineY) {
           flushDecoration(line);
         }
@@ -440,24 +539,28 @@ bool TextBlock::serialize(HalFile& file) const {
     LOG_ERR("TXB", "Serialization failed: invalid block");
     return false;
   }
-  // Scalars, then the arena verbatim -- its in-memory layout is exactly the
-  // on-disk layout (see TextBlock.h), so one write covers all per-word arrays,
-  // the text blob and the ruby blob.
+
+  // Word data: scalars, then the arena verbatim -- its in-memory layout is
+  // exactly the on-disk layout (see TextBlock.h), so one write covers all
+  // per-word arrays and the text blob.
   serialization::writePod(file, numWords);
-  serialization::writePod(file, static_cast<uint8_t>(focusPresent));
-  serialization::writePod(file, static_cast<uint8_t>(rubyPresent));
-  serialization::writePod(file, static_cast<uint8_t>(layoutFlagsPresent));
+  serialization::writePod(file, static_cast<uint8_t>(focusPresent ? 1 : 0));
   serialization::writePod(file, textBytes);
-  serialization::writePod(file, rubyTextBytes);
+  serialization::writePod(file, paragraphStartWord);
   if (numWords > 0) {
-    const size_t size = arenaSize(numWords, focusPresent, rubyPresent, layoutFlagsPresent, textBytes, rubyTextBytes);
+    const size_t size = arenaSize(numWords, focusPresent, textBytes);
     if (file.write(arena.get(), size) != size) {
       LOG_ERR("TXB", "Serialization failed: arena write (%u bytes)", static_cast<uint32_t>(size));
       return false;
     }
   }
 
-  // Style (alignment + margins/padding/indent + direction)
+  // Ruby text data
+  for (size_t i = 0; i < numWords; i++) {
+    serialization::writeString(file, (i < rubyTexts.size()) ? rubyTexts[i] : std::string());
+  }
+
+  // Style (alignment + margins/padding/indent)
   serialization::writePod(file, blockStyle.alignment);
   serialization::writePod(file, blockStyle.textAlignDefined);
   serialization::writePod(file, blockStyle.marginTop);
@@ -473,28 +576,40 @@ bool TextBlock::serialize(HalFile& file) const {
   serialization::writePod(file, blockStyle.isRtl);
   serialization::writePod(file, blockStyle.directionDefined);
   serialization::writePod(file, blockStyle.characterSpacing);
+  serialization::writePod(file, blockStyle.fontId);
+
+  // Per-word fonts: a flag, then the font table and one slot per word.
+  const uint8_t hasWordFonts = wordFontData ? 1 : 0;
+  serialization::writePod(file, hasWordFonts);
+  if (hasWordFonts) {
+    const size_t size = sizeof(int32_t) * MAX_WORD_FONTS + numWords;
+    if (file.write(wordFontData.get(), size) != size) {
+      LOG_ERR("TXB", "Serialization failed: word fonts");
+      return false;
+    }
+  }
 
   return true;
 }
 
 std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
-  uint16_t wc = 0;
-  uint8_t hasFocus = 0;
-  uint8_t hasRuby = 0;
-  uint8_t hasLayoutFlags = 0;
-  uint16_t baseBytes = 0;
-  uint16_t rubyBytes = 0;
+  uint16_t wc;
+  uint8_t hasFocus;
+  uint16_t textBytes;
+  uint16_t paragraphStartWord;
   serialization::readPod(file, wc);
   serialization::readPod(file, hasFocus);
-  serialization::readPod(file, hasRuby);
-  serialization::readPod(file, hasLayoutFlags);
-  serialization::readPod(file, baseBytes);
-  serialization::readPod(file, rubyBytes);
+  serialization::readPod(file, textBytes);
+  serialization::readPod(file, paragraphStartWord);
+
   // Sanity checks: cap the arena allocation and reject impossible geometry
   // (every word carries at least its NUL terminator).
-  if (wc > MAX_SERIALIZED_LINE_WORDS || (wc == 0 && (baseBytes != 0 || rubyBytes != 0)) || (wc > 0 && baseBytes < wc) ||
-      (hasRuby == 0 && rubyBytes != 0)) {
-    LOG_ERR("TXB", "Deserialization failed: bad geometry (words=%u text=%u ruby=%u)", wc, baseBytes, rubyBytes);
+  if (wc > 10000 || (paragraphStartWord != UINT16_MAX && paragraphStartWord >= wc)) {
+    LOG_ERR("TXB", "Deserialization failed: word count %u exceeds maximum", wc);
+    return nullptr;
+  }
+  if ((wc == 0 && textBytes != 0) || (wc > 0 && textBytes < wc)) {
+    LOG_ERR("TXB", "Deserialization failed: bad text size %u for %u words", textBytes, wc);
     return nullptr;
   }
 
@@ -504,14 +619,12 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
     return nullptr;
   }
   block->numWords = wc;
+  block->textBytes = textBytes;
+  block->paragraphStartWord = paragraphStartWord;
   block->focusPresent = hasFocus != 0;
-  block->rubyPresent = hasRuby != 0;
-  block->layoutFlagsPresent = hasLayoutFlags != 0;
-  block->textBytes = baseBytes;
-  block->rubyTextBytes = rubyBytes;
+
   if (wc > 0) {
-    const size_t size =
-        arenaSize(wc, block->focusPresent, block->rubyPresent, block->layoutFlagsPresent, baseBytes, rubyBytes);
+    const size_t size = arenaSize(wc, block->focusPresent, textBytes);
     block->arena = makeUniqueNoThrow<uint8_t[]>(size);
     if (!block->arena) {
       LOG_ERR("TXB", "OOM: arena %u bytes", static_cast<uint32_t>(size));
@@ -522,35 +635,45 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
       return nullptr;
     }
     block->bindArenaPointers();
+
     // Validate offsets before anything dereferences wordText(): offset 0 first,
-    // strictly increasing, in bounds, and every word NUL-terminated.
-    if (block->textOffArr[0] != 0 || block->textArr[baseBytes - 1] != '\0') {
+    // strictly increasing, in bounds, and every word NUL-terminated (word i ends
+    // at the byte before offset i+1; the last word at the last text byte).
+    const uint16_t* textOff = block->textOffArr;
+    const char* text = block->textArr;
+    if (textOff[0] != 0 || text[textBytes - 1] != '\0') {
       LOG_ERR("TXB", "Deserialization failed: corrupt text layout");
       return nullptr;
     }
-    for (uint16_t i = 1; i < wc; ++i) {
-      if (block->textOffArr[i] <= block->textOffArr[i - 1] || block->textOffArr[i] >= baseBytes ||
-          block->textArr[block->textOffArr[i] - 1] != '\0') {
+    for (uint16_t i = 1; i < wc; i++) {
+      if (textOff[i] <= textOff[i - 1] || textOff[i] >= textBytes || text[textOff[i] - 1] != '\0') {
         LOG_ERR("TXB", "Deserialization failed: corrupt word offset %u", i);
         return nullptr;
       }
     }
-    if (block->rubyPresent) {
-      if (rubyBytes == 0 || block->rubyTextArr[rubyBytes - 1] != '\0') {
-        LOG_ERR("TXB", "Deserialization failed: corrupt ruby layout");
-        return nullptr;
-      }
-      for (uint16_t i = 0; i < wc; ++i) {
-        const uint16_t off = block->rubyOffArr[i];
-        if (off != UINT16_MAX && off >= rubyBytes) {
-          LOG_ERR("TXB", "Deserialization failed: corrupt ruby offset %u", i);
-          return nullptr;
-        }
-      }
-    }
   }
 
-  // Style (alignment + margins/padding/indent + direction)
+  // Ruby text data. Ruby is a CJK feature, so for nearly every book every entry here
+  // is the empty string. Materializing the vector regardless costs wordCount * 24 bytes
+  // (sizeof(std::string)) plus a heap block per line, held for as long as the page is
+  // resident -- several KB of DRAM on a full page, none of it ever read. An empty
+  // rubyTexts is already the "no ruby" representation: hasRuby() reports false and every
+  // other reader is guarded by `i < rubyTexts.size()`, so allocate lazily and only once a
+  // non-empty annotation actually shows up.
+  //
+  // `scratch` is reused across words: readString() resizes it to the incoming length and
+  // overwrites every byte, so a moved-from value carries nothing into the next iteration.
+  std::string scratch;
+  for (uint16_t i = 0; i < wc; i++) {
+    serialization::readString(file, scratch);
+    if (scratch.empty()) continue;
+    if (block->rubyTexts.empty()) {
+      block->rubyTexts.resize(wc);
+    }
+    block->rubyTexts[i] = std::move(scratch);
+  }
+
+  // Style (alignment + margins/padding/indent)
   BlockStyle& blockStyle = block->blockStyle;
   serialization::readPod(file, blockStyle.alignment);
   serialization::readPod(file, blockStyle.textAlignDefined);
@@ -567,6 +690,34 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
   serialization::readPod(file, blockStyle.isRtl);
   serialization::readPod(file, blockStyle.directionDefined);
   serialization::readPod(file, blockStyle.characterSpacing);
+  serialization::readPod(file, blockStyle.fontId);
+
+  uint8_t hasWordFonts = 0;
+  serialization::readPod(file, hasWordFonts);
+  if (hasWordFonts > 1) {
+    LOG_ERR("TXB", "Deserialization failed: bad word font flag %u", hasWordFonts);
+    return nullptr;
+  }
+  if (hasWordFonts) {
+    const size_t size = sizeof(int32_t) * MAX_WORD_FONTS + wc;
+    block->wordFontData = makeUniqueNoThrow<uint8_t[]>(size);
+    if (!block->wordFontData || file.read(block->wordFontData.get(), size) != size) {
+      LOG_ERR("TXB", "Deserialization failed: word fonts");
+      return nullptr;
+    }
+    const uint8_t* slots = block->wordFontData.get() + sizeof(int32_t) * MAX_WORD_FONTS;
+    for (uint16_t i = 0; i < wc; ++i) {
+      const uint8_t slot = slots[i] & ~SMALL_CAPS_SLOT_FLAG;
+      int32_t font = 1;
+      if (slot > 0 && slot <= MAX_WORD_FONTS) {
+        memcpy(&font, block->wordFontData.get() + sizeof(int32_t) * (slot - 1), sizeof(font));
+      }
+      if (slot > MAX_WORD_FONTS || font == 0) {
+        LOG_ERR("TXB", "Deserialization failed: bad word font slot %u", slots[i]);
+        return nullptr;
+      }
+    }
+  }
 
   return block;
 }

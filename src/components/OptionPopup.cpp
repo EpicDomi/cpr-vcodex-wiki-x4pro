@@ -102,6 +102,32 @@ bool OptionPopup::handleInput(MappedInputManager& input, const std::function<voi
   return true;
 }
 
+bool OptionPopup::handleButtons(const bool previous, const bool next, const bool confirm, const bool back,
+                                const std::function<void()>& requestUpdate) {
+  if (!active) return false;
+  const int count = static_cast<int>(ownedStrings.size());
+  if (count <= 0) return true;
+  bool selected = false;
+  if (back) {
+    active = false;
+  } else if (uiReady && (previous || next)) {
+    selectedIndex = viewport.navigate(next ? 1 : -1, selectedIndex, rows.data() + 3, count);
+  } else if (uiReady && confirm) {
+    // Reveal hidden actions before accepting them on a long message.
+    if (viewport.visible(rows[selectedIndex + 3])) {
+      active = false;
+      selected = true;
+    } else {
+      viewport.reveal(rows[selectedIndex + 3]);
+    }
+  } else {
+    return true;
+  }
+  if (selected && onSelectCallback) onSelectCallback(selectedIndex);
+  requestUpdate();
+  return true;
+}
+
 bool OptionPopup::processRender(GfxRenderer& renderer, const MappedInputManager& input) const {
   if (!active) return false;
   const auto labels = input.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
