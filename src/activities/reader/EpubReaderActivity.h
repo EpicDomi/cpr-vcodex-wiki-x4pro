@@ -13,11 +13,11 @@
 #include "ChapterPosition.h"
 #include "EndOfBookOptions.h"
 #include "EpubReaderMenuActivity.h"
-#include "ProgressMapper.h"
 #include "LinkNoteTitle.h"
+#include "ProgressMapper.h"
 #include "ReaderPluginSession.h"
-#include "RemoteReaderTarget.h"
 #include "ReaderToolbarUi.h"
+#include "RemoteReaderTarget.h"
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
 

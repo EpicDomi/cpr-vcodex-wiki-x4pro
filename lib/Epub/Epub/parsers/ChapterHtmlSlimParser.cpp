@@ -505,8 +505,6 @@ bool ChapterHtmlSlimParser::shouldRecordAnchor(const char* elementName, const st
   return anchorData.size() < MAX_ANCHORS_PER_CHAPTER;
 }
 
-
-
 void ChapterHtmlSlimParser::serviceLongParse(const char* stage) {
   (void)stage;
   const uint32_t now = millis();
@@ -1053,8 +1051,8 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle, cons
   if (stopRequested) return;
   dropCap.firstLetterPending = false;
   inlineSize = InlineSizeState{};
-  currentTextBlock =
-      makeUniqueNoThrow<ParsedText>(extraParagraphSpacing, forceParagraphIndents, hyphenationEnabled, focusReadingEnabled, blockStyle, paragraphIndentSpaces);
+  currentTextBlock = makeUniqueNoThrow<ParsedText>(extraParagraphSpacing, forceParagraphIndents, hyphenationEnabled,
+                                                   focusReadingEnabled, blockStyle, paragraphIndentSpaces);
   if (!currentTextBlock) {
     // Evict rebuildable caches and retry once before failing the build.
     freeink::MemoryManager::instance().ensureFree(4 * 1024);
@@ -1069,13 +1067,6 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle, cons
   wordsExtractedInBlock = 0;
   listItemBulletOnly = false;
 }
-
-
-
-
-
-
-
 
 void ChapterHtmlSlimParser::emitHorizontalRule(const BlockStyle& blockStyle) {
   if (stopRequested) return;
@@ -1853,7 +1844,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       tableCellBlockStyle.isRtl = cssStyle.direction == CssTextDirection::Rtl;
     }
 
-    self->currentTextBlock = makeUniqueNoThrow<ParsedText>(self->extraParagraphSpacing, self->forceParagraphIndents, self->hyphenationEnabled, self->focusReadingEnabled,
+    self->currentTextBlock = makeUniqueNoThrow<ParsedText>(self->extraParagraphSpacing, self->forceParagraphIndents,
+                                                           self->hyphenationEnabled, self->focusReadingEnabled,
                                                            tableCellBlockStyle, self->paragraphIndentSpaces);
     if (!self->currentTextBlock) {
       LOG_ERR("EHP", "OOM: table cell");
@@ -2598,7 +2590,8 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
   if (!self->currentTextBlock) {
     const BlockStyle flowStyle =
         self->blockStyleStack.empty() ? BlockStyle() : self->blockStyleStack.back().withoutBottom();
-    self->currentTextBlock = makeUniqueNoThrow<ParsedText>(self->extraParagraphSpacing, self->forceParagraphIndents, self->hyphenationEnabled, self->focusReadingEnabled,
+    self->currentTextBlock = makeUniqueNoThrow<ParsedText>(self->extraParagraphSpacing, self->forceParagraphIndents,
+                                                           self->hyphenationEnabled, self->focusReadingEnabled,
                                                            flowStyle, self->paragraphIndentSpaces);
     if (!self->currentTextBlock) {
       LOG_ERR("EHP", "OOM: text block for character data");
@@ -3010,7 +3003,8 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
 
     const BlockStyle flowStyle =
         self->blockStyleStack.empty() ? BlockStyle() : self->blockStyleStack.back().withoutBottom();
-    self->currentTextBlock = makeUniqueNoThrow<ParsedText>(self->extraParagraphSpacing, self->forceParagraphIndents, self->hyphenationEnabled, self->focusReadingEnabled,
+    self->currentTextBlock = makeUniqueNoThrow<ParsedText>(self->extraParagraphSpacing, self->forceParagraphIndents,
+                                                           self->hyphenationEnabled, self->focusReadingEnabled,
                                                            flowStyle, self->paragraphIndentSpaces);
     if (!self->currentTextBlock) {
       LOG_ERR("EHP", "OOM: text block after table");

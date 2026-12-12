@@ -28,6 +28,7 @@
 
 #include "AchievementsStore.h"
 #include "BookmarksActivity.h"
+#include "ChapterBuildGate.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DictionaryHistoryActivity.h"
@@ -42,7 +43,6 @@
 #include "MappedInputManager.h"
 #include "ProgressFile.h"
 #include "QrDisplayActivity.h"
-#include "ChapterBuildGate.h"
 #include "ReaderFontSizes.h"
 #include "ReaderLineSpacing.h"
 #include "ReaderPosition.h"
@@ -51,8 +51,8 @@
 #include "ReaderUtils.h"
 #include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
-#include "SdCardFontGlobals.h"
 #include "SdCardFont.h"
+#include "SdCardFontGlobals.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
 #include "activities/apps/DictionaryActivity.h"
@@ -888,9 +888,9 @@ void EpubReaderActivity::openReaderMenu() {
   // reader notice the dark-mode flip when the menu closes.
   const auto before = captureReaderSettingsSnapshot();
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
-  startActivityForResult(std::make_unique<EpubReaderMenuActivity>(
-                             renderer, mappedInput, epub->getTitle(), currentPage, totalPages, bookProgressPercent,
-                             SETTINGS.orientation, !currentPageFootnotes.empty(), selectedMenuAction),
+  startActivityForResult(std::make_unique<EpubReaderMenuActivity>(renderer, mappedInput, epub->getTitle(), currentPage,
+                                                                  totalPages, bookProgressPercent, SETTINGS.orientation,
+                                                                  !currentPageFootnotes.empty(), selectedMenuAction),
                          [this, before](const ActivityResult& result) {
                            READING_STATS.resumeSession();
                            // Always apply orientation change even if the menu was cancelled
@@ -1009,8 +1009,7 @@ void EpubReaderActivity::loop() {
     // Never next to the radio: once the reader reaches the watermark, the build starts in
     // render(), which stops the radio first.
     if (lock.ownsLock() && section && !section->isBuilding() && section->isPartial() && buildViewportWidth > 0 &&
-        !bleturner::holdsHeap() &&
-        !partialRebuildStartFailed &&
+        !bleturner::holdsHeap() && !partialRebuildStartFailed &&
         section->currentPage + PARTIAL_REBUILD_START_MARGIN >= static_cast<int>(section->pageCount)) {
       const ReaderRenderSpec buildSpec = SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight);
       if (!section->startBuild(buildSpec)) {

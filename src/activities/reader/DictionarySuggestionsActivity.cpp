@@ -9,8 +9,8 @@
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
-#include "ReaderUtils.h"
 #include "MappedInputManager.h"
+#include "ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 

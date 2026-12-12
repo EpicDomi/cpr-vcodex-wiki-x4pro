@@ -132,8 +132,8 @@ struct FlashcardSessionResult {
 
 using ResultVariant =
     std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, IntervalResult,
-                 PageResult, BookmarkResult, HighlightResult, SyncResult, ClippingResult, ProgressChangeResult, NetworkModeResult,
-                 FootnoteResult, FilePathResult, FlashcardSessionResult, WikiLinkResult>;
+                 PageResult, BookmarkResult, HighlightResult, SyncResult, ClippingResult, ProgressChangeResult,
+                 NetworkModeResult, FootnoteResult, FilePathResult, FlashcardSessionResult, WikiLinkResult>;
 
 struct ActivityResult {
   bool isCancelled = false;

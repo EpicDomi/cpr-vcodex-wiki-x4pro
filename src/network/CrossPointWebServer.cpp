@@ -181,7 +181,6 @@ bool isProtectedItemName(const String& name) {
   return false;
 }
 
-
 void sendJsonEscaped(WebServer* server, const char* value) {
   server->sendContent("\"", 1);
   if (!value) {
@@ -818,7 +817,6 @@ void CrossPointWebServer::handleIfFoundPage() const {
   sendStaticContent(server.get(), IfFoundPageHtml, sizeof(IfFoundPageHtml), IfFoundPageHtmlETag, "text/html");
   LOG_DBG("WEB", "Served if_found page");
 }
-
 
 void CrossPointWebServer::handleGetIfFound() const {
   std::string path = IfFoundFile::findPath();

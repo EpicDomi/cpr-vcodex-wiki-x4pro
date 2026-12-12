@@ -33,8 +33,7 @@ void DictionaryActivity::onEnter() {
   UiListActivity::onEnter();
   DictionaryRegistry::discover(entries);
   const auto active = std::find_if(entries.begin(), entries.end(), isActive);
-  nav.selected =
-      active != entries.end() ? static_cast<int>(active - entries.begin()) + DICTIONARY_ACTION_COUNT : 0;
+  nav.selected = active != entries.end() ? static_cast<int>(active - entries.begin()) + DICTIONARY_ACTION_COUNT : 0;
   rebuildRows();
 }
 

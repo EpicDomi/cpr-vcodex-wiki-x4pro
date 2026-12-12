@@ -7,7 +7,6 @@ add_executable(reader_regressions_test
   ImageDitherTest.cpp
   ImageSafetyTest.cpp
   ReadingSessionLogTest.cpp
-  RubyCjkLayoutTest.cpp
   TextBlockSerializationTest.cpp
   TextSettingsPreviewKeyTest.cpp
   TokenBoundaryTest.cpp

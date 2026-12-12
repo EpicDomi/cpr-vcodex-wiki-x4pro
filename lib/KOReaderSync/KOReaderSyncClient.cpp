@@ -623,7 +623,8 @@ KOReaderSyncClient::Error KOReaderSyncClient::getProgress(const std::string& doc
   for (int profileIndex = 0; profileIndex < profileCount; profileIndex++) {
     const EndpointProfile profile = profiles[profileIndex];
     const bool hasFallback = profileIndex + 1 < profileCount;
-    const std::string url = buildEndpointUrl(profile, "/syncs/progress/" + documentHash + "?position_kinds=locator,percentage");
+    const std::string url =
+        buildEndpointUrl(profile, "/syncs/progress/" + documentHash + "?position_kinds=locator,percentage");
     esp_err_t err = ESP_FAIL;
     int httpCode = 0;
 

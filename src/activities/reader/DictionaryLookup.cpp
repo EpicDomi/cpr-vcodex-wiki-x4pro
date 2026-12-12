@@ -37,8 +37,8 @@ DictionaryLookup::Outcome DictionaryLookup::find(GfxRenderer& renderer, MappedIn
     Dictionary::IndexResult indexResult = Dictionary::IndexResult::Ok;
     if (!dict.buildIndex(&indexBuildYield, nullptr, &indexResult)) {
       // A failed build retries on the next lookup.
-      outcome.message = indexResult == Dictionary::IndexResult::LowMemory ? StrId::STR_DICT_LOW_MEMORY
-                                                                          : StrId::STR_DICT_READ_FAILED;
+      outcome.message =
+          indexResult == Dictionary::IndexResult::LowMemory ? StrId::STR_DICT_LOW_MEMORY : StrId::STR_DICT_READ_FAILED;
       return outcome;
     }
     needsIndex = false;
@@ -68,8 +68,8 @@ DictionaryLookup::Outcome DictionaryLookup::find(GfxRenderer& renderer, MappedIn
   }
 
   DictionaryHistory::add(word);
-  outcome.definition = makeUniqueNoThrow<DictionaryDefinitionActivity>(renderer, mappedInput, std::move(headword),
-                                                                       std::move(definition), dict.definitionsAreHtml());
+  outcome.definition = makeUniqueNoThrow<DictionaryDefinitionActivity>(
+      renderer, mappedInput, std::move(headword), std::move(definition), dict.definitionsAreHtml());
   if (!outcome.definition || !outcome.definition->enableLookup(dict, std::string(word))) {
     LOG_ERR("DICT", "OOM: definition activity");
     outcome.definition.reset();

@@ -37,9 +37,7 @@ RenderConfig fitImage(const ImageDimensions& dimensions, const GfxRenderer& rend
   return config;
 }
 
-bool overlaySleepMode() {
-  return SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::TRANSPARENT_CUSTOM;
-}
+bool overlaySleepMode() { return SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::TRANSPARENT_CUSTOM; }
 }  // namespace
 
 BmpViewerActivity::BmpViewerActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path)

@@ -37,7 +37,8 @@ bool isWordByte(const uint8_t b) {
 }
 
 void drawSubtleFocusWord(const GfxRenderer& renderer, const int fontId, const int x, const int y, const char* w,
-                         const EpdFontFamily::Style style, const BidiUtils::BidiBaseDir baseDir, const int8_t tracking) {
+                         const EpdFontFamily::Style style, const BidiUtils::BidiBaseDir baseDir,
+                         const int8_t tracking) {
   const size_t wLen = strlen(w);
   char buf[128];  // words this long are drawn plainly below
   int cursorX = x;

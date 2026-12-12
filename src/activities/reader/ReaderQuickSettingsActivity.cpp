@@ -6,10 +6,10 @@
 #include <algorithm>
 #include <cstdio>
 
-#include "ReaderLineSpacing.h"
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "ReaderFontSizes.h"
+#include "ReaderLineSpacing.h"
 #include "ReaderSettingLabels.h"
 #include "SdCardFontGlobals.h"
 #include "activities/settings/FontSelectionActivity.h"

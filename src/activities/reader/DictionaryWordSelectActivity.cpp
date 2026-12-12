@@ -13,10 +13,10 @@
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
-#include "ReaderUtils.h"
 #include "DictionarySuggestionsActivity.h"
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
+#include "ReaderUtils.h"
 #include "activities/wiki/WikiActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -72,7 +72,8 @@ void DictionaryWordSelectActivity::extractWords() {
     const size_t count = block->wordCount();
     for (size_t i = 0; i < count; ++i) {
       const std::string word = block->wordText(i);
-      const std::string cleaned = highlightPhraseMode ? visibleHighlightWord(word) : Dictionary::cleanWord(word.c_str());
+      const std::string cleaned =
+          highlightPhraseMode ? visibleHighlightWord(word) : Dictionary::cleanWord(word.c_str());
       if (cleaned.find_first_not_of(" \t\r\n") == std::string::npos) continue;
       const int16_t x = static_cast<int16_t>(line.xPos + block->wordXpos(i) + marginLeft);
       const int16_t y = static_cast<int16_t>(line.yPos + marginTop + rubyShift);
@@ -511,11 +512,10 @@ void DictionaryWordSelectActivity::lookupSelectedWord() {
     return;
   }
   if (!outcome.suggestions.empty()) {
-    startActivityForResult(
-        std::make_unique<DictionarySuggestionsActivity>(renderer, mappedInput, page, query,
-                                                        std::move(outcome.suggestions), readerFontId, marginLeft,
-                                                        marginTop, dictionary),
-        onChildDone);
+    startActivityForResult(std::make_unique<DictionarySuggestionsActivity>(renderer, mappedInput, page, query,
+                                                                           std::move(outcome.suggestions), readerFontId,
+                                                                           marginLeft, marginTop, dictionary),
+                           onChildDone);
     return;
   }
 

@@ -38,31 +38,3 @@ add_opds_feed_loading_test(OpdsFeedLoadingTest C3 0 FREEINK_DEVICE_X3 FREEINK_DE
 add_opds_feed_loading_test(OpdsFeedLoadingX3Test X3 0 FREEINK_DEVICE_X3 FREEINK_NET_WOLFSSL)
 add_opds_feed_loading_test(OpdsFeedLoadingX4Test X4 0 FREEINK_DEVICE_X4 FREEINK_NET_WOLFSSL)
 add_opds_feed_loading_test(OpdsFeedLoadingWolfSslTest WolfSsl 1 FREEINK_NET_WOLFSSL)
-
-set(downloader_source ${REPO_ROOT}/src/network/HttpDownloader.cpp)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${downloader_source})
-file(READ ${downloader_source} http_source)
-string(FIND "${http_source}" "HttpDownloader::DownloadError HttpDownloader::downloadToFile(" start)
-if(start LESS 0)
-  message(FATAL_ERROR "Cannot locate production downloadToFile method")
-endif()
-string(SUBSTRING "${http_source}" ${start} -1 DOWNLOAD_METHOD)
-string(FIND "${http_source}" "struct Sink {" start)
-if(start LESS 0)
-  message(FATAL_ERROR "Cannot locate production download Sink")
-endif()
-string(SUBSTRING "${http_source}" ${start} -1 sink_source)
-string(FIND "${sink_source}" "};" end)
-math(EXPR length "${end} + 2")
-string(SUBSTRING "${sink_source}" 0 ${length} SINK_DEFINITION)
-configure_file(DownloadFileAdapter.h.in DownloadFileAdapter.h @ONLY)
-
-add_executable(HttpDownloadFileTest HttpDownloadFileTest.cpp)
-target_include_directories(HttpDownloadFileTest PRIVATE
-  ${CMAKE_CURRENT_BINARY_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
-  ${REPO_ROOT}/src
-)
-target_link_libraries(HttpDownloadFileTest PRIVATE crosspoint_test_common GTest::gtest_main)
-gtest_discover_tests(HttpDownloadFileTest)

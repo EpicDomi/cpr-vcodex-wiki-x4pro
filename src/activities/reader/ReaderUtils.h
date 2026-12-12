@@ -1,12 +1,12 @@
 #pragma once
 
 #include <CrossPointSettings.h>
+#include <Epub/blocks/TextBlock.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
 #include <HalTiltSensor.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
-#include <Epub/blocks/TextBlock.h>
 #include <components/bars/tap-zones.h>
 
 #include <algorithm>

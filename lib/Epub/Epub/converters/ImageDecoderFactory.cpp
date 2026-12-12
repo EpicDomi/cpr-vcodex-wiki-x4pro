@@ -8,8 +8,8 @@
 #include <new>
 #include <string>
 
-#include "ImageFormatSignature.h"
 #include "GifToFramebufferConverter.h"
+#include "ImageFormatSignature.h"
 #include "JpegToFramebufferConverter.h"
 #include "PngToFramebufferConverter.h"
 

@@ -60,12 +60,11 @@ void KOReaderAuthActivity::onWifiSelectionComplete(const bool success) {
 void KOReaderAuthActivity::performAuthentication() {
   prepareMemoryBeforeAuthNetwork(renderer, "before_authenticate");
   WifiPowerSaveGuard psGuard;
-  const auto result =
-      mode == Mode::SIGN_UP
-          ? KOReaderSyncClient::registerUser(profile.username, KOReaderCredentialStore::hashPassword(profile.password),
-                                             KOReaderCredentialStore::resolveBaseUrl(profile.serverUrl),
-                                             &profile.customHeaders)
-          : KOReaderSyncClient::authenticate();
+  const auto result = mode == Mode::SIGN_UP
+                          ? KOReaderSyncClient::registerUser(
+                                profile.username, KOReaderCredentialStore::hashPassword(profile.password),
+                                KOReaderCredentialStore::resolveBaseUrl(profile.serverUrl), &profile.customHeaders)
+                          : KOReaderSyncClient::authenticate();
   // Only a rejected preflight is safe to replay: a later transport failure may
   // already have created the account. The resumed activity cannot re-arm this.
   if (result == KOReaderSyncClient::NETWORK_ERROR &&

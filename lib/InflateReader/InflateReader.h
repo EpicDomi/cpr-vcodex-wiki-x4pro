@@ -98,7 +98,7 @@ class InflateReader {
 
  private:
   uzlib_uncomp decomp = {};
-  uint8_t* ringBuffer = nullptr;  // owned contiguous ring from init(true)
+  uint8_t* ringBuffer = nullptr;       // owned contiguous ring from init(true)
   bool ringBufferFromScratch = false;  // ringBuffer came from buildscratch, not malloc
   bool streamingMode = false;
 };

@@ -19,7 +19,6 @@
 #include <cstring>
 #include <iterator>
 
-#include "ReaderLineSpacing.h"
 #include "AboutActivity.h"
 #include "AchievementsStore.h"
 #include "BleSettingsActivity.h"
@@ -38,6 +37,7 @@
 #include "OpdsServerListActivity.h"
 #include "OtaUpdateActivity.h"
 #include "ReaderFontSizes.h"
+#include "ReaderLineSpacing.h"
 #include "ReaderSettingLabels.h"
 #include "ReadingStatsImportActivity.h"
 #include "ReadingStatsStore.h"
@@ -359,8 +359,10 @@ std::vector<SettingInfo> buildSystemSettings() {
       SettingInfo::Action(StrId::STR_ABOUT, SettingAction::About),
   };
   if (bleturner::status().compiledIn) {
-    const auto wifi = std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_WIFI_NETWORKS; });
-    v.insert(wifi == v.end() ? v.end() : wifi + 1, SettingInfo::Action(StrId::STR_BT_PAGE_TURNER, SettingAction::Bluetooth));
+    const auto wifi =
+        std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_WIFI_NETWORKS; });
+    v.insert(wifi == v.end() ? v.end() : wifi + 1,
+             SettingInfo::Action(StrId::STR_BT_PAGE_TURNER, SettingAction::Bluetooth));
   }
   return v;
 }

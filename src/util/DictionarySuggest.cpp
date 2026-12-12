@@ -36,14 +36,22 @@ std::string foldForScore(const char* word) {
     if (c == 0xC3 && i + 1 < len) {
       const auto n = static_cast<unsigned char>(word[i + 1]) | 0x20;  // fold upper to lower
       char folded = '\0';
-      if (n >= 0xA0 && n <= 0xA5) folded = 'a';
-      else if (n == 0xA7) folded = 'c';
-      else if (n >= 0xA8 && n <= 0xAB) folded = 'e';
-      else if (n >= 0xAC && n <= 0xAF) folded = 'i';
-      else if (n == 0xB1) folded = 'n';
-      else if ((n >= 0xB2 && n <= 0xB6) || n == 0xB8) folded = 'o';
-      else if (n >= 0xB9 && n <= 0xBC) folded = 'u';
-      else if (n == 0xBD || n == 0xBF) folded = 'y';
+      if (n >= 0xA0 && n <= 0xA5)
+        folded = 'a';
+      else if (n == 0xA7)
+        folded = 'c';
+      else if (n >= 0xA8 && n <= 0xAB)
+        folded = 'e';
+      else if (n >= 0xAC && n <= 0xAF)
+        folded = 'i';
+      else if (n == 0xB1)
+        folded = 'n';
+      else if ((n >= 0xB2 && n <= 0xB6) || n == 0xB8)
+        folded = 'o';
+      else if (n >= 0xB9 && n <= 0xBC)
+        folded = 'u';
+      else if (n == 0xBD || n == 0xBF)
+        folded = 'y';
       if (folded != '\0') {
         out.push_back(folded);
         ++i;

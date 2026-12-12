@@ -1071,8 +1071,8 @@ void HomeActivity::loop() {
   if (isLyraCarouselTheme()) {
     int swipeX = 0;
     int swipeY = 0;
-    carouselRowSwipe =
-        (mappedInput.wasSwipe(&swipeX, &swipeY) != MappedInputManager::SwipeDir::None) && swipeY >= UITheme::getInstance().getMetrics().homeTopPadding;
+    carouselRowSwipe = (mappedInput.wasSwipe(&swipeX, &swipeY) != MappedInputManager::SwipeDir::None) &&
+                       swipeY >= UITheme::getInstance().getMetrics().homeTopPadding;
   }
   if (!carouselRowSwipe && mappedInput.wasReleased(MappedInputManager::Button::Back) && !recentBooks.empty() &&
       mappedInput.getHeldTime() < RECENT_BOOK_LONG_PRESS_MS) {
