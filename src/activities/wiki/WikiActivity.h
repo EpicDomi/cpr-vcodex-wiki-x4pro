@@ -39,6 +39,7 @@ class WikiActivity final : public UiListActivity {
     ACT_RANDOM,
     ACT_INFO,
     ACT_CHANGE,
+    ACT_SETTINGS,
   };
 
   void openArchive(const std::string& path);

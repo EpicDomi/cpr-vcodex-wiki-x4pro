@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "WikiReaderActivity.h"
+#include "activities/settings/SettingsActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "util/TimeUtils.h"
@@ -109,6 +110,8 @@ void WikiActivity::rebuild() {
   if (archives_.size() > 1 || (!session_ && !archives_.empty())) {
     add(tr(STR_WIKI_CHANGE), ACT_CHANGE, session_ ? wiki::baseName(session_->path()) : std::string());
   }
+  // Fork: straight to Settings > Apps > Wiki.
+  add(tr(STR_WIKI_SETTINGS), ACT_SETTINGS);
   items_.resize(rows_.size());
   for (size_t i = 0; i < rows_.size(); i++) {
     fui::ListItem& it = items_[i];
@@ -165,6 +168,10 @@ void WikiActivity::activateIndex(int index) {
       break;
     case ACT_CHANGE:
       chooseArchive();
+      break;
+    case ACT_SETTINGS:
+      startActivityForResult(std::make_unique<SettingsActivity>(renderer, mappedInput, SettingsActivity::Start::Wiki),
+                             [this](const ActivityResult&) { requestUpdate(); });
       break;
     default:
       break;
