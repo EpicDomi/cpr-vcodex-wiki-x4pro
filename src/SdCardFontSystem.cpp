@@ -71,11 +71,9 @@ constexpr UiFontSize kUiFontSizes[] = {
 }  // namespace
 
 void SdCardFontSystem::begin(GfxRenderer& renderer, const bool loadSelectedFont) {
+  // Variant tables are reserved on first use, so a network boot (no SD font
+  // wanted yet) allocates nothing here.
   renderer_ = &renderer;
-  cpfontVariants_.reserve(MAX_CPFONT_VARIANTS);
-#if CROSSPOINT_VECTOR_FONTS
-  ttfVariants_.reserve(MAX_TTF_VARIANTS);
-#endif
   FontVariantProvider provider;
   provider.ctx = this;
   provider.resolve = [](void* ctx, const int fontId, const float scale) {
@@ -379,6 +377,7 @@ bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, con
     cpfontVariants_.erase(oldest);
   }
   if (!manager_.loadFamilyVariant(family, *renderer_, pointSize, fontId)) return false;
+  if (cpfontVariants_.capacity() < MAX_CPFONT_VARIANTS) cpfontVariants_.reserve(MAX_CPFONT_VARIANTS);
   cpfontVariants_.push_back({fontId, ++variantClock_});
   LOG_DBG("SDFS", "Loaded %s %upt variant (heap free %u)", family.name.c_str(), pointSize,
           static_cast<unsigned>(ESP.getFreeHeap()));
@@ -434,6 +433,7 @@ bool SdCardFontSystem::loadTtfVariant(const uint8_t pointSize, const int fontId)
   font->build(" ");
   renderer_->insertFont(fontId, font->family());
   renderer_->registerTtfFont(fontId, font.get());
+  if (ttfVariants_.capacity() < MAX_TTF_VARIANTS) ttfVariants_.reserve(MAX_TTF_VARIANTS);
   ttfVariants_.push_back({fontId, ++variantClock_, std::move(font)});
   return true;
 }

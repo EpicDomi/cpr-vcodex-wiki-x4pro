@@ -72,8 +72,16 @@ namespace firmware_flash {
 uint16_t runningPartitionChipId() { return 5; }  // ESP32-C3
 }  // namespace firmware_flash
 
+// One fake for both requests: the manifest, and the image it names (firmware.bin).
 bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& consume, const std::string&,
-                              const std::string&) {
+                              const std::string&, const std::vector<Header>&) {
+  if (url.find("firmware.bin") != std::string::npos) {
+    imageUrl = url;
+    for (size_t offset = 0; offset < deliveredSize; offset += chunkSize) {
+      if (!consume(image.data() + offset, std::min(chunkSize, deliveredSize - offset))) return false;
+    }
+    return downloadOk;
+  }
   ++manifestCalls;
   requestedUrls.push_back(url);
   if (failPrimaryManifest && url.find("raw.githubusercontent.com") == std::string::npos) return false;
@@ -85,14 +93,6 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& consum
                 ",\"sha256\":\"" + std::string(64, 'a') + "\"}"
           : manifestOverride;
   return consume(reinterpret_cast<const uint8_t*>(manifest.data()), manifest.size());
-}
-HttpDownloader::DownloadError HttpDownloader::fetchOtaImage(const std::string& url, const DataCallback& consume,
-                                                            ProgressCallback) {
-  imageUrl = url;
-  for (size_t offset = 0; offset < deliveredSize; offset += chunkSize) {
-    if (!consume(image.data() + offset, std::min(chunkSize, deliveredSize - offset))) return FILE_ERROR;
-  }
-  return downloadOk ? OK : HTTP_ERROR;
 }
 
 class OtaUpdate : public testing::Test {

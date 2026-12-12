@@ -64,6 +64,8 @@ struct FakeCredentialStore {
   const std::string& getServerUrl() const { return baseUrl; }
   bool supportsRichProgress() const { return false; }
   bool supportsExtendedMetadata() const { return false; }
+  KOReaderCustomHeaders customHeaders{};
+  const KOReaderCustomHeaders& getCustomHeaders() const { return customHeaders; }
 };
 inline FakeCredentialStore KOREADER_STORE;
 

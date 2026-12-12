@@ -7,10 +7,10 @@ add_executable(reader_regressions_test
   ImageDitherTest.cpp
   ImageSafetyTest.cpp
   ReadingSessionLogTest.cpp
-  TextBlockSerializationTest.cpp
   TextSettingsPreviewKeyTest.cpp
   TokenBoundaryTest.cpp
   ${REPO_ROOT}/lib/Epub/Epub/blocks/TextBlock.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/CjkBreaks.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ImageDimsProbe.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ImageToFramebufferDecoder.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp

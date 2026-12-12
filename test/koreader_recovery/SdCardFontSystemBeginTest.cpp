@@ -24,7 +24,15 @@ void operator delete(void* memory, size_t) noexcept { std::free(memory); }
 void operator delete[](void* memory, size_t) noexcept { std::free(memory); }
 
 namespace {
-struct GfxRenderer {};
+struct FontVariantProvider {
+  void* ctx = nullptr;
+  int (*resolve)(void*, int, float) = nullptr;
+  bool (*load)(void*, int) = nullptr;
+};
+struct GfxRenderer {
+  void setFontVariantProvider(const FontVariantProvider& provider) { variantProvider = provider; }
+  FontVariantProvider variantProvider;
+};
 struct {
   int (*sdFontIdResolver)(void*, const char*, uint8_t) = nullptr;
   void* sdFontResolverCtx = nullptr;
@@ -45,11 +53,14 @@ class SdCardFontSystem {
     lastPointSize = pointSize;
     return fontData && std::strcmp(family, SETTINGS.sdFontFamilyName) == 0 ? 1234 : 0;
   }
+  int resolveVariant(int fontId, float) { return fontId; }
+  bool loadVariant(int) { return true; }
   unsigned loadCalls = 0;
   mutable unsigned resolveCalls = 0;
   mutable uint8_t lastPointSize = 0;
 
  private:
+  GfxRenderer* renderer_ = nullptr;
   std::unique_ptr<char[]> fontData;
 };
 #include "SdCardFontBegin.inc"

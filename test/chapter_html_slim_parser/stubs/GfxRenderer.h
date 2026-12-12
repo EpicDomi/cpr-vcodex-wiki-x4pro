@@ -117,6 +117,7 @@ class GfxRenderer {
   }
   int getSpaceAdvance(int, uint32_t, uint32_t, EpdFontFamily::Style) const { return 4; }
   bool isSdCardFont(int) const { return sdFont; }
+  bool releaseSdCardFontForLowMemory(int) const { return false; }
   void ensureSdCardFontReady(int fontId, const char* text, uint8_t mask, bool includeSmallCaps = false) const {
     const auto* cursor = reinterpret_cast<const uint8_t*>(text);
     while (const uint32_t cp = utf8NextCodepoint(&cursor)) {

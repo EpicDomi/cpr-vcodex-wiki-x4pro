@@ -1,10 +1,10 @@
 #pragma once
-#include <HttpHeader.h>
-
 #include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "KOReaderCustomHeaders.h"
 
 // Document matching method for KOReader sync
 enum class DocumentMatchMethod : uint8_t {
@@ -25,7 +25,6 @@ enum class KOReaderServerType : uint8_t {
 };
 
 // Extra HTTP headers per profile (e.g. a Cloudflare Access service token).
-constexpr size_t KOREADER_MAX_CUSTOM_HEADERS = 2;
 
 // One saved KoReader server credential set.
 struct KOReaderProfile {

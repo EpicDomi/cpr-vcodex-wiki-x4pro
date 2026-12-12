@@ -63,7 +63,7 @@ struct PixelCache {
   // Open the cache file, write the header, and allocate a band buffer big enough
   // to hold the tallest single decode block (maxBlockDstRows output rows).
   bool begin(const std::string& cachePath, int w, int h, int ox, int oy, int maxBlockDstRows,
-             PixelCacheVariant variant) {
+             PixelCacheVariant variant = PixelCacheVariant::Differential) {
     width = w;
     height = h;
     originX = ox;

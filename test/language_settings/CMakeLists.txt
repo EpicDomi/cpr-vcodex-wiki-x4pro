@@ -8,7 +8,7 @@ file(GLOB I18N_TRANSLATIONS CONFIGURE_DEPENDS ${REPO_ROOT}/lib/I18n/translations
 add_custom_command(
   OUTPUT ${I18N_TEST_DIR}/I18nKeys.h ${I18N_TEST_DIR}/I18nStrings.h ${I18N_TEST_DIR}/I18nStrings.cpp
   COMMAND ${Python3_EXECUTABLE} -X utf8 ${REPO_ROOT}/scripts/gen_i18n.py
-          ${REPO_ROOT}/lib/I18n/translations ${I18N_TEST_DIR}
+          ${REPO_ROOT}/lib/I18n/translations ${I18N_TEST_DIR} --strip-unused --src-dirs ${REPO_ROOT}/src ${REPO_ROOT}/lib
   DEPENDS ${REPO_ROOT}/scripts/gen_i18n.py ${I18N_TRANSLATIONS}
   VERBATIM
 )

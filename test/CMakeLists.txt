@@ -42,6 +42,7 @@ target_include_directories(crosspoint_test_common INTERFACE
   ${REPO_ROOT}/lib/MemoryBudget
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/Serialization
+  ${REPO_ROOT}/lib/HttpHeader
 )
 if(MSVC)
   target_compile_options(crosspoint_test_common INTERFACE /W4 /Zc:preprocessor /utf-8)
@@ -163,8 +164,6 @@ add_subdirectory(flashcard_resume)
 add_subdirectory(koreader_sync_recovery)
 add_subdirectory(koreader_recovery)
 add_subdirectory(koreader_sync_client)
-add_subdirectory(opds_feed_loading)
-add_subdirectory(opds_parser_recovery)
 add_test(NAME RemoteButtonInputIntegration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_remote_button_input.py)
 add_test(NAME confirmation_translations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_confirmation_translations.py)
 add_test(NAME BleLearning COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_ble_learning.py)

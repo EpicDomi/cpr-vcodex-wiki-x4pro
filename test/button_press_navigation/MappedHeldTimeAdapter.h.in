@@ -32,7 +32,9 @@ struct HalGPIO {
 };
 struct CrossPointSettings {
   enum { VIBRATION_OFF, VIBRATION_TOUCH_PAGE };
+  enum { PWR_IGNORE, PWR_BOOKMARK, PWR_SYNC, PWR_READER_MENU };
   int vibration = VIBRATION_OFF;
+  uint8_t shortPwrBtn = PWR_IGNORE;
   uint8_t hapticIntensity = 0;
   uint8_t homeButtonTapAction = 0, homeButtonDoubleTapAction = 0, homeButtonLongPressAction = 0;
 };
@@ -56,6 +58,11 @@ struct MappedInputManager {
   mutable unsigned long touchHeldOverrideMs = 0, touchHeldOverrideAt = 0;
   @MAPPED_HELD_FIELD@
   mutable uint16_t longPressFiredButtons = 0, suppressedReleaseButtons = 0;
+  // Bluetooth remote clicks: none in these tests.
+  struct {
+    void reset() const {}
+  } remoteInput;
+  bool hasRemoteClick() const { return false; }
   explicit MappedInputManager(HalGPIO& gpio) : gpio(gpio) {
     gpio.heldButton = static_cast<uint8_t>(Button::NavNext);
   }

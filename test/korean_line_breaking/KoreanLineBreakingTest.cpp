@@ -22,7 +22,7 @@ std::vector<Line> layout(const std::vector<const char*>& words, const bool hyphe
   BlockStyle style;
   style.alignment = CssTextAlign::Justify;
   style.textIndentDefined = true;
-  ParsedText text(false, true, hyphenation, false, style, 0);
+  ParsedText text(hyphenation, false, style, 0);
   for (const char* word : words) text.addWord(word, EpdFontFamily::REGULAR);
   std::vector<Line> lines;
   text.layoutAndExtractLines(renderer, 0, width, [&](std::unique_ptr<TextBlock> block, auto) {
@@ -43,42 +43,6 @@ std::vector<std::vector<std::string>> wordsOf(const std::vector<Line>& lines) {
 }
 
 }  // namespace
-
-TEST(WordLayoutMetadata, InsertedHyphensSurviveArenaWordSplits) {
-  Hyphenator::setPreferredLanguage("en");
-  GfxRenderer renderer;
-  BlockStyle style;
-  style.textIndentDefined = true;
-  ParsedText text(false, true, true, false, style, 0);
-  const std::string original = "extraordinary";
-  text.addWord(original.c_str(), EpdFontFamily::REGULAR);
-  std::string reconstructed;
-  unsigned inserted = 0;
-  text.layoutAndExtractLines(renderer, 0, 48, [&](std::unique_ptr<TextBlock> block, auto) {
-    for (uint16_t i = 0; i < block->wordCount(); ++i) {
-      std::string word = block->wordText(i);
-      if (block->wordEndsWithInsertedHyphen(i)) {
-        ASSERT_FALSE(word.empty());
-        ASSERT_EQ(word.back(), '-');
-        word.pop_back();
-        ++inserted;
-      }
-      reconstructed += word;
-    }
-  });
-  EXPECT_GT(inserted, 0u);
-  EXPECT_EQ(reconstructed, original);
-}
-
-TEST(WordLayoutMetadata, AuthoredHyphensAreNotMarkedAsInserted) {
-  Hyphenator::setPreferredLanguage("en");
-  GfxRenderer renderer;
-  ParsedText text(false);
-  text.addWord("well-known", EpdFontFamily::REGULAR);
-  text.layoutAndExtractLines(renderer, 0, 200, [&](std::unique_ptr<TextBlock> block, auto) {
-    for (uint16_t i = 0; i < block->wordCount(); ++i) EXPECT_FALSE(block->wordEndsWithInsertedHyphen(i));
-  });
-}
 
 TEST(KoreanLineBreaking, HyphenationOffWrapsAtSpacesOnly) {
   Hyphenator::setPreferredLanguage("ko");

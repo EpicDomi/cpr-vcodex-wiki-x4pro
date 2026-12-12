@@ -23,6 +23,14 @@ class HalFile {
   HalFile(const HalFile&) = delete;
   HalFile& operator=(const HalFile&) = delete;
 
+  int available() {
+    const auto here = stream.tellg();
+    if (here < 0) return 0;
+    stream.seekg(0, std::ios::end);
+    const auto end = stream.tellg();
+    stream.seekg(here);
+    return end > here ? static_cast<int>(end - here) : 0;
+  }
   int read(void* buffer, const size_t count) {
     stream.read(static_cast<char*>(buffer), static_cast<std::streamsize>(count));
     return static_cast<int>(stream.gcount());

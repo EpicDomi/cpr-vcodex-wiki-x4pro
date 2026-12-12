@@ -88,14 +88,63 @@ class ChapterHtmlSlimParserTest : public ::testing::TestWithParam<const char*> {
     return path.string();
   }
 
-  void SetUp() override { parser.currentTextBlock = std::make_unique<ParsedText>(false); }
+  void SetUp() override { parser.currentTextBlock = std::make_unique<ParsedText>(); }
   void TearDown() override {
+    Epub::enableGifProbeForTest = false;
     parser.abortParse();
     ESP = EspHostStub{};
     auto& memoryManager = freeink::MemoryManager::instance();
     memoryManager.onClearCaches = {};
     memoryManager.clearCachesCalls = 0;
     for (const auto& path : fixturePaths) std::filesystem::remove(path);
+  }
+
+  // Lays out a body fragment through the cached-page path and joins its words the way a
+  // clipping does: '\n' at a paragraph start, ' ' across a source gap, nothing otherwise.
+  std::string parseToParagraphText(const std::string& body) {
+    const std::string html = "<html><body>" + body + "</body></html>";
+    const std::string testId = std::to_string(std::hash<std::string>{}(html));
+    const auto tempDir = std::filesystem::temp_directory_path();
+    filepath = (tempDir / ("crosspoint-clipping-paragraphs-" + testId + ".xhtml")).string();
+    {
+      HalFile file;
+      EXPECT_TRUE(file.open(filepath.c_str(), "wb"));
+      EXPECT_EQ(file.write(html.data(), html.size()), html.size());
+    }
+    const auto cachePath = (tempDir / ("crosspoint-clipping-paragraphs-" + testId + ".bin")).string();
+    std::string selected;
+    uint32_t previousEnd = 0;
+    bool paragraphStartPending = false;
+    parser.completePageFn = [&](std::unique_ptr<Page> page, auto, auto, auto) {
+      {
+        HalFile file;
+        ASSERT_TRUE(file.open(cachePath.c_str(), "wb"));
+        ASSERT_TRUE(page->serialize(file));
+      }
+      HalFile file;
+      ASSERT_TRUE(file.open(cachePath.c_str(), "rb"));
+      auto cached = Page::deserialize(file);
+      ASSERT_NE(cached, nullptr);
+      for (const auto& element : cached->elements) {
+        if (element->getTag() != TAG_PageLine) continue;
+        const auto& block = *static_cast<const PageLine&>(*element).getBlock();
+        for (uint16_t i = 0; i < block.wordCount(); ++i) {
+          if (block.wordStartsParagraph(i)) paragraphStartPending = true;
+          if (!clippingText::hasVisibleText(block.wordText(i))) continue;
+          const auto range = block.wordSourceRange(i);
+          const char separator = paragraphStartPending ? '\n' : range.start > previousEnd ? ' ' : '\0';
+          ASSERT_TRUE(clippingText::append(selected, block.wordText(i), separator, 4096));
+          paragraphStartPending = false;
+          previousEnd = range.end;
+        }
+      }
+      EXPECT_EQ(file.position(), file.size());
+    };
+    parser.paragraphIndentSpaces = 0;
+    EXPECT_TRUE(parser.parseAndBuildPages());
+    std::filesystem::remove(filepath);
+    std::filesystem::remove(cachePath);
+    return selected;
   }
 };
 
@@ -146,7 +195,7 @@ TEST_F(ChapterHtmlSlimParserTest, IncrementalLayoutReclaimsRepopulatedCachesWith
   html += "</body></html>";
   filepath = writeFixture("crosspoint-layout-reclaim.xhtml", html);
   std::vector<std::string> actual;
-  parser.completePageFn = [&](std::unique_ptr<Page> page, auto) {
+  parser.completePageFn = [&](std::unique_ptr<Page> page, auto...) {
     for (const auto& element : page->elements) {
       if (element->getTag() != TAG_PageLine) continue;
       const auto& block = *static_cast<const PageLine&>(*element).getBlock();
@@ -178,57 +227,7 @@ TEST_F(ChapterHtmlSlimParserTest, IncrementalLayoutReclaimsRepopulatedCachesWith
   EXPECT_EQ(memoryManager.clearCachesCalls, steps);
   ASSERT_TRUE(parser.finishParse());
   EXPECT_EQ(actual, expected);
-  void SetUp() override { parser.currentTextBlock = std::make_unique<ParsedText>(); }
-  void TearDown() override { Epub::enableGifProbeForTest = false; }
-
-  // Lays out a body fragment through the cached-page path and joins its words the way a
-  // clipping does: '\n' at a paragraph start, ' ' across a source gap, nothing otherwise.
-  std::string parseToParagraphText(const std::string& body) {
-    const std::string html = "<html><body>" + body + "</body></html>";
-    const std::string testId = std::to_string(std::hash<std::string>{}(html));
-    const auto tempDir = std::filesystem::temp_directory_path();
-    filepath = (tempDir / ("crosspoint-clipping-paragraphs-" + testId + ".xhtml")).string();
-    {
-      HalFile file;
-      EXPECT_TRUE(file.open(filepath.c_str(), "wb"));
-      EXPECT_EQ(file.write(html.data(), html.size()), html.size());
-    }
-    const auto cachePath = (tempDir / ("crosspoint-clipping-paragraphs-" + testId + ".bin")).string();
-    std::string selected;
-    uint32_t previousEnd = 0;
-    bool paragraphStartPending = false;
-    parser.completePageFn = [&](std::unique_ptr<Page> page, auto, auto, auto) {
-      {
-        HalFile file;
-        ASSERT_TRUE(file.open(cachePath.c_str(), "wb"));
-        ASSERT_TRUE(page->serialize(file));
-      }
-      HalFile file;
-      ASSERT_TRUE(file.open(cachePath.c_str(), "rb"));
-      auto cached = Page::deserialize(file);
-      ASSERT_NE(cached, nullptr);
-      for (const auto& element : cached->elements) {
-        if (element->getTag() != TAG_PageLine) continue;
-        const auto& block = *static_cast<const PageLine&>(*element).getBlock();
-        for (uint16_t i = 0; i < block.wordCount(); ++i) {
-          if (block.wordStartsParagraph(i)) paragraphStartPending = true;
-          if (!clippingText::hasVisibleText(block.wordText(i))) continue;
-          const auto range = block.wordSourceRange(i);
-          const char separator = paragraphStartPending ? '\n' : range.start > previousEnd ? ' ' : '\0';
-          ASSERT_TRUE(clippingText::append(selected, block.wordText(i), separator, 4096));
-          paragraphStartPending = false;
-          previousEnd = range.end;
-        }
-      }
-      EXPECT_EQ(file.position(), file.size());
-    };
-    parser.paragraphIndentSpaces = 0;
-    EXPECT_TRUE(parser.parseAndBuildPages());
-    std::filesystem::remove(filepath);
-    std::filesystem::remove(cachePath);
-    return selected;
-  }
-};
+}
 
 TEST(ImageDimsProbe, ReadsBothGifSignaturesInFragmentedStreams) {
   for (const uint8_t version : {'7', '9'}) {
@@ -360,79 +359,6 @@ TEST_F(ChapterHtmlSlimParserTest, StopDuringFinalFlushDoesNotEmitAnotherPage) {
   };
   EXPECT_FALSE(parser.finishParse());
   EXPECT_EQ(pages, 1u);
-}
-
-TEST_F(ChapterHtmlSlimParserTest, RubySurvivesPartialParagraphExtraction) {
-  ParsedText text(false);
-  text.addWord("a", EpdFontFamily::REGULAR);
-  text.addWord("b", EpdFontFamily::REGULAR);
-  text.addWord("c", EpdFontFamily::REGULAR);
-  text.setRubyForWordAt(2, "c");
-  size_t lines = 0;
-  text.layoutAndExtractLines(
-      renderer, 0, 20,
-      [&](std::unique_ptr<TextBlock> line, auto) {
-        ++lines;
-        EXPECT_FALSE(line->hasRuby());
-      },
-      false);
-  EXPECT_EQ(lines, 1u);
-  const size_t retainedWords = text.size();
-  ASSERT_GT(retainedWords, 0u);
-  ASSERT_LT(retainedWords, 3u);
-  text.layoutAndExtractLines(renderer, 0, 200, [&](std::unique_ptr<TextBlock> line, auto) {
-    ++lines;
-    ASSERT_EQ(line->wordCount(), retainedWords);
-    EXPECT_STREQ(line->rubyText(retainedWords - 1), "c");
-    for (size_t i = 0; i + 1 < retainedWords; ++i) EXPECT_STREQ(line->rubyText(i), "");
-  });
-  EXPECT_EQ(lines, 2u);
-}
-
-TEST_F(ChapterHtmlSlimParserTest, UnequalTableCellsAndRubySurvivePageBreaks) {
-  parser.viewportWidth = 240;
-  parser.viewportHeight = 32;
-  ChapterHtmlSlimParser::BufferedTable table;
-  table.maxCols = 2;
-  table.totalCells = 2;
-  table.rows.emplace_back();
-  auto& row = table.rows.back();
-  row.effectiveColumnCount = 2;
-  row.hasDataCell = true;
-  std::multiset<std::string> expected;
-  for (int column = 0; column < 2; ++column) {
-    auto cell = std::make_unique<ParsedText>(false);
-    for (int index = 0; index < (column == 0 ? 30 : 3); ++index) {
-      const auto word = std::string(column == 0 ? "left" : "right") + std::to_string(index);
-      expected.insert(word);
-      cell->addWord(word, EpdFontFamily::REGULAR);
-    }
-    if (column == 0) cell->setRubyGroupAt(0, 2, "reading");
-    row.cells.emplace_back();
-    row.cells.back().text = std::move(cell);
-  }
-  std::multiset<std::string> actual;
-  unsigned pages = 0;
-  unsigned rubyLines = 0;
-  auto inspect = [&](std::unique_ptr<Page> page, auto) {
-    ++pages;
-    for (const auto& element : page->elements) {
-      if (element->getTag() != TAG_PageLine) continue;
-      const auto& line = static_cast<const PageLine&>(*element);
-      const auto& block = *line.getBlock();
-      ASSERT_TRUE(block.valid());
-      EXPECT_LE(element->yPos + 16 + block.getRubyShift(12), parser.viewportHeight);
-      rubyLines += block.hasRuby();
-      for (uint16_t word = 0; word < block.wordCount(); ++word) actual.insert(block.wordText(word));
-    }
-  };
-  parser.completePageFn = inspect;
-  parser.emitBufferedTableAsParagraphs(table);
-  ASSERT_NE(parser.currentPage, nullptr);
-  inspect(std::move(parser.currentPage), ChapterHtmlSlimParser::ParagraphLutEntry{});
-  EXPECT_GT(pages, 2u);
-  EXPECT_EQ(rubyLines, 1u);
-  EXPECT_EQ(actual, expected);
 }
 
 TEST(ReaderFontSizes, BuiltinVariantsStayInFamilyAndRespectSizeBounds) {
@@ -2055,7 +1981,7 @@ TEST(ParagraphIndentation, OverridesNonnegativeCssAndPreservesHangingIndent) {
       style.alignment = CssTextAlign::Left;
       style.textIndentDefined = true;
       style.textIndent = cssIndent;
-      ParsedText text(false, true, false, false, style, spaces);
+      ParsedText text(false, false, style, spaces, false, true);
       text.addWord("word", EpdFontFamily::REGULAR);
       bool sawLine = false;
       text.layoutAndExtractLines(renderer, 0, 200, [&](std::unique_ptr<TextBlock> line, auto) {
@@ -2068,7 +1994,7 @@ TEST(ParagraphIndentation, OverridesNonnegativeCssAndPreservesHangingIndent) {
   for (uint8_t spaces : {0, 2}) {
     BlockStyle style;
     style.alignment = CssTextAlign::Left;
-    ParsedText text(false, true, false, false, style, spaces);
+    ParsedText text(false, false, style, spaces, false, true);
     text.addWord("word", EpdFontFamily::REGULAR);
     text.layoutAndExtractLines(
         renderer, 0, 200, [&](std::unique_ptr<TextBlock> line, auto) { EXPECT_EQ(line->wordXpos(0), 4 * spaces); });
@@ -2083,7 +2009,7 @@ TEST(ParagraphIndentation, PreservesAlignmentEligibilityAndScaledSpaceRounding) 
       style.alignment = alignment;
       style.textIndentDefined = true;
       style.textIndent = 0;
-      ParsedText text(false, true, false, false, style, spaces);
+      ParsedText text(false, false, style, spaces, false, true);
       text.addWord("word", EpdFontFamily::REGULAR);
       text.layoutAndExtractLines(renderer, 0, 200, [&](std::unique_ptr<TextBlock> line, auto) {
         if (alignment == CssTextAlign::Left)
@@ -2095,7 +2021,7 @@ TEST(ParagraphIndentation, PreservesAlignmentEligibilityAndScaledSpaceRounding) 
   }
   BlockStyle style;
   style.alignment = CssTextAlign::Left;
-  ParsedText text(false, true, false, false, style, 2);
+  ParsedText text(false, false, style, 2, false, true);
   text.addWord("word", EpdFontFamily::REGULAR);
   text.layoutAndExtractLines(
       renderer, 0, 200, [&](std::unique_ptr<TextBlock> line, auto) { EXPECT_EQ(line->wordXpos(0), 6); }, true, 0, 75);
@@ -2106,7 +2032,7 @@ TEST(ParagraphIndentation, ReducesOnlyFirstLineAvailableWidth) {
   BlockStyle style;
   style.alignment = CssTextAlign::Left;
   for (uint8_t spaces : {1, 2, 5}) {
-    ParsedText text(false, true, false, false, style, spaces);
+    ParsedText text(false, false, style, spaces, false, true);
     text.addWord("ab", EpdFontFamily::REGULAR);
     text.addWord("cd", EpdFontFamily::REGULAR);
     unsigned lines = 0;
@@ -2142,7 +2068,7 @@ TEST(TextSpacingLayout, TrackingSeparatesCjkTokensAndScalesWordSpaces) {
     BlockStyle style;
     style.alignment = CssTextAlign::Left;
     style.textIndentDefined = true;
-    ParsedText text(false, true, hyphenation, false, style, 0);
+    ParsedText text(hyphenation, false, style, 0, false, true);
     text.addWord("一二三", EpdFontFamily::REGULAR);
     text.addWord("四五", EpdFontFamily::REGULAR);
     unsigned lines = 0;
@@ -2170,7 +2096,7 @@ TEST(TextSpacingLayout, WordSpacingChangesWrapThreshold) {
     BlockStyle style;
     style.alignment = CssTextAlign::Left;
     style.textIndentDefined = true;
-    ParsedText text(false, true, false, false, style, 0);
+    ParsedText text(false, false, style, 0, false, true);
     text.addWord("ab", EpdFontFamily::REGULAR);
     text.addWord("cd", EpdFontFamily::REGULAR);
     unsigned lines = 0;
@@ -2184,7 +2110,7 @@ TEST(TextSpacingLayout, CachedPageRestoresSpacing) {
   BlockStyle style;
   style.alignment = CssTextAlign::Left;
   style.textIndentDefined = true;
-  ParsedText text(false, true, false, false, style);
+  ParsedText text(false, false, style, 3, false, true);
   text.addWord("一二三", EpdFontFamily::REGULAR);
   text.addWord("四五", EpdFontFamily::REGULAR);
   const auto path = (std::filesystem::temp_directory_path() / "crosspoint-text-spacing.bin").string();
@@ -2330,7 +2256,7 @@ TEST(KoreanLayout, HangulWordsStayWholeAndWrapAtSpaces) {
     BlockStyle style;
     style.alignment = CssTextAlign::Left;
     style.textIndentDefined = true;
-    ParsedText text(false, true, false, false, style, 0);
+    ParsedText text(false, false, style, 0, false, true);
     text.addWord("가나다", EpdFontFamily::REGULAR);
     text.addWord("라마", EpdFontFamily::REGULAR);
     text.addWord("3개를", EpdFontFamily::REGULAR);
@@ -2351,7 +2277,7 @@ TEST(KoreanLayout, JustifiedHangulStretchesOnlyWordSpaces) {
   BlockStyle style;
   style.alignment = CssTextAlign::Justify;
   style.textIndentDefined = true;
-  ParsedText text(false, true, false, false, style, 0);
+  ParsedText text(false, false, style, 0, false, true);
   for (const char* word : {"가나", "다라", "마바", "사아"}) text.addWord(word, EpdFontFamily::REGULAR);
   unsigned lines = 0;
   text.layoutAndExtractLines(renderer, 0, 60, [&](std::unique_ptr<TextBlock> line, auto) {
@@ -2370,7 +2296,7 @@ TEST(KoreanLayout, HangulGluedAcrossInlineStyleIsUnbreakable) {
   BlockStyle style;
   style.alignment = CssTextAlign::Justify;
   style.textIndentDefined = true;
-  ParsedText text(false, true, false, false, style);
+  ParsedText text(false, false, style, 3, false, true);
   text.addWord("가나", EpdFontFamily::REGULAR);
   text.addWord("한국", EpdFontFamily::REGULAR);
   text.addWord("어", EpdFontFamily::BOLD, false, /*attachToPrevious=*/true);

@@ -1,12 +1,12 @@
 #pragma once
-#include <KOReaderCredentialStore.h>
-
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "KOReaderCustomHeaders.h"
 
 /**
  * Optional document metadata sent alongside progress sync requests.

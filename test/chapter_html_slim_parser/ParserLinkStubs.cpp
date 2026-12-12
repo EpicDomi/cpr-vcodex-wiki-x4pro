@@ -8,10 +8,7 @@
 #include <Epub/hyphenation/Hyphenator.h>
 #include <GfxRenderer.h>
 
-#include "../../lib/Epub/Epub.h"  // real header: matches the parser TU, which includes it relatively
-
 const char* lookupHtmlEntity(const char*, size_t) { return nullptr; }
-bool Epub::readItemContentsToStream(const std::string&, Print&, size_t, bool) const { return false; }
 
 #include <BidiUtils.h>
 

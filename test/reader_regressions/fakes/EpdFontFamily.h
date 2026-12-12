@@ -14,6 +14,7 @@ class EpdFontFamily {
     SUP = 16,
     SUB = 32,
     RUBY_CONTINUE = 64,
+    SMALL_CAPS = 128,
   };
   static constexpr uint8_t TEXT_DECORATION_MASK = UNDERLINE | STRIKETHROUGH;
   static constexpr bool hasTextDecoration(const Style style) {
