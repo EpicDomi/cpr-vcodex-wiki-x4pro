@@ -102,7 +102,9 @@ detail, read only the `agent-docs/` file that applies.
 - **Line spacing**: CrossPoint's percentage model (`ReaderLineSpacing.h`).
 - **Fonts**: CrossPoint's font system and SD fonts, with Bookerly kept built
   in. Built-in reader sizes are 10, 12, 14, 16 and 18 pt for Bookerly and
-  Noto Sans (`ReaderFontSizes.h`).
+  Noto Sans (`ReaderFontSizes.h`). The X4 build leaves out the built-in Noto
+  Sans to fit its flash (`CPR_BUILTIN_SANS=0`, `src/BuiltinFonts.h`); there
+  it can be downloaded as an SD font (NotoSansExtended).
 - **Reading stats**: vCodex's, offline on the device, keeping sync-on-sleep
   (a sync server comes later).
 - **Plugins**: kept only if they cost the firmware nothing (no overhead over a

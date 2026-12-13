@@ -138,6 +138,7 @@ EpdFont bookerly18BoldItalicFont(&bookerly_18_bolditalic);
 EpdFontFamily bookerly18FontFamily(18, &bookerly18RegularFont, &bookerly18BoldFont, &bookerly18ItalicFont,
                                    &bookerly18BoldItalicFont);
 #endif  // OMIT_FONTS
+#if CPR_BUILTIN_SANS
 EpdFont notosans14RegularFont(&notosans_14_regular);
 EpdFont notosans14BoldFont(&notosans_14_bold);
 EpdFont notosans14ItalicFont(&notosans_14_italic);
@@ -170,6 +171,7 @@ EpdFont notosans18BoldItalicFont(&notosans_18_bolditalic);
 EpdFontFamily notosans18FontFamily(18, &notosans18RegularFont, &notosans18BoldFont, &notosans18ItalicFont,
                                    &notosans18BoldItalicFont);
 #endif  // OMIT_FONTS
+#endif  // CPR_BUILTIN_SANS
 
 EpdFont smallFont(&ubuntu_8_regular);
 EpdFontFamily smallFontFamily(8, &smallFont);
@@ -185,7 +187,7 @@ EpdFontFamily ui12FontFamily(12, &ui12RegularFont, &ui12BoldFont);
 namespace {
 
 bool shouldUseNotoUiFonts(const Language lang) {
-#ifdef OMIT_FONTS
+#if defined(OMIT_FONTS) || !CPR_BUILTIN_SANS
   (void)lang;
   return false;
 #else
@@ -196,7 +198,7 @@ bool shouldUseNotoUiFonts(const Language lang) {
 void applyUiFontsForLanguage(const Language lang) {
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
 
-#ifdef OMIT_FONTS
+#if defined(OMIT_FONTS) || !CPR_BUILTIN_SANS
   (void)lang;
   renderer.insertFont(UI_10_FONT_ID, ui10FontFamily);
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
@@ -737,16 +739,20 @@ void setupDisplayAndFonts(bool seamless = false, bool loadReaderResources = true
   fontCacheManager.setFontDecompressor(&fontDecompressor);
   renderer.setFontCacheManager(&fontCacheManager);
   renderer.insertFont(BOOKERLY_14_FONT_ID, bookerly14FontFamily);
+#if CPR_BUILTIN_SANS
   renderer.insertFont(NOTOSANS_14_FONT_ID, notosans14FontFamily);
+#endif
 #ifndef OMIT_FONTS
   renderer.insertFont(BOOKERLY_10_FONT_ID, bookerly10FontFamily);
   renderer.insertFont(BOOKERLY_12_FONT_ID, bookerly12FontFamily);
   renderer.insertFont(BOOKERLY_16_FONT_ID, bookerly16FontFamily);
   renderer.insertFont(BOOKERLY_18_FONT_ID, bookerly18FontFamily);
+#if CPR_BUILTIN_SANS
   renderer.insertFont(NOTOSANS_10_FONT_ID, notosans10FontFamily);
   renderer.insertFont(NOTOSANS_12_FONT_ID, notosans12FontFamily);
   renderer.insertFont(NOTOSANS_16_FONT_ID, notosans16FontFamily);
   renderer.insertFont(NOTOSANS_18_FONT_ID, notosans18FontFamily);
+#endif
 #endif  // OMIT_FONTS
   refreshUiFontsForCurrentLanguage();
 

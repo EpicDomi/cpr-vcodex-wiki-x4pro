@@ -125,6 +125,7 @@ std::vector<std::string> wrapCardBody(GfxRenderer& renderer, const int fontId, c
 }
 
 int builtInReaderFontId(uint8_t family, uint8_t pointSize) {
+  if (!CrossPointSettings::builtinFontAvailable(family)) family = CrossPointSettings::BOOKERLY;
   switch (family) {
     case CrossPointSettings::NOTOSANS:
       switch (pointSize) {

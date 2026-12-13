@@ -60,6 +60,7 @@ void FontSelectionActivity::onEnter() {
   fonts_.reserve(CrossPointSettings::BUILTIN_FONT_COUNT + (registry_ ? registry_->getFamilyCount() : 0));
 
   for (size_t i = 0; i < ReaderSettingLabels::builtinFonts.size(); ++i) {
+    if (!CrossPointSettings::builtinFontAvailable(static_cast<uint8_t>(i))) continue;
     fonts_.push_back({I18N.get(ReaderSettingLabels::builtinFonts[i]), true, static_cast<uint8_t>(i)});
   }
 

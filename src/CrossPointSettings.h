@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iosfwd>
 
+#include "BuiltinFonts.h"
 #include "util/HomeButtonInput.h"
 
 class CrossPointSettings {
@@ -134,6 +135,13 @@ class CrossPointSettings {
   // NOTOSERIF is upstream's name for slot 0 (the fork ships Bookerly there).
   enum FONT_FAMILY { BOOKERLY = 0, NOTOSERIF = 0, NOTOSANS = 1, FONT_FAMILY_COUNT };
   static constexpr uint8_t BUILTIN_FONT_COUNT = FONT_FAMILY_COUNT;
+  // Whether a built-in family is compiled into this build. The X4 (ESP32-C3)
+  // build leaves out Noto Sans to fit its flash (CPR_BUILTIN_SANS=0); there it
+  // can be installed as an SD font, and a stored Noto Sans choice reads as
+  // Bookerly without being overwritten (the card may move to an X4 Pro).
+  static constexpr bool builtinFontAvailable(const uint8_t family) {
+    return family == BOOKERLY || (family == NOTOSANS && CPR_BUILTIN_SANS);
+  }
   // Legacy font size slots. The reader font size is a point size since the
   // upstream merge (see fontPointSize); files written by older fork builds hold
   // one of these 0..4 slots under "fontSize" and are folded on load.

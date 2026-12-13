@@ -505,7 +505,7 @@ int CrossPointSettings::getReaderFontId() const {
   // carried over from an SD family may not be one of them. ensureLoaded()
   // normally persists the snap; snap again here (without allocating - this runs
   // in the page render loop) so rendering is correct even before it has run.
-  const bool sans = (fontFamily == NOTOSANS);
+  const bool sans = fontFamily == NOTOSANS && builtinFontAvailable(NOTOSANS);
   const uint8_t pt =
       snapToNearestPointSize(BUILTIN_READER_POINT_SIZES, std::size(BUILTIN_READER_POINT_SIZES), fontPointSize);
   switch (pt) {

@@ -120,7 +120,8 @@ TextStyle TextStyle::fromSettings(const GfxRenderer& renderer) {
   if (!sdFont) {
     // Built-in families come at five sizes: captions and tables one size
     // down, section headings one up.
-    const bool sans = SETTINGS.fontFamily == CrossPointSettings::NOTOSANS;
+    const bool sans = SETTINGS.fontFamily == CrossPointSettings::NOTOSANS &&
+                      CrossPointSettings::builtinFontAvailable(CrossPointSettings::NOTOSANS);
     const size_t n = std::size(BUILTIN_READER_POINT_SIZES);
     const uint8_t pt = snapToNearestPointSize(BUILTIN_READER_POINT_SIZES, n, SETTINGS.fontPointSize);
     size_t i = 0;
