@@ -1,40 +1,43 @@
 ---
 name: cpr-upstream-sync
-description: Use when comparing or syncing CPR-vCodex with upstream crosspoint-reader, CrossInk, crosspet, papyrix, or other forks; cherry-picking changes; assessing fork divergence; or deciding whether a third-party feature should be ported.
+description: Use when merging CrossPoint Reader or vCodex into this firmware, porting features from other Xteink firmware (CrossInk, crosspet, papyrix), assessing divergence, or deciding which implementation to keep.
 ---
 
 # CPR Upstream Sync
 
-Read `agent-docs/upstream-sync.md` before sync, fork comparison, or cherry-pick
-work.
+Read `agent-docs/upstream-sync.md` and the decisions in `AGENTS.md` first.
 
 ## Workflow
 
-1. Identify the local repo, current branch, remotes, and working tree before any
-   git operation.
-2. Compare behavior and touched files before porting code. Prefer small,
-   explainable changes over broad merges.
-3. Preserve CPR-vCodex UX, release safety, stats behavior, and browser
-   auto-flash invariants even when upstream or a fork differs.
-4. When evaluating a third-party feature, look for:
-   - memory and flash cost,
-   - input/orientation behavior,
-   - settings and i18n impact,
-   - cache/data migration risk,
-   - whether the feature still works without Wi-Fi.
-5. Build with `default` after code syncs:
+1. Check the branch, remotes and working tree. Fetch upstream refs by name.
+2. Merge in steps (release tag, then the newer branch). Resolve hunk by hunk;
+   where one side barely changed a file, take the other side and re-apply the
+   small delta. For the reader, take ours and port upstream commits one by one.
+3. For each overlapping feature, compare both implementations and keep the
+   better one (or reimplement cleanly). Weigh memory and flash on both
+   devices, input and orientation, settings and translations, cache/data
+   migration, and offline use. The X4 Pro comes first; adapt or drop for the X4.
+4. Ask the owner before choosing between two user-visible behaviours they
+   haven't decided on; keep a list of open choices in the PR.
+5. Build both devices and run the tests:
 
-```powershell
-python -X utf8 -m platformio run -e default -j 1
+```bash
+~/.platformio/penv/bin/pio run -e x4pro
 ```
 
-Use `gh_release` if the synced change affects release artifacts, binary size, or
-production-only flags.
+```bash
+~/.platformio/penv/bin/pio run -e default
+```
 
-## Git Guardrails
+```bash
+cmake -S test -B build/test -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/test && ctest --test-dir build/test -j4
+```
 
-- Do not assume remote names, branch names, or write permissions.
-- Do not rewrite user work or revert unrelated changes.
-- Document the upstream commit or fork commit that was analyzed or ported.
-- If a GitHub fork reports "behind" because histories diverged, treat that as
-  informational unless the user asks for history surgery.
+6. Smoke-test the wiki in the simulator (`agent-docs/simulator.md`).
+7. Record the merge in `agent-docs/upstream-sync.md` and `AGENTS.md`.
+
+## Guardrails
+
+- Never rewrite published history; merge, don't rebase shared branches.
+- Remove tests only together with the code they test; update the rest.
+- Note the upstream commits analysed or ported.
