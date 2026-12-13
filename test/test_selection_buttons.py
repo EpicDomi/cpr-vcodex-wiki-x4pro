@@ -103,10 +103,11 @@ int main() {
 loop_prefix = "void ClipSelectionActivity::loop() {" + source.split(
     "void ClipSelectionActivity::loop() {", 1
 )[1].split("  int touchX = 0;", 1)[0] + "}\n"
-popup_source = (ROOT / "src/components/OptionPopup.h").read_text()
-popup_buttons = "  bool handleButtons(" + popup_source.split("  bool handleButtons(", 1)[1].split(
-    "  bool processRender(", 1
-)[0]
+# vCodex keeps OptionPopup's body in OptionPopup.cpp; lift handleButtons() back into the model.
+popup_source = (ROOT / "src/components/OptionPopup.cpp").read_text()
+popup_buttons = "  bool handleButtons(" + popup_source.split("bool OptionPopup::handleButtons(", 1)[1].split(
+    "\n}\n", 1
+)[0] + "\n  }\n"
 popup_harness = r"""
 #include <algorithm>
 #include <cassert>
@@ -123,6 +124,14 @@ struct Popup {
   int selectedIndex = 0;
   std::vector<int> ownedStrings{0};
   std::function<void(int)> onSelectCallback;
+  // Scrolling viewport of the long-message popup: every row is visible here.
+  bool uiReady = true;
+  std::vector<int> rows = std::vector<int>(4, 0);
+  struct {
+    int navigate(int, int selected, const int*, int) const { return selected; }
+    bool visible(int) const { return true; }
+    void reveal(int) const {}
+  } viewport;
   bool isActive() const { return active; }
 """ + popup_buttons + r"""
   // Model an outside release after the shared touch router finds no dialog hit.

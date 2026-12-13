@@ -29,8 +29,8 @@ struct SdCardFontFamilyInfo {
 
   std::string name;  // directory name, e.g. "NotoSansCJK"
   std::vector<SdCardFontFileInfo> files;
-  // SdCardFontRegistry::FONTS_DIR_HIDDEN or FONTS_DIR_VISIBLE: static storage,
-  // never freed, so a pointer is enough.
+  // The fonts root as spelled on the card (/.fonts or /fonts, any case). Points
+  // at static storage in SdCardFontRegistry::discover(), so a pointer is enough.
   const char* root = nullptr;
   // true for TrueType/OpenType files (.ttf/.otf/.ttc) rendered at any size via
   // the FreeInkFont engine (see TtfEpdFont / SdCardFontSystem): `files` holds

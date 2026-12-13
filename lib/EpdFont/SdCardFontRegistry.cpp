@@ -474,8 +474,11 @@ bool SdCardFontRegistry::discover() {
 
   // Hidden root is scanned first so it wins on name collisions, matching the
   // sleep-folder pattern (/.sleep preferred over /sleep).
-  char hiddenRoot[16];
-  char visibleRoot[16];
+  // Families keep a pointer to their root, so the resolved spellings (the card
+  // may say /Fonts) live in static storage; they change only on the next
+  // discover(), which rebuilds every family.
+  static char hiddenRoot[16];
+  static char visibleRoot[16];
   if (FsHelpers::resolveRootDirectoryIgnoreCase(FONTS_DIR_HIDDEN, hiddenRoot, sizeof(hiddenRoot))) {
     scanRoot(hiddenRoot, families_);
   }

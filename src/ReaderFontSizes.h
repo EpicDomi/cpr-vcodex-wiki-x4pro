@@ -23,8 +23,10 @@ inline constexpr uint8_t BUILTIN_READER_POINT_SIZES[] = {10, 12, 14, 16, 18};
 
 // Selects a built-in size without loading it; returns 0 for other font families.
 inline int builtinReaderFontVariant(const int fontId, const float scale) {
+  // One row per built-in family, in BUILTIN_READER_POINT_SIZES order.
   static constexpr int FAMILIES[][std::size(BUILTIN_READER_POINT_SIZES)] = {
-      {NOTOSANS_12_FONT_ID, NOTOSANS_14_FONT_ID, NOTOSANS_16_FONT_ID, NOTOSANS_18_FONT_ID},
+      {BOOKERLY_10_FONT_ID, BOOKERLY_12_FONT_ID, BOOKERLY_14_FONT_ID, BOOKERLY_16_FONT_ID, BOOKERLY_18_FONT_ID},
+      {NOTOSANS_10_FONT_ID, NOTOSANS_12_FONT_ID, NOTOSANS_14_FONT_ID, NOTOSANS_16_FONT_ID, NOTOSANS_18_FONT_ID},
   };
   for (const int* family : FAMILIES) {
     const int* end = family + std::size(BUILTIN_READER_POINT_SIZES);

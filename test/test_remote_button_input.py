@@ -106,7 +106,7 @@ int main() {
 manager_source = (ROOT / "src/activities/ActivityManager.cpp").read_text()
 remote_turn = "bool ActivityManager::remoteTurn(" + manager_source.split(
     "bool ActivityManager::remoteTurn(", 1
-)[1].split("bool ActivityManager::handleForcedRefresh()", 1)[0]
+)[1].split("\n}\n", 1)[0] + "\n}\n"
 harness = harness.replace("int main() {", r"""
 #include <atomic>
 #include <memory>
@@ -117,6 +117,7 @@ struct ReaderActivity {
   bool menu = false;
   int pages = 0, chapters = 0;
   bool inputOverPage() const { return menu; }
+  bool remotePageRendered() const { return pageRendered.load(); }
   bool pageTurn(bool forward) { pages += forward ? 1 : -1; return true; }
   bool skipPages(int step) { chapters += step; return true; }
 };
@@ -126,6 +127,8 @@ struct ActivityManager {
   bool context = true, foregroundReader = true;
   bool isRemoteReaderContext() const { return context; }
   bool isForegroundReader() const { return foregroundReader; }
+  // vCodex: readers reach the manager through RemoteReaderTarget.
+  ReaderActivity* foregroundRemoteReader() const { return foregroundReader ? currentActivity.get() : nullptr; }
   bool remoteClick(RemoteButton button) { return mappedInput.injectRemoteClick(button); }
   void requestUpdate() {}
   bool remoteTurn(bool forward, bool chapter);

@@ -12,9 +12,9 @@ inline bool hasEpubExtension(const std::string& path) { return checkFileExtensio
 inline bool hasXtcExtension(std::string_view path) {
   return checkFileExtension(path, ".xtc") || checkFileExtension(path, ".xtch");
 }
-// Test double: the in-memory storage is case-exact, so an existing directory resolves to itself.
+// Test double: the in-memory storage is case-exact and has no directory entries,
+// so every root resolves to itself; scanning an absent one finds nothing.
 inline bool resolveRootDirectoryIgnoreCase(const char* expectedPath, char* resolvedPath, size_t resolvedPathSize) {
-  if (!Storage.exists(expectedPath)) return false;
   const int written = snprintf(resolvedPath, resolvedPathSize, "%s", expectedPath);
   return written > 0 && static_cast<size_t>(written) < resolvedPathSize;
 }
