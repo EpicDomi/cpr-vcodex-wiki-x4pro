@@ -5,6 +5,7 @@
 #include <HalFrontlight.h>
 #include <I18n.h>
 
+#include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "KOReaderCredentialStore.h"
 #include "MappedInputManager.h"
@@ -71,9 +72,12 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
   items.push_back({MenuAction::LOOKUP_HISTORY, StrId::STR_LOOKUP_HISTORY});
   items.push_back({MenuAction::DICTIONARY, StrId::STR_DICTIONARY});
   items.push_back({MenuAction::SEARCH_WIKIPEDIA, StrId::STR_NONE_OPT, "Search Wikipedia"});
-  items.push_back({MenuAction::VIEW_HIGHLIGHTS, StrId::STR_VIEW_HIGHLIGHTS});
+  items.push_back({MenuAction::SAVE_CLIPPING, StrId::STR_SAVE_CLIPPING});
+  if (CLIPPINGS.hasClippings()) {
+    items.push_back({MenuAction::VIEW_CLIPPINGS, StrId::STR_VIEW_CLIPPINGS});
+  }
   items.push_back({MenuAction::SAVE_PAGE_MARK, StrId::STR_SAVE_PAGE_MARK});
-  items.push_back({MenuAction::HIGHLIGHT_TEXT, StrId::STR_HIGHLIGHT_TEXT});
+  items.push_back({MenuAction::VIEW_PAGE_MARKS, StrId::STR_VIEW_PAGE_MARKS});
   items.push_back({MenuAction::NIGHT_MODE, StrId::STR_NIGHT_MODE});
   if (Frontlight.present()) {
     items.push_back({MenuAction::FRONTLIGHT, StrId::STR_FRONTLIGHT});

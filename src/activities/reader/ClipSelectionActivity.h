@@ -19,6 +19,13 @@ class ClipSelectionActivity final : public Activity {
  public:
   enum class Mode : uint8_t { Clip, Lookup, DefinitionLookup };
 
+  // Pages the reader hands over for one selection (current page and the following ones).
+#if defined(BOARD_HAS_PSRAM)
+  static constexpr int PAGE_WINDOW = 8;
+#else
+  static constexpr int PAGE_WINDOW = 3;
+#endif
+
   struct Selection {
     uint16_t firstPage = 0;
     uint16_t lastPage = 0;
@@ -62,7 +69,14 @@ class ClipSelectionActivity final : public Activity {
     bool discretionaryHyphen = false;
   };
 
+  // Words held for the page window. The X4 (no PSRAM) keeps a fixed budget; the
+  // X4 Pro sizes the array to the window's words, so a selection can run across
+  // every page the reader hands over.
+#if defined(BOARD_HAS_PSRAM)
+  static constexpr size_t MAX_SELECTABLE_WORDS = 4000;
+#else
   static constexpr size_t MAX_SELECTABLE_WORDS = 240;
+#endif
 
   bool extractWords();
   size_t pageCount() const { return borrowedPages.empty() ? pages.size() : borrowedPages.size(); }
@@ -72,6 +86,9 @@ class ClipSelectionActivity final : public Activity {
   int actionCount() const { return mode == Mode::DefinitionLookup ? 1 : 3 - firstAction(); }
   int actionAt(int x, int y) const;
   int closestInRow(uint16_t row, int centerX) const;
+  // A tap on a word outside the selection moves the nearer end there (vCodex:
+  // tap the last word to select everything in between, also on a later page).
+  bool extendSelectionTo(int index);
   int wordAt(int x, int y) const;
   int dragWordAt(int x, int y) const;
   bool selectionContains(int x, int y) const;

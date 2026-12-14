@@ -86,12 +86,18 @@ detail, read only the `agent-docs/` file that applies.
   vCodex's lookup history (`DictionaryHistory`) and "did you mean"
   suggestions (`src/util/DictionarySuggest.cpp`) on top.
   `src/activities/reader/DictionaryLookup` is the one place screens open a
-  definition from. The selection screen is still vCodex's
-  `DictionaryWordSelectActivity` (word, highlight and Wikipedia modes).
-- **Highlights vs clippings**: one system will be kept; **undecided**.
-  CrossPoint's clippings code is in the tree but not wired into the reader.
-  Three tests (`clipping_highlight_planes`, `clipping_selection_text`,
-  `recursive_dictionary`) wait on that.
+  definition from. Word lookups use vCodex's `DictionaryWordSelectActivity`
+  (dictionary and Wikipedia); "Look up" on a clipping selection opens it with a
+  direct query.
+- **Clippings** (CrossPoint's, replacing vCodex's highlights): `ClippingStore`
+  (`CLIPPINGS`, one store per book, loaded by the reader), selection in
+  `ClipSelectionActivity` (8 pages on the X4 Pro, 3 on the X4; tapping a word
+  outside the selection extends it there, also on a later page), list in
+  `EpubReaderClippingListActivity`, export to `/My Clippings.txt`. Opening a
+  book moves its old vCodex text highlights out of `BookmarkStore` into
+  clippings (`LegacyHighlights`); each gets its text position the first time
+  its page is shown. `BookmarkStore` now holds page marks only. Apps
+  "Highlights" lists each book's clippings and page marks as separate rows.
 - **Settings**: values are persisted field by field in `src/JsonSettingsIO.cpp`
   (not CrossPoint's `PersistableStore`). `SettingsList.cpp`
   (`forEachBaseSetting`, CrossPoint's memory-saving form) is the single list

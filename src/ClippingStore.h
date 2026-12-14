@@ -14,7 +14,12 @@ inline constexpr size_t CLIPPING_CHAPTER_TITLE_MAX = 48;
 // Clipping text lives on the SD card rather than in every in-memory clipping
 // record. Match the reader's bounded selection-text budget so previews retain
 // a complete multi-paragraph selection without growing the saved-item index.
+// The X4 Pro's selection spans up to eight pages (ClipSelectionActivity::PAGE_WINDOW).
+#if defined(BOARD_HAS_PSRAM)
+inline constexpr size_t CLIPPING_TEXT_MAX = 16U * 1024U;
+#else
 inline constexpr size_t CLIPPING_TEXT_MAX = 4U * 1024U;
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
 inline constexpr uint16_t CLIPPING_MAX_PER_BOOK = 1024;
 #else
@@ -61,6 +66,8 @@ class ClippingStore {
                         uint16_t paragraphIndex, const std::string& text, uint32_t layoutSignature,
                         uint32_t startOffset = UINT32_MAX, uint32_t endOffset = UINT32_MAX);
   bool removeClippingAt(size_t index);
+  // Attaches source offsets to a clipping that had none (converted vCodex highlights).
+  bool anchorClipping(size_t index, uint32_t startOffset, uint32_t endOffset);
   bool saveToFile();
   bool prepareSync();
   bool finishUploads();
@@ -123,6 +130,19 @@ inline bool clippingContainsWord(const Clipping& clipping, const uint16_t spineI
   return clippingStoredRangeMatchesLayout(clipping, pageCount, layoutSignature) && page >= clipping.startPage &&
          page <= clipping.endPage && (page != clipping.startPage || wordIndex >= clipping.startWordIndex) &&
          (page != clipping.endPage || wordIndex <= clipping.endWordIndex);
+}
+
+// A converted vCodex highlight that the reader has not yet found in the current
+// layout: no source offsets and no layout signature. Its word-index fields
+// carry the highlighted page's visible-text offset (UINT32_MAX when unknown),
+// a position that survives re-pagination, until the reader anchors it.
+inline bool clippingIsUnanchoredLegacy(const Clipping& clipping) {
+  return clipping.layoutSignature == 0 && clipping.wordCount == 0 && clipping.startOffset == UINT32_MAX &&
+         clipping.endOffset == UINT32_MAX;
+}
+
+inline uint32_t clippingLegacyPageOffset(const Clipping& clipping) {
+  return static_cast<uint32_t>(clipping.startWordIndex) | (static_cast<uint32_t>(clipping.endWordIndex) << 16);
 }
 
 #define CLIPPINGS ClippingStore::getInstance()

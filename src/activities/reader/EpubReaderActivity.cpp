@@ -29,17 +29,20 @@
 #include "AchievementsStore.h"
 #include "BookmarksActivity.h"
 #include "ChapterBuildGate.h"
+#include "ClipSelectionActivity.h"
+#include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "DictionaryHistoryActivity.h"
 #include "DictionaryWordSelectActivity.h"
 #include "EpubReaderChapterSelectionActivity.h"
+#include "EpubReaderClippingListActivity.h"
 #include "EpubReaderFootnoteSelectActivity.h"
 #include "EpubReaderPercentSelectionActivity.h"
 #include "EpubReaderUtils.h"
-#include "HighlightTextMatcher.h"
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
+#include "LegacyHighlights.h"
 #include "MappedInputManager.h"
 #include "ProgressFile.h"
 #include "QrDisplayActivity.h"
@@ -61,6 +64,8 @@
 #include "activities/settings/TextSettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/wiki/WikiActivity.h"
+#include "clippings/ClippingText.h"
+#include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/AchievementPopupUtils.h"
@@ -84,6 +89,30 @@ bool xteinkClassPanel() {
 }
 
 constexpr int PAGE_TURN_RATES[] = {1, 1, 3, 6, 12};
+
+// Word i's font: headings and CSS font-size runs can differ from the section font.
+int clippingWordFont(const GfxRenderer& renderer, const int fontId, const TextBlock& block, const uint16_t i) {
+  return TextBlock::renderFontId(renderer, block.wordFontId(i, fontId), fontId);
+}
+
+Rect clippingWordRect(const GfxRenderer& renderer, const int fontId, const PageLine& line, const uint16_t i,
+                      const int top, const int left, const int wordWidth) {
+  const auto& block = line.getBlock();
+  const int wordFont = clippingWordFont(renderer, fontId, *block, i);
+  const char* text = block->wordText(i);
+  const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
+  const int skipX =
+      clippingText::hasEmSpacePrefix(text) ? renderer.getTextAdvanceX(wordFont, "\xe2\x80\x83", style) : 0;
+  int width = wordWidth - skipX;
+  if (i + 1 < block->wordCount() && block->wordXpos(i + 1) > block->wordXpos(i)) {
+    width = std::min(width, static_cast<int>(block->wordXpos(i + 1) - block->wordXpos(i) - skipX));
+  }
+  const int lineFont = TextBlock::renderFontId(renderer, block->blockFontId(fontId), fontId);
+  return Rect{left + line.xPos + block->wordXpos(i) + skipX,
+              top + line.yPos + block->getRubyShift(renderer.getFontAscenderSize(lineFont)) +
+                  block->wordYOffset(renderer, fontId, i),
+              width, renderer.getLineHeight(wordFont)};
+}
 
 int clampPercent(int percent) {
   if (percent < 0) {
@@ -234,119 +263,6 @@ bool writeReaderProgressFile(const std::string& progressPath, const int spineInd
   return ProgressFile::writeAtomicPath("ERS", progressPath, data, dataSize);
 }
 
-struct HighlightWordRef {
-  const PageLine* line = nullptr;
-  const TextBlock* block = nullptr;
-  uint16_t index = 0;
-};
-
-bool hasEmSpacePrefix(const char* text) {
-  return text && static_cast<unsigned char>(text[0]) == 0xE2 && static_cast<unsigned char>(text[1]) == 0x80 &&
-         static_cast<unsigned char>(text[2]) == 0x83;
-}
-
-// A cursor over one or two pages, with no word array or truncated word count.
-// Matching usually visits words in order; rewind only for overlapping starts.
-class HighlightPageWords {
-  const Page* pages[2];
-  size_t firstCount = 0;
-  size_t totalCount = 0;
-  size_t logicalIndex = 0;
-  size_t elementIndex = 0;
-  size_t wordIndex = 0;
-  unsigned pageIndex = 0;
-  bool positioned = false;
-  HighlightWordRef current;
-
-  static bool visible(const char* raw) {
-    if (!raw) return false;
-    const char* cursor = raw + (hasEmSpacePrefix(raw) ? 3 : 0);
-    for (; *cursor; ++cursor) {
-      if (*cursor != ' ' && *cursor != '\t' && *cursor != '\r' && *cursor != '\n') return true;
-    }
-    return false;
-  }
-
-  static size_t count(const Page* page) {
-    if (!page) return 0;
-    size_t result = 0;
-    for (const auto& element : page->elements) {
-      if (!element || element->getTag() != TAG_PageLine) continue;
-      const auto* block = static_cast<const PageLine&>(*element).getBlock();
-      if (!block) continue;
-      for (size_t i = 0; i < block->wordCount(); ++i) {
-        if (visible(block->wordText(i))) ++result;
-      }
-    }
-    return result;
-  }
-
-  bool advance() {
-    for (; pageIndex < 2; ++pageIndex, elementIndex = 0, wordIndex = 0) {
-      if (!pages[pageIndex]) continue;
-      const auto& elements = pages[pageIndex]->elements;
-      for (; elementIndex < elements.size(); ++elementIndex, wordIndex = 0) {
-        const auto& element = elements[elementIndex];
-        if (!element || element->getTag() != TAG_PageLine) continue;
-        const auto& line = static_cast<const PageLine&>(*element);
-        const auto* block = line.getBlock();
-        if (!block) continue;
-        while (wordIndex < block->wordCount()) {
-          const auto index = static_cast<uint16_t>(wordIndex++);
-          if (!visible(block->wordText(index))) continue;
-          current = {&line, block, index};
-          return true;
-        }
-      }
-    }
-    current = {};
-    return false;
-  }
-
- public:
-  explicit HighlightPageWords(const Page& first, const Page* second = nullptr) : pages{&first, second} {
-    firstCount = count(&first);
-    totalCount = firstCount + count(second);
-  }
-  size_t size() const { return totalCount; }
-  size_t firstPageSize() const { return firstCount; }
-  HighlightWordRef at(const size_t index) {
-    if (index >= totalCount) return {};
-    if (!positioned || index < logicalIndex) {
-      pageIndex = 0;
-      elementIndex = wordIndex = logicalIndex = 0;
-      positioned = advance();
-    }
-    while (positioned && logicalIndex < index) {
-      positioned = advance();
-      ++logicalIndex;
-    }
-    return current;
-  }
-  HighlightTextMatcher::Word word(const size_t index) {
-    const auto ref = at(index);
-    if (!ref.block) return {};
-    const char* raw = ref.block->wordText(ref.index);
-    return {raw + (hasEmSpacePrefix(raw) ? 3 : 0), ref.block->wordHasDiscretionaryHyphen(ref.index)};
-  }
-  bool hasSelectionOrder(const int fontAscender) {
-    // The selector sorts by visual position. Trust its fresh indices only when
-    // that order agrees with this page's traversal (including ruby offsets).
-    int previousX = 0;
-    int previousY = 0;
-    for (size_t index = 0; index < totalCount; ++index) {
-      const auto ref = at(index);
-      if (!ref.block || !ref.block->valid()) return false;
-      const int x = ref.line->xPos + ref.block->wordXpos(ref.index);
-      const int y = ref.line->yPos + ref.block->getRubyShift(fontAscender);
-      if (index > 0 && (y < previousY || (y - previousY <= 2 && x <= previousX))) return false;
-      previousX = x;
-      previousY = y;
-    }
-    return true;
-  }
-};
-
 // A button contact is closed right now. Reads the Xteink ADC ladder and power pin only, so a
 // press stops a background build step before the loop has debounced it.
 bool buttonContactClosed() { return gpio.rawInputActive(); }
@@ -357,13 +273,12 @@ EpubReaderActivity::EpubReaderActivity(GfxRenderer& renderer, MappedInputManager
                                        std::unique_ptr<Epub> epub, const int initialBookmarkSpineIndex,
                                        const int initialBookmarkPage,
                                        const std::optional<uint32_t> initialBookmarkVisibleTextOffset,
-                                       const bool allowFastInitialRefresh, const int initialBookmarkIndex)
+                                       const bool allowFastInitialRefresh)
     : Activity("EpubReader", renderer, mappedInput),
       epub(std::move(epub)),
       initialBookmarkSpineIndex(initialBookmarkSpineIndex),
       initialBookmarkPage(initialBookmarkPage),
-      initialBookmarkVisibleTextOffset(initialBookmarkVisibleTextOffset),
-      pendingHighlightIndex(initialBookmarkIndex) {
+      initialBookmarkVisibleTextOffset(initialBookmarkVisibleTextOffset) {
   if (allowFastInitialRefresh) {
     // Upstream: boot -> last book handoff may skip the first clean refresh.
     const int refreshFrequency = SETTINGS.getRefreshFrequency();
@@ -404,19 +319,10 @@ void EpubReaderActivity::onEnter() {
   applyPendingSyncSession();
   stableBookId = BookIdentity::resolveStableBookId(epub->getPath());
   bookmarkStore.load(epub->getCachePath(), stableBookId);
-  if (pendingHighlightIndex >= 0) {
-    const auto& bookmarks = bookmarkStore.getAll();
-    if (static_cast<size_t>(pendingHighlightIndex) >= bookmarks.size()) {
-      pendingHighlightIndex = -1;
-    } else {
-      const auto& selected = bookmarks[pendingHighlightIndex];
-      if (!selected.isTextHighlight || selected.spineIndex != initialBookmarkSpineIndex ||
-          selected.pageNumber != initialBookmarkPage ||
-          selected.hasVisibleTextOffset != initialBookmarkVisibleTextOffset.has_value() ||
-          (selected.hasVisibleTextOffset && selected.visibleTextOffset != *initialBookmarkVisibleTextOffset)) {
-        pendingHighlightIndex = -1;
-      }
-    }
+  if (!CLIPPINGS.loadForBook(epub->getPath(), epub->getTitle(), epub->getAuthor(), "epub")) {
+    LOG_ERR("CLIP", "Failed to load clippings for %s", epub->getPath().c_str());
+  } else {
+    legacyHighlights::migrate(bookmarkStore, *epub);
   }
 
   HalFile f;
@@ -760,6 +666,9 @@ bool EpubReaderActivity::runLongPressMenuFunction() {
     case CrossPointSettings::LP_MENU_DICTIONARY:
       openDictionaryWordSelect();
       return false;
+    case CrossPointSettings::LP_MENU_CREATE_CLIPPING:
+      startClipSelection();
+      return false;
     case CrossPointSettings::LP_MENU_READER_MENU:
       if (usesToolbarMenu() && section) {
         pendingManualTurn = 0;
@@ -792,12 +701,224 @@ void EpubReaderActivity::openDictionaryWordSelect(const bool isWiki) {
   READING_STATS.noteActivity();
   startActivityForResult(
       std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                     overlayMarginLeft, overlayMarginTop, false, isWiki),
+                                                     overlayMarginLeft, overlayMarginTop, isWiki),
       [this](const ActivityResult&) {
         READING_STATS.resumeSession();
         ReaderUtils::requestReaderUiTransitionRefresh(renderer);
         requestUpdate();
       });
+}
+
+// Clippings (CrossPoint): select text from the current page onwards. On touch a
+// long press on a saved clipping removes it instead.
+void EpubReaderActivity::startClipSelection(const int initialX, const int initialY) {
+  if (!section || !epub || section->currentPage < 0 || section->currentPage >= section->pageCount) return;
+
+  const int pageNumber = section->currentPage;
+  const uint16_t pageCount = section->pageCount;
+  const uint16_t spineIndex = static_cast<uint16_t>(currentSpineIndex);
+  std::vector<std::unique_ptr<Page>> pages;
+  pages.reserve(ClipSelectionActivity::PAGE_WINDOW);
+  for (int pageOffset = 0; pageOffset < ClipSelectionActivity::PAGE_WINDOW && pageNumber + pageOffset < pageCount;
+       ++pageOffset) {
+    auto page = section->loadPage(pageNumber + pageOffset);
+    if (!page) break;
+    if (pageOffset == 0 && initialX >= 0 && CLIPPINGS.hasClippings()) {
+      RenderLock lock(*this);
+      const int clippingIndex = clippingAtPoint(*page, initialX, initialY);
+      if (clippingIndex >= 0) {
+        const bool removed = CLIPPINGS.removeClippingAt(static_cast<size_t>(clippingIndex));
+        if (!removed) LOG_ERR("CLIP", "Failed to delete highlighted clipping %d", clippingIndex);
+        showClippingMessage(removed ? StrId::STR_CLIPPING_REMOVED : StrId::STR_CLIPPING_DELETE_FAILED);
+        requestUpdate();
+        return;
+      }
+    }
+    pages.push_back(std::move(page));
+  }
+  if (pages.empty()) {
+    LOG_ERR("CLIP", "Failed to load page %d for clipping selection", pageNumber);
+    requestUpdate();
+    return;
+  }
+
+  if (buildViewportWidth == 0 || buildViewportHeight == 0) {
+    LOG_ERR("CLIP", "Cannot anchor clipping before the reader viewport is initialized");
+    requestUpdate();
+    return;
+  }
+  const uint32_t layoutSignature =
+      readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
+
+  int marginTop, marginRight, marginBottom, marginLeft;
+  renderer.getOrientedViewableTRBL(&marginTop, &marginRight, &marginBottom, &marginLeft);
+  marginTop += SETTINGS.screenMargin;
+  marginLeft += SETTINGS.screenMargin;
+
+  std::string chapterTitle;
+  const int tocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);
+  if (tocIndex >= 0) chapterTitle = epub->getTocItem(tocIndex).title;
+  std::string bookTitle = epub->getTitle();
+  std::string author = epub->getAuthor();
+
+  auto activity = makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, std::move(pages), marginLeft,
+                                                           marginTop, initialX, initialY);
+  if (!activity) {
+    LOG_ERR("CLIP", "Failed to allocate clipping selection activity");
+    requestUpdate();
+    return;
+  }
+  READING_STATS.noteActivity();
+  startActivityForResult(std::move(activity), [this, spineIndex, pageNumber, pageCount, layoutSignature,
+                                               bookTitle = std::move(bookTitle), author = std::move(author),
+                                               chapterTitle = std::move(chapterTitle)](const ActivityResult& result) {
+    READING_STATS.resumeSession();
+    if (result.isCancelled) {
+      requestUpdate();
+      return;
+    }
+    const auto& clipping = std::get<ClippingResult>(result.data);
+    const uint16_t startPage = static_cast<uint16_t>(pageNumber + clipping.startPageOffset);
+    const uint16_t endPage = static_cast<uint16_t>(pageNumber + clipping.endPageOffset);
+    if (section && currentSpineIndex == spineIndex && endPage < section->pageCount) {
+      RenderLock lock(*this);
+      section->currentPage = endPage;
+      nextPageNumber = endPage;
+      sessionProgressTouched = true;
+      invalidateCurrentOverlayPageCache();
+    }
+    if (clipping.action == ClippingResult::Action::Bookmark) {
+      saveCurrentPageBookmark();
+      return;
+    }
+    if (clipping.action == ClippingResult::Action::Lookup) {
+      lookUpSelectedText(clipping.text);
+      return;
+    }
+    const uint16_t paragraphIndex =
+        section ? section->getParagraphIndexForPage(startPage).value_or(UINT16_MAX) : UINT16_MAX;
+    const auto addResult = CLIPPINGS.addClipping(
+        spineIndex, startPage, endPage, pageCount, clipping.startWordIndex, clipping.endWordIndex, clipping.wordCount,
+        chapterTitle.c_str(), paragraphIndex, clipping.text, layoutSignature, clipping.startOffset, clipping.endOffset);
+    bool exported = false;
+    if (addResult == ClippingStore::AddResult::Added) {
+      exported = ClippingsManager::saveClipping(bookTitle, author, chapterTitle, startPage + 1, clipping.text);
+      if (epub && !READING_STATS.shouldIgnorePath(epub->getPath())) ACHIEVEMENTS.recordBookmarkAdded();
+    }
+    if (!showPendingAchievementPopups(renderer)) {
+      showClippingMessage(addResult == ClippingStore::AddResult::LimitReached ? StrId::STR_CLIPPING_LIMIT_REACHED
+                          : exported                                          ? StrId::STR_CLIPPING_SAVED
+                          : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_EXPORT_FAILED
+                                                                              : StrId::STR_CLIPPING_FAILED);
+    }
+    requestUpdate();
+  });
+}
+
+void EpubReaderActivity::showClippingMessage(const StrId message) {
+  GUI.drawPopup(renderer, I18N.get(message));
+  renderer.displayBuffer();
+  delay(600);
+}
+
+// "Look up" on a selection: straight to its definition. A short Back from the
+// definition goes on to pick another word (button devices), a long Back returns
+// to the book.
+void EpubReaderActivity::lookUpSelectedText(const std::string& text) {
+  int overlayMarginLeft = 0;
+  int overlayMarginTop = 0;
+  auto page = loadCurrentPageForOverlay(overlayMarginLeft, overlayMarginTop);
+  if (!page) {
+    requestUpdate();
+    return;
+  }
+  auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
+                                                                overlayMarginLeft, overlayMarginTop, false, text);
+  if (!lookup) {
+    LOG_ERR("CLIP", "OOM: dictionary lookup activity");
+    requestUpdate();
+    return;
+  }
+  startActivityForResult(std::move(lookup), [this](const ActivityResult& result) {
+    if (!result.isCancelled && !mappedInput.hasTouch()) {
+      openDictionaryWordSelect();
+      return;
+    }
+    requestUpdate();
+  });
+}
+
+void EpubReaderActivity::openClippings() {
+  if (!CLIPPINGS.hasClippings()) {
+    requestUpdate();
+    return;
+  }
+  auto list = makeUniqueNoThrow<EpubReaderClippingListActivity>(renderer, mappedInput);
+  if (!list) {
+    LOG_ERR("CLIP", "OOM: clipping list");
+    requestUpdate();
+    return;
+  }
+  READING_STATS.noteActivity();
+  startActivityForResult(std::move(list), [this](const ActivityResult& result) {
+    READING_STATS.resumeSession();
+    if (!result.isCancelled) {
+      if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
+        jumpToPosition(progress->spineIndex, progress->page, progress->hasVisibleTextOffset,
+                       progress->visibleTextOffset);
+        return;
+      }
+    }
+    requestUpdate();
+  });
+}
+
+// Go to a saved position (page mark, clipping). The content offset wins over the
+// page number, which belongs to the layout the position was saved in.
+void EpubReaderActivity::jumpToPosition(const int spineIndex, const int page, const bool hasVisibleTextOffset,
+                                        const uint32_t visibleTextOffset) {
+  if (!epub || spineIndex < 0 || spineIndex >= epub->getSpineItemsCount()) {
+    requestUpdate();
+    return;
+  }
+  {
+    RenderLock lock(*this);
+    clearDeferredReposition();
+    std::optional<uint16_t> target;
+    if (section && currentSpineIndex == spineIndex) {
+      target = hasVisibleTextOffset ? section->getPageForVisibleTextOffset(visibleTextOffset)
+                                    : std::optional<uint16_t>(static_cast<uint16_t>(std::max(0, page)));
+      if (target && *target >= section->pageCount && section->isBuildComplete()) target.reset();
+    }
+    if (target) {
+      section->currentPage = *target;
+      nextPageNumber = *target;
+    } else {
+      currentSpineIndex = spineIndex;
+      nextPageNumber = std::max(0, page);
+      pendingVisibleTextOffset = hasVisibleTextOffset ? std::optional<uint32_t>(visibleTextOffset) : std::nullopt;
+      section.reset();
+    }
+    sessionProgressTouched = true;
+    invalidateCurrentOverlayPageCache();
+  }
+  requestUpdate();
+}
+
+// Converted vCodex highlights get their exact position when their page is
+// first shown; one attempt per page visit.
+void EpubReaderActivity::anchorLegacyClippings(const Page& page) {
+  if (!section || !CLIPPINGS.hasClippings()) return;
+  if (legacyAnchorSpine == currentSpineIndex && legacyAnchorPage == section->currentPage) return;
+  bool pending = false;
+  for (size_t i = 0; i < CLIPPINGS.clippingCount() && !pending; ++i) {
+    const Clipping* clipping = CLIPPINGS.clippingAt(i);
+    pending = clipping && clipping->spineIndex == currentSpineIndex && clippingIsUnanchoredLegacy(*clipping);
+  }
+  if (!pending) return;
+  legacyAnchorSpine = currentSpineIndex;
+  legacyAnchorPage = section->currentPage;
+  legacyHighlights::anchorOnPage(*section, currentSpineIndex, page);
 }
 
 // Offline Wikipedia: open the wiki search pre-filled with `query` (book title / author).
@@ -825,7 +946,6 @@ void EpubReaderActivity::toggleCurrentPageBookmark() {
   const auto visibleOffset = section->getVisibleTextOffsetForPage(pageNumber);
   const bool wasBookmarked = bookmarkStore.has(spineIndex, pageNumber, visibleOffset);
   const std::string snippet = wasBookmarked ? "" : extractBookmarkSnippet(*section);
-  clearHighlightResolutions();
   const bool addedBookmark = bookmarkStore.toggle(spineIndex, pageNumber, snippet, visibleOffset);
   bookmarkStore.save();
   if (addedBookmark && epub && !READING_STATS.shouldIgnorePath(epub->getPath())) {
@@ -1066,12 +1186,24 @@ void EpubReaderActivity::loop() {
   // Fork: edge slides adjust the frontlight (src/fork/ReaderLightControls).
   if (readerlight::handleEdgeSlide(mappedInput, renderer)) return;
 
+  // Touch: a long press on the page starts a clipping there (or removes the
+  // clipping under the finger).
+  int selectionX = 0;
+  int selectionY = 0;
+  if (!atEndOfBook && SETTINGS.touchReaderControls && mappedInput.wasScreenLongPress(selectionX, selectionY)) {
+    automaticPageTurnActive = false;
+    pendingManualTurn = 0;
+    startClipSelection(selectionX, selectionY);
+    return;
+  }
+
   switch (mappedInput.homeButtonAction()) {
     case HomeButtonAction::ReaderMenu:
     case HomeButtonAction::Bookmark:
     case HomeButtonAction::Sync:
     case HomeButtonAction::Dictionary:
     case HomeButtonAction::Footnotes:
+    case HomeButtonAction::CreateClipping:
       automaticPageTurnActive = false;
       break;
     default:
@@ -1138,6 +1270,9 @@ void EpubReaderActivity::loop() {
       case HomeButtonAction::Dictionary:
         openDictionaryWordSelect();
         return;
+      case HomeButtonAction::CreateClipping:
+        startClipSelection();
+        return;
       case HomeButtonAction::ReaderMenu:
         if (usesToolbarMenu() && section)
           openOverlay(Overlay::Toolbar);
@@ -1192,6 +1327,13 @@ void EpubReaderActivity::loop() {
   }
 
   if (handleBackNavigation()) {
+    return;
+  }
+
+  if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::CREATE_CLIPPING &&
+      mappedInput.wasReleased(MappedInputManager::Button::Power) &&
+      !mappedInput.wasReleased(MappedInputManager::Button::Down)) {
+    startClipSelection();
     return;
   }
 
@@ -1417,7 +1559,6 @@ void EpubReaderActivity::saveCurrentPageBookmark() {
   }
 
   const std::string snippet = extractBookmarkSnippet(*section);
-  clearHighlightResolutions();
   const bool addedBookmark = bookmarkStore.toggle(spineIndex, pageNumber, snippet, visibleOffset);
   bookmarkStore.save();
   if (addedBookmark && epub && !READING_STATS.shouldIgnorePath(epub->getPath())) {
@@ -1697,66 +1838,23 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
                              });
       break;
     }
-    case EpubReaderMenuActivity::MenuAction::VIEW_HIGHLIGHTS: {
+    case EpubReaderMenuActivity::MenuAction::VIEW_PAGE_MARKS: {
       READING_STATS.noteActivity();
       startActivityForResult(
           std::make_unique<BookmarksActivity>(renderer, mappedInput, bookmarkStore.getAll(), epub, "",
                                               [this](const BookmarkStore::Bookmark& bookmark) {
                                                 RenderLock lock(*this);
                                                 const bool removed = bookmarkStore.removeItem(bookmark);
-                                                if (removed) {
-                                                  clearHighlightResolutions();
-                                                  bookmarkStore.save();
-                                                }
+                                                if (removed) bookmarkStore.save();
                                                 return removed;
                                               }),
           [this](const ActivityResult& result) {
             READING_STATS.resumeSession();
             if (!result.isCancelled) {
               const auto& bookmark = std::get<BookmarkResult>(result.data);
-              const auto& saved = bookmarkStore.getAll();
-              const int highlightIndex =
-                  bookmark.bookmarkIndex >= 0 && static_cast<size_t>(bookmark.bookmarkIndex) < saved.size() &&
-                          saved[bookmark.bookmarkIndex].isTextHighlight &&
-                          saved[bookmark.bookmarkIndex].spineIndex == bookmark.spineIndex &&
-                          saved[bookmark.bookmarkIndex].pageNumber == bookmark.page &&
-                          saved[bookmark.bookmarkIndex].hasVisibleTextOffset == bookmark.hasVisibleTextOffset &&
-                          (!bookmark.hasVisibleTextOffset ||
-                           saved[bookmark.bookmarkIndex].visibleTextOffset == bookmark.visibleTextOffset)
-                      ? bookmark.bookmarkIndex
-                      : -1;
-              const bool needsAnchorJump = bookmark.hasVisibleTextOffset;
-              if (needsAnchorJump && currentSpineIndex == bookmark.spineIndex && section) {
-                RenderLock lock(*this);
-                if (const auto page = section->getPageForVisibleTextOffset(bookmark.visibleTextOffset)) {
-                  pendingHighlightIndex = highlightIndex;
-                  clearDeferredReposition();
-                  section->currentPage = *page;
-                  nextPageNumber = *page;
-                  sessionProgressTouched = true;
-                  invalidateCurrentOverlayPageCache();
-                  requestUpdate();
-                  return;
-                }
-              }
-              if (needsAnchorJump || currentSpineIndex != bookmark.spineIndex || !section ||
-                  section->currentPage != static_cast<int>(bookmark.page)) {
-                RenderLock lock(*this);
-                pendingHighlightIndex = highlightIndex;
-                clearDeferredReposition();
-                currentSpineIndex = bookmark.spineIndex;
-                nextPageNumber = static_cast<int>(bookmark.page);
-                pendingVisibleTextOffset =
-                    needsAnchorJump ? std::optional<uint32_t>(bookmark.visibleTextOffset) : std::nullopt;
-                sessionProgressTouched = true;
-                section.reset();
-                requestUpdate();
-                return;
-              }
-              {
-                RenderLock lock(*this);
-                pendingHighlightIndex = highlightIndex;
-              }
+              jumpToPosition(bookmark.spineIndex, static_cast<int>(bookmark.page), bookmark.hasVisibleTextOffset,
+                             bookmark.visibleTextOffset);
+              return;
             }
             updateBookmarkFlag();
             requestUpdate();
@@ -1768,80 +1866,12 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       saveCurrentPageBookmark();
       break;
     }
-    case EpubReaderMenuActivity::MenuAction::HIGHLIGHT_TEXT: {
-      int overlayMarginLeft = 0;
-      int overlayMarginTop = 0;
-      auto page = loadCurrentPageForOverlay(overlayMarginLeft, overlayMarginTop);
-      if (!page || !section) {
-        requestUpdate();
-        break;
-      }
-      const uint16_t selectionSpine = static_cast<uint16_t>(currentSpineIndex);
-      const uint16_t selectionPage = static_cast<uint16_t>(section->currentPage);
-      const uint32_t selectionVisibleOffset = page->visibleTextOffset;
-      const Section* selectionSection = section.get();
-      READING_STATS.noteActivity();
-      startActivityForResult(
-          std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                         overlayMarginLeft, overlayMarginTop, true),
-          [this, selectionSpine, selectionPage, selectionVisibleOffset, selectionSection,
-           page](const ActivityResult& result) {
-            READING_STATS.resumeSession();
-            if (!result.isCancelled) {
-              const auto& highlight = std::get<HighlightResult>(result.data);
-              RenderLock lock(*this);
-              const bool saved =
-                  bookmarkStore.addTextHighlight(selectionSpine, selectionPage, selectionPage, highlight.startWordIndex,
-                                                 highlight.endWordIndex, highlight.text, selectionVisibleOffset);
-              if (saved) {
-                bookmarkStore.save();
-                // This range comes directly from the user's current selection,
-                // so it remains valid even for repeated text, a selected hyphen
-                // fragment, or a snippet truncated at the persistence limit.
-                // Never infer that trust for a record loaded from an old layout.
-                HighlightPageWords selectedWords(*page);
-                if (section.get() == selectionSection && currentSpineIndex == selectionSpine &&
-                    highlight.startWordIndex <= highlight.endWordIndex &&
-                    highlight.endWordIndex < selectedWords.size() &&
-                    selectedWords.hasSelectionOrder(renderer.getFontAscenderSize(SETTINGS.getReaderFontId()))) {
-                  const auto& bookmarks = bookmarkStore.getAll();
-                  for (size_t index = 0; index < bookmarks.size(); ++index) {
-                    const auto& item = bookmarks[index];
-                    if (!item.isTextHighlight || item.spineIndex != selectionSpine || item.snippet != highlight.text) {
-                      continue;
-                    }
-                    const bool sameSelection = item.hasVisibleTextOffset
-                                                   ? item.visibleTextOffset == selectionVisibleOffset
-                                                   : item.pageNumber == selectionPage &&
-                                                         item.endPageNumber == selectionPage &&
-                                                         item.startWordIndex == highlight.startWordIndex &&
-                                                         item.endWordIndex == highlight.endWordIndex;
-                    if (!sameSelection) continue;
-                    ResolvedHighlight* cached = nullptr;
-                    for (auto& entry : resolvedHighlights) {
-                      if (entry.bookmarkIndex == static_cast<int>(index)) cached = &entry;
-                    }
-                    if (!cached) {
-                      cached = &resolvedHighlights[nextHighlightResolution];
-                      nextHighlightResolution = (nextHighlightResolution + 1) % HIGHLIGHT_RESOLUTION_CACHE_SIZE;
-                    }
-                    *cached = {static_cast<int>(index),  selectionPage,          selectionPage,
-                               highlight.startWordIndex, highlight.endWordIndex, true};
-                    break;
-                  }
-                }
-                if (epub && !READING_STATS.shouldIgnorePath(epub->getPath())) {
-                  ACHIEVEMENTS.recordBookmarkAdded();
-                }
-              }
-              GUI.drawPopup(renderer, saved ? tr(STR_HIGHLIGHT_SAVED) : tr(STR_HIGHLIGHT_FAILED));
-              renderer.displayBuffer();
-              delay(600);
-            }
-            requestUpdate();
-          });
+    case EpubReaderMenuActivity::MenuAction::SAVE_CLIPPING:
+      startClipSelection();
       break;
-    }
+    case EpubReaderMenuActivity::MenuAction::VIEW_CLIPPINGS:
+      openClippings();
+      break;
     case EpubReaderMenuActivity::MenuAction::BLUETOOTH:
     case EpubReaderMenuActivity::MenuAction::NIGHT_MODE:
     case EpubReaderMenuActivity::MenuAction::FRONTLIGHT:
@@ -2135,10 +2165,11 @@ bool EpubReaderActivity::skipPages(const int amount) {
 }
 
 bool EpubReaderActivity::remoteShortcut(const bool readerMenu) {
-  // The clipping shortcut joins once highlights and clippings are one system.
-  if (!section || !readerMenu) return false;
+  if (!section) return false;
   automaticPageTurnActive = false;
-  if (usesToolbarMenu()) {
+  if (!readerMenu) {
+    startClipSelection();
+  } else if (usesToolbarMenu()) {
     openOverlay(Overlay::Toolbar);
   } else {
     openReaderMenu();
@@ -2266,7 +2297,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   const ReaderRenderSpec renderSpec = makeRenderSpec(viewportWidth, viewportHeight);
 
   if (!section) {
-    clearHighlightResolutions();
     const auto filepath = epub->getSpineItem(currentSpineIndex).href;
     LOG_DBG("ERS", "Loading file: %s, index: %d", filepath.c_str(), currentSpineIndex);
     section = std::unique_ptr<Section>(new Section(epub, currentSpineIndex, renderer));
@@ -2495,13 +2525,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     section->currentPage = section->pageCount - 1;
   }
   applyDeferredReposition();
-  bool allowHighlightBuild = true;
-  if (!resolvePendingHighlight(allowHighlightBuild)) {
-    section.reset();
-    renderSectionLoadFailure();
-    automaticPageTurnActive = false;
-    return;
-  }
 
   renderer.clearScreen();
 
@@ -2530,12 +2553,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
 
   {
     auto loadedPage = section->loadPage(section->currentPage);
-    if (loadedPage && !resolveVisibleHighlights(loadedPage, allowHighlightBuild)) {
-      section.reset();
-      renderSectionLoadFailure();
-      automaticPageTurnActive = false;
-      return;
-    }
+    if (loadedPage) anchorLegacyClippings(*loadedPage);
     if (!loadedPage) {
       LOG_ERR("ERS", "Failed to load page from SD - clearing section cache");
       automaticPageTurnActive = false;
@@ -2661,293 +2679,6 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
   }
 }
 
-void EpubReaderActivity::clearHighlightResolutions() {
-  for (auto& entry : resolvedHighlights) entry = {};
-  nextHighlightResolution = 0;
-  lastHighlightRecoveryPage = -1;
-}
-
-bool EpubReaderActivity::resolvePendingHighlight(bool& allowBuild) {
-  const int index = std::exchange(pendingHighlightIndex, -1);
-  return resolveHighlight(index, section ? section->currentPage : 0, true, allowBuild);
-}
-
-bool EpubReaderActivity::resolveVisibleHighlights(std::unique_ptr<Page>& page, bool& allowBuild) {
-  if (!section || bookmarkStore.isEmpty() || section->currentPage == lastHighlightRecoveryPage) return true;
-  const int currentPage = section->currentPage;
-  if (currentPage < 0 || currentPage >= section->pageCount) return true;
-  lastHighlightRecoveryPage = currentPage;
-
-  // Reopening a book loses the RAM resolutions. Prepare complete phrases on
-  // this page once per page change, before painting, without navigating away.
-  // Shortlist from text before looking up offsets, so unrelated records cause
-  // no SD reads. Fresh trusted selections and failed/ambiguous checks stay cached.
-  struct Candidate {
-    int index;
-    int hint;
-  };
-  Candidate candidates[HIGHLIGHT_RESOLUTION_CACHE_SIZE];
-  size_t candidateCount = 0;
-  uint8_t protectedSlots = 0;
-  const auto& bookmarks = bookmarkStore.getAll();
-  {
-    HighlightPageWords words(*page);
-    for (size_t slot = 0; slot < HIGHLIGHT_RESOLUTION_CACHE_SIZE; ++slot) {
-      const auto& entry = resolvedHighlights[slot];
-      if (entry.bookmarkIndex < 0 || static_cast<size_t>(entry.bookmarkIndex) >= bookmarks.size()) continue;
-      bool protect = entry.matched && currentPage >= entry.firstPage && currentPage <= entry.lastPage;
-      if (!entry.matched) {
-        const auto& highlight = bookmarks[entry.bookmarkIndex];
-        protect = HighlightTextMatcher::findUnique(highlight.snippet.c_str(), words.size(), [&](const size_t word) {
-                    return words.word(word);
-                  }).found;
-      }
-      if (protect) protectedSlots |= 1U << slot;
-    }
-    const uint8_t allSlots = (1U << HIGHLIGHT_RESOLUTION_CACHE_SIZE) - 1U;
-    if (protectedSlots == allSlots) return true;
-    for (size_t index = 0; index < bookmarks.size(); ++index) {
-      const auto& highlight = bookmarks[index];
-      if (!highlight.isTextHighlight || highlight.spineIndex != currentSpineIndex || highlight.snippet.empty())
-        continue;
-      bool cached = false;
-      for (const auto& entry : resolvedHighlights) {
-        if (entry.bookmarkIndex == static_cast<int>(index)) cached = true;
-      }
-      if (cached) continue;
-      const auto match = HighlightTextMatcher::findUnique(highlight.snippet.c_str(), words.size(),
-                                                          [&](const size_t word) { return words.word(word); });
-      if (!match.found) continue;
-      int hint = highlight.pageNumber;
-      if (highlight.hasVisibleTextOffset) {
-        const auto anchoredPage = section->getPageForVisibleTextOffset(highlight.visibleTextOffset);
-        hint = anchoredPage ? static_cast<int>(*anchoredPage) : -1;
-      } else if (hint >= section->pageCount && (section->isPartial() || section->isBuilding())) {
-        continue;
-      }
-      if (hint >= 0 && (currentPage < hint - HIGHLIGHT_SEARCH_RADIUS || currentPage > hint + HIGHLIGHT_SEARCH_RADIUS))
-        continue;
-      if (candidateCount < HIGHLIGHT_RESOLUTION_CACHE_SIZE) {
-        candidates[candidateCount++] = {static_cast<int>(index), hint};
-      } else if (hint >= 0) {
-        // A known nearby anchor takes priority over unlocated repeated phrases.
-        for (auto& candidate : candidates) {
-          if (candidate.hint >= 0) continue;
-          candidate = {static_cast<int>(index), hint};
-          break;
-        }
-      }
-    }
-  }
-  if (candidateCount == 0) return true;
-  // Release the render Page: full-window checks retain at most two Pages.
-  // Pages without candidates reuse their loaded content without extra SD reads.
-  page.reset();
-  invalidateCurrentOverlayPageCache();
-  for (size_t candidate = 0; candidate < candidateCount; ++candidate) {
-    const auto& highlight = bookmarks[candidates[candidate].index];
-    int hint = candidates[candidate].hint;
-    if (hint < 0) {
-      // A partial LUT cannot yet locate an offset inside its final page. One
-      // bounded build chunk supplies the next boundary and the search margin.
-      if (!extendHighlightBuild(HIGHLIGHT_SEARCH_RADIUS + 1, allowBuild)) return false;
-      const auto anchoredPage = section->getPageForVisibleTextOffset(highlight.visibleTextOffset);
-      if (!anchoredPage) continue;
-      hint = *anchoredPage;
-    }
-    if (currentPage < hint - HIGHLIGHT_SEARCH_RADIUS || currentPage > hint + HIGHLIGHT_SEARCH_RADIUS) continue;
-    if (!resolveHighlight(candidates[candidate].index, hint, false, allowBuild, &protectedSlots)) return false;
-  }
-  page = section->loadPage(currentPage);
-  return true;
-}
-
-bool EpubReaderActivity::extendHighlightBuild(const int pages, bool& allowBuild) {
-  if (!allowBuild || !section->isBuilding()) return true;
-  allowBuild = false;
-  discardOverlayPage();
-  bool built = false;
-  {
-    GfxRenderer::FrameBufferLoan loan(renderer);
-    built = section->buildSomeMore(pages);
-  }
-  resetTaskWatchdogIfSubscribed();
-  releaseReaderSdFontCachesForLowMemory(renderer, "ERS", "highlight recovery window");
-  if (!built) LOG_ERR("ERS", "Failed while extending highlight recovery window");
-  return built;
-}
-
-bool EpubReaderActivity::resolveHighlight(const int index, const int pageHint, const bool navigate, bool& allowBuild,
-                                          uint8_t* protectedSlots) {
-  const auto& bookmarks = bookmarkStore.getAll();
-  if (!section || index < 0 || static_cast<size_t>(index) >= bookmarks.size() || section->pageCount == 0) return true;
-  const auto& highlight = bookmarks[index];
-  if (!highlight.isTextHighlight || highlight.spineIndex != currentSpineIndex || highlight.snippet.empty()) return true;
-
-  ResolvedHighlight* existing = nullptr;
-  for (auto& entry : resolvedHighlights) {
-    if (entry.bookmarkIndex != index) continue;
-    if (entry.matched) {
-      if (navigate) {
-        section->currentPage = entry.firstPage;
-        nextPageNumber = entry.firstPage;
-        invalidateCurrentOverlayPageCache();
-      }
-      return true;
-    }
-    existing = &entry;
-    break;
-  }
-
-  if (!existing) {
-    for (size_t offset = 0; offset < HIGHLIGHT_RESOLUTION_CACHE_SIZE; ++offset) {
-      const size_t slot = (nextHighlightResolution + offset) % HIGHLIGHT_RESOLUTION_CACHE_SIZE;
-      if (protectedSlots && (*protectedSlots & (1U << slot))) continue;
-      existing = &resolvedHighlights[slot];
-      nextHighlightResolution = (slot + 1) % HIGHLIGHT_RESOLUTION_CACHE_SIZE;
-      break;
-    }
-    if (!existing) return true;  // Preserve verified shading already on this page.
-  }
-  if (protectedSlots) *protectedSlots |= 1U << (existing - resolvedHighlights);
-  auto& result = *existing;
-  result = {};
-  result.bookmarkIndex = index;
-
-  // The stored offset is the old PAGE start, only a hint for the phrase.
-  // Keep recovery bounded and before painting, never scan in a highlight paint pass.
-  const int hint = std::max(0, std::min(pageHint, static_cast<int>(section->pageCount) - 1));
-  const int first = std::max(0, hint - HIGHLIGHT_SEARCH_RADIUS);
-  const int wantedLast = std::min(hint + HIGHLIGHT_SEARCH_RADIUS, static_cast<int>(UINT16_MAX) - 1);
-  const int continuation = std::min(wantedLast + 1, static_cast<int>(UINT16_MAX) - 1);
-  invalidateCurrentOverlayPageCache();
-  discardOverlayPage();
-
-  // A cold open may stop building as soon as the old page hint is available.
-  // Give its active builder one bounded chunk to cover the recovery window.
-  // This requests at most HIGHLIGHT_SEARCH_RADIUS + 1 pages; the parser can finish its
-  // current input chunk. Never start or loop a builder here: a loaded partial
-  // cache may require replay from page zero before its watermark can advance.
-  if (section->pageCount <= continuation && !extendHighlightBuild(continuation + 1 - section->pageCount, allowBuild))
-    return false;
-
-  // A partial cache's pageCount is a watermark, not the chapter end. If the
-  // bounded chunk could not cover the window, normal background work continues
-  // and reopening retries. Never accept uniqueness from an incomplete window.
-  if (section->pageCount <= continuation && (section->isPartial() || section->isBuilding())) {
-    LOG_DBG("ERS", "Highlight %d recovery deferred: incomplete page window", index);
-    return true;
-  }
-
-  const int last = std::min(wantedLast, static_cast<int>(section->pageCount) - 1);
-  auto current = section->loadPage(first);
-  ResolvedHighlight found;
-  for (int pageNumber = first; pageNumber <= last; ++pageNumber) {
-    if (!current) {
-      LOG_ERR("ERS", "Highlight %d recovery stopped: unreadable page %d", index, pageNumber);
-      return true;
-    }
-    auto next = pageNumber + 1 < section->pageCount ? section->loadPage(pageNumber + 1) : nullptr;
-    if (pageNumber + 1 < section->pageCount && !next) {
-      LOG_ERR("ERS", "Highlight %d recovery stopped: unreadable continuation", index);
-      return true;
-    }
-    HighlightPageWords words(*current, next.get());
-    const auto match = HighlightTextMatcher::findUnique(
-        highlight.snippet.c_str(), words.size(), [&](const size_t word) { return words.word(word); },
-        words.firstPageSize());
-    if (match.ambiguous || (match.found && found.matched)) {
-      LOG_DBG("ERS", "Highlight %d recovery ambiguous near page %d; keeping original record", index, hint);
-      return true;
-    }
-    if (match.found) {
-      found.bookmarkIndex = index;
-      found.firstPage = pageNumber;
-      found.lastPage = match.end < words.firstPageSize() ? pageNumber : pageNumber + 1;
-      found.firstWord = match.start;
-      found.lastWord = match.end < words.firstPageSize() ? match.end : match.end - words.firstPageSize();
-      found.matched = true;
-    }
-    current = std::move(next);
-    resetTaskWatchdogIfSubscribed();
-  }
-  if (!found.matched) {
-    LOG_DBG("ERS", "Highlight %d text not found near page %d; keeping original record", index, hint);
-    return true;
-  }
-
-  result = found;
-  if (navigate) {
-    section->currentPage = found.firstPage;
-    nextPageNumber = found.firstPage;
-  }
-  LOG_DBG("ERS", "Highlight %d resolved: page %u -> %d (end %d); original record preserved", index,
-          highlight.pageNumber, found.firstPage, found.lastPage);
-  return true;
-}
-
-void EpubReaderActivity::drawTextHighlights(const Page& page, const int orientedMarginTop,
-                                            const int orientedMarginLeft) const {
-  if (!section || bookmarkStore.isEmpty()) return;
-  HighlightPageWords words(page);
-  const size_t wordCount = words.size();
-  if (wordCount == 0) return;
-
-  const int currentPage = section->currentPage;
-  const int fontId = SETTINGS.getReaderFontId();
-  const int lineHeight = renderer.getLineHeight(fontId);
-  const auto& bookmarks = bookmarkStore.getAll();
-  for (size_t bookmarkIndex = 0; bookmarkIndex < bookmarks.size(); ++bookmarkIndex) {
-    const auto& highlight = bookmarks[bookmarkIndex];
-    if (!highlight.isTextHighlight || highlight.spineIndex != static_cast<uint16_t>(currentSpineIndex) ||
-        highlight.snippet.empty()) {
-      continue;
-    }
-    size_t bestStart = wordCount;
-    size_t bestEnd = wordCount;
-    const ResolvedHighlight* resolved = nullptr;
-    for (const auto& entry : resolvedHighlights) {
-      if (entry.bookmarkIndex == static_cast<int>(bookmarkIndex)) {
-        resolved = &entry;
-        break;
-      }
-    }
-    if (resolved) {
-      // Also remember failed/ambiguous lookups: never replace them with stale
-      // word indices or a second, unverified occurrence of the same phrase.
-      if (!resolved->matched || currentPage < resolved->firstPage || currentPage > resolved->lastPage) continue;
-      bestStart = currentPage == resolved->firstPage ? resolved->firstWord : 0;
-      bestEnd = currentPage == resolved->lastPage ? resolved->lastWord : wordCount - 1;
-      if (bestStart >= wordCount || bestEnd >= wordCount) continue;
-    } else {
-      // A full passive cache or incomplete window must not fall back to a
-      // locally unique phrase that may be ambiguous on a nearby page.
-      continue;
-    }
-    if (bestStart == wordCount) continue;
-
-    for (size_t index = bestStart; index <= bestEnd; ++index) {
-      const auto ref = words.at(index);
-      const char* raw = ref.block->wordText(ref.index);
-      const auto style = ref.block->wordStyle(ref.index);
-      const bool hasIndent = hasEmSpacePrefix(raw);
-      const auto drawStyle = static_cast<EpdFontFamily::Style>(style & ~EpdFontFamily::UNDERLINE);
-      const int skipX = hasIndent ? renderer.getTextAdvanceX(fontId, "\xe2\x80\x83", drawStyle) : 0;
-      const int x = orientedMarginLeft + ref.line->xPos + ref.block->wordXpos(ref.index) + skipX;
-      const int y = orientedMarginTop + ref.line->yPos;
-      const int width = renderer.getTextAdvanceX(fontId, raw, style) - skipX;
-      if (width <= 0) continue;
-
-      if (SETTINGS.bionicReading == CrossPointSettings::BIONIC_READING_OFF) {
-        renderer.fillRectDither(x, y, width, lineHeight, Color::LightGray);
-        renderer.drawText(fontId, x, y, raw + (hasIndent ? 3 : 0), true, drawStyle);
-      } else {
-        renderer.drawLine(x, y + lineHeight - 2, x + width, y + lineHeight - 2, true);
-      }
-    }
-  }
-}
-
 void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int orientedMarginTop,
                                         const int orientedMarginRight, const int orientedMarginBottom,
                                         const int orientedMarginLeft) {
@@ -3002,9 +2733,10 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
   const bool overlapRefresh =
       tiledGrayscale && grayscale.asyncBase && !pageHasImages && !hasConfiguredRefreshMode && !manualRefreshPending;
   auto renderGrayscalePass = [&]() {
+    // A4 gray planes replace the full page, including its clipping highlights.
+    if (BoardConfig::isEegoA4()) drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
     if (absoluteImageGrayscale || needsTextGrayscale) {
       page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop);
-      drawTextHighlights(*page, orientedMarginTop, orientedMarginLeft);
     } else {
       page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop);
     }
@@ -3013,15 +2745,15 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
   };
 
   if (pageHasImagesNeedingDecode) {
+    drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
     page->renderWithImagePlaceholders(renderer, fontId, orientedMarginLeft, orientedMarginTop);
-    drawTextHighlights(*page, orientedMarginTop, orientedMarginLeft);
     renderStatusBar();
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     renderer.clearScreen();
   }
 
+  drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
   page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop);
-  drawTextHighlights(*page, orientedMarginTop, orientedMarginLeft);
   renderStatusBar();
   const auto tBwRender = millis();
 
@@ -3257,6 +2989,127 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
               tBwRender - tPrewarm, tDisplay - tBwRender, tEnd - t0);
     }
   }
+}
+
+int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int y) const {
+  int top, right, bottom, left;
+  renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  const int fontId = SETTINGS.getReaderFontId();
+  const uint32_t signature =
+      readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
+  uint16_t wordIndex = 0;
+  for (const auto& element : page.elements) {
+    if (element->getTag() != TAG_PageLine) continue;
+    const auto& line = static_cast<const PageLine&>(*element);
+    const auto& block = line.getBlock();
+    if (!block || !block->valid()) continue;
+    for (uint16_t i = 0; i < block->wordCount(); ++i) {
+      const char* text = block->wordText(i);
+      if (!clippingText::hasVisibleText(text)) continue;
+      const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
+      const int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), text, style,
+                                                 block->getBlockStyle().characterSpacing);
+      if (width <= 0) continue;
+      const uint16_t index = wordIndex++;
+      const Rect rect =
+          clippingWordRect(renderer, fontId, line, i, top + SETTINGS.screenMargin, left + SETTINGS.screenMargin, width);
+      if (x < rect.x || x >= rect.x + rect.width || y < rect.y || y >= rect.y + rect.height) continue;
+      const auto range = block->wordSourceRange(i);
+      for (size_t j = 0; j < CLIPPINGS.clippingCount(); ++j) {
+        if (clippingContainsWord(*CLIPPINGS.clippingAt(j), currentSpineIndex, section->currentPage, section->pageCount,
+                                 signature, index, range.start, range.end))
+          return static_cast<int>(j);
+      }
+    }
+  }
+  return -1;
+}
+
+void EpubReaderActivity::drawClippingHighlights(const Page& page, const int fontId, const int orientedMarginTop,
+                                                const int orientedMarginLeft) const {
+  if (!section || !CLIPPINGS.hasClippings() || section->currentPage < 0 || section->currentPage >= section->pageCount) {
+    return;
+  }
+
+  size_t chapterClippings = 0;
+  for (size_t i = 0; i < CLIPPINGS.clippingCount(); ++i) {
+    if (CLIPPINGS.clippingAt(i)->spineIndex == currentSpineIndex) ++chapterClippings;
+  }
+  if (!chapterClippings) return;
+
+  const auto started = millis();
+  size_t highlightedWords = 0;
+  const uint16_t currentPage = static_cast<uint16_t>(section->currentPage);
+  const uint32_t layoutSignature =
+      readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
+  const auto isHighlighted = [&](const uint16_t wordIndex, const TextBlock::SourceRange range) {
+    // ponytail: scan at most 256 C3 / 1024 S3 clippings per word; index by chapter if this becomes slow.
+    for (size_t index = 0; index < CLIPPINGS.clippingCount(); ++index) {
+      const Clipping& clipping = *CLIPPINGS.clippingAt(index);
+      if (clippingContainsWord(clipping, static_cast<uint16_t>(currentSpineIndex), currentPage, section->pageCount,
+                               layoutSignature, wordIndex, range.start, range.end))
+        return true;
+    }
+    return false;
+  };
+
+  const auto fillHighlight = [&](const int x, const int y, const int width, const int height) {
+    if (BoardConfig::isEegoA4() && renderer.getRenderMode() != GfxRenderer::BW) {
+      // Gray planes start at zero and use set bits for ink, opposite to B/W.
+      for (int py = y + (y & 1); py < y + height; py += 2) {
+        for (int px = x + (x & 1); px < x + width; px += 2) renderer.drawPixel(px, py, false);
+      }
+    } else {
+      renderer.fillRectDither(x, y, width, height, Color::LightGray);
+    }
+  };
+
+  uint16_t pageWordIndex = 0;
+  for (const auto& element : page.elements) {
+    if (element->getTag() != TAG_PageLine) continue;
+    const auto& line = static_cast<const PageLine&>(*element);
+    const auto& block = line.getBlock();
+    if (!block || !block->valid()) continue;
+    bool hasPreviousHighlight = false;
+    int previousHighlightX = 0;
+    int previousHighlightWidth = 0;
+    for (uint16_t i = 0; i < block->wordCount(); ++i) {
+      const char* text = block->wordText(i);
+      if (!clippingText::hasVisibleText(text)) continue;
+      const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
+      int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), text, style,
+                                           block->getBlockStyle().characterSpacing);
+      if (width <= 0) continue;
+      const uint16_t wordIndex = pageWordIndex++;
+      if (!isHighlighted(wordIndex, block->wordSourceRange(i))) {
+        hasPreviousHighlight = false;
+        continue;
+      }
+
+      const Rect rect = clippingWordRect(renderer, fontId, line, i, orientedMarginTop, orientedMarginLeft, width);
+      const int x = rect.x;
+      const int y = rect.y;
+      width = rect.width;
+      if (width > 0) {
+        const int highlightRight = x + width;
+        const int previousHighlightRight = previousHighlightX + previousHighlightWidth;
+        if (hasPreviousHighlight && previousHighlightRight < x) {
+          fillHighlight(previousHighlightRight, y, x - previousHighlightRight, renderer.getLineHeight(fontId));
+        } else if (hasPreviousHighlight && highlightRight < previousHighlightX) {
+          fillHighlight(highlightRight, y, previousHighlightX - highlightRight, renderer.getLineHeight(fontId));
+        }
+        fillHighlight(x, y, width, renderer.getLineHeight(fontId));
+        previousHighlightX = x;
+        previousHighlightWidth = width;
+        hasPreviousHighlight = true;
+        ++highlightedWords;
+      } else {
+        hasPreviousHighlight = false;
+      }
+    }
+  }
+  LOG_DBG("CLIP", "Highlight pass: chapter_clips=%u highlighted_words=%u time=%lums",
+          static_cast<unsigned>(chapterClippings), static_cast<unsigned>(highlightedWords), millis() - started);
 }
 
 void EpubReaderActivity::renderStatusBar() const {

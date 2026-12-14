@@ -6,14 +6,16 @@
 #include "../reader/BookmarkStore.h"
 #include "activities/UiListActivity.h"
 
-// Books with saved highlights/bookmarks. Activate opens the book's bookmark
-// list; a Confirm hold or touch long-press clears all of that book's marks.
+// Books with clippings or page marks, one row for each kind. Activate opens
+// that list; a Confirm hold or touch long-press deletes all of them for the book.
 class BookmarksAppActivity final : public UiListActivity {
   struct BookEntry {
     std::string bookId;
     std::string path;
     std::string title;
     std::string author;
+    bool clippings = false;  // a clippings row; otherwise the page marks row
+    size_t clippingCount = 0;
     std::vector<BookmarkStore::Bookmark> bookmarks;
   };
 
@@ -25,7 +27,9 @@ class BookmarksAppActivity final : public UiListActivity {
   void refreshEntries();
   void rebuildRowItems();
   void openBook(int index);
+  void openClippings(const BookEntry& entry);
   bool clearBookmarksForBook(const std::string& bookId) const;
+  static bool clearClippingsForBook(const BookEntry& entry);
   void confirmDeleteBook(int index);
 
   int listCount() const override { return static_cast<int>(entries.size()); }

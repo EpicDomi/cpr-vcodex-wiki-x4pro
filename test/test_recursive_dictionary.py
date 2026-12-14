@@ -55,7 +55,7 @@ back_handler = viewer_loop.split("  int sx = 0;", 1)[1].split(
 )[0]
 back_handler = "  int sx = 0;" + back_handler
 lookup_source = (ROOT / "src/activities/reader/DictionaryWordSelectActivity.cpp").read_text()
-definition_result = block(lookup_source, "[this](const ActivityResult& result)")
+definition_result = block(lookup_source.split("const auto onChildDone = ", 1)[1], "[this](const ActivityResult& result)")
 reader_source = (ROOT / "src/activities/reader/EpubReaderActivity.cpp").read_text()
 lookup_result = block(reader_source.split("startActivityForResult(std::move(lookup)", 1)[1],
                       "[this](const ActivityResult& result)")
@@ -213,6 +213,7 @@ struct DictionaryDefinitionActivity {
   bool messageVisible = false;
   bool finished = false;
   bool selectionOpened = false;
+  bool directLookup = true;  // DictionaryWordSelectActivity opened on a clipping's "Look up"
   ActivityResult result;
   std::unique_ptr<ClipSelectionActivity> child;
   ActivityResultHandler callback;

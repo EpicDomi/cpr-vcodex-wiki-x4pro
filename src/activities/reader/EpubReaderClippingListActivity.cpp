@@ -73,8 +73,7 @@ void EpubReaderClippingListActivity::openSelected() {
   const Clipping* clipping = CLIPPINGS.clippingAt(static_cast<size_t>(nav.selected));
   if (!clipping) return;
   static constexpr StrId OPTIONS[] = {StrId::STR_OPEN, StrId::STR_GO_TO_PASSAGE};
-  const bool anchored = clipping->startOffset != UINT32_MAX && clipping->endOffset != UINT32_MAX;
-  confirmPopup.show(StrId::STR_CLIPPINGS, OPTIONS, anchored ? 2 : 1, 0, [this](const int index) {
+  confirmPopup.show(StrId::STR_CLIPPINGS, OPTIONS, 2, 0, [this](const int index) {
     if (index == 0) {
       readSelected();
       return;
@@ -84,8 +83,13 @@ void EpubReaderClippingListActivity::openSelected() {
     ProgressChangeResult result;
     result.spineIndex = selectedClipping->spineIndex;
     result.page = selectedClipping->startPage;
-    result.hasVisibleTextOffset = true;
-    result.visibleTextOffset = selectedClipping->startOffset;
+    // The text's own position when known; a converted vCodex highlight not yet
+    // seen in this layout has its page's position; otherwise the page number.
+    const bool anchored = selectedClipping->startOffset != UINT32_MAX && selectedClipping->endOffset != UINT32_MAX;
+    const uint32_t legacyOffset =
+        clippingIsUnanchoredLegacy(*selectedClipping) ? clippingLegacyPageOffset(*selectedClipping) : UINT32_MAX;
+    result.hasVisibleTextOffset = anchored || legacyOffset != UINT32_MAX;
+    result.visibleTextOffset = anchored ? selectedClipping->startOffset : legacyOffset;
     setResult(std::move(result));
     finish();
   });

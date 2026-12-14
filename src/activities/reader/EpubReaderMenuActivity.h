@@ -11,7 +11,7 @@
 class EpubReaderMenuActivity final : public UiListActivity {
  public:
   // Menu actions available from the reader menu. Fork entries (quick settings,
-  // dictionary history/manager, highlights, page marks, mark-as-finished) plus
+  // dictionary history/manager, clippings, page marks, mark-as-finished) plus
   // upstream's in-place night mode / frontlight toggles.
   enum class MenuAction {
     READER_SETTINGS,
@@ -24,9 +24,10 @@ class EpubReaderMenuActivity final : public UiListActivity {
     SEARCH_WIKIPEDIA_WORD,
     SEARCH_WIKIPEDIA_AUTHOR,
     SEARCH_WIKIPEDIA_BOOK_TITLE,
-    VIEW_HIGHLIGHTS,
+    VIEW_PAGE_MARKS,
     SAVE_PAGE_MARK,
-    HIGHLIGHT_TEXT,
+    SAVE_CLIPPING,
+    VIEW_CLIPPINGS,
     NIGHT_MODE,
     FRONTLIGHT,
     BLUETOOTH,

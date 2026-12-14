@@ -11,22 +11,26 @@
 #include "DictionaryLookup.h"
 #include "activities/Activity.h"
 
-// Word selection over the current reader page (fork StarDict dictionary +
-// highlight mode). Buttons step through words/rows; on touch boards a
-// touch-down moves the highlight and a tap on a word looks it up (or, in
-// highlight mode, sets the selection anchor / end) directly.
+// Word selection over the current reader page for the dictionary (or the
+// offline wiki). Buttons step through words/rows; on touch boards a touch-down
+// moves the highlight and a tap on a word looks it up directly.
+//
+// With a directQuery (text chosen in a clipping selection) the screen skips the
+// picker and opens that text's definition; it finishes when the definition
+// closes, isCancelled telling a long Back (to the book) from a short one.
 class DictionaryWordSelectActivity final : public Activity {
  public:
   DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::shared_ptr<Page> page,
-                               int readerFontId, int marginLeft, int marginTop, bool highlightPhraseMode = false,
-                               bool isWikiLookup = false)
+                               int readerFontId, int marginLeft, int marginTop, bool isWikiLookup = false,
+                               std::string directQuery = {})
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         readerFontId(readerFontId),
         marginLeft(marginLeft),
         marginTop(marginTop),
-        highlightPhraseMode(highlightPhraseMode),
-        isWikiLookup_(isWikiLookup) {}
+        isWikiLookup_(isWikiLookup),
+        directLookup(!directQuery.empty()),
+        directQuery(std::move(directQuery)) {}
 
   void onEnter() override;
   void onExit() override;
@@ -76,9 +80,9 @@ class DictionaryWordSelectActivity final : public Activity {
   std::vector<Row> rows;
   int currentRow = 0;
   int currentWordInRow = 0;
-  int anchorWordIndex = -1;
-  bool highlightPhraseMode = false;
   bool isWikiLookup_ = false;
+  bool directLookup = false;
+  std::string directQuery;
   // Stays open while a definition screen this opened is up (lookups from inside it).
   DictionaryLookup dictionary;  // Offline Wikipedia: selected word opens the wiki search
   SelectionRegionCache selectionRegions[MAX_SELECTION_REGIONS];
@@ -96,8 +100,8 @@ class DictionaryWordSelectActivity final : public Activity {
   bool selectWordIndex(int index);
   void cancelSelection();
   void lookupSelectedWord();
-  void confirmHighlightSelection();
-  std::string buildSelectedText(int from, int to) const;
+  void lookUp(const std::string& query);
+  void finishDirectLookupOrRepaint();
   int selectedWordIndex() const;
   void updateSelectionHighlight();
   bool redrawSelectionFast();

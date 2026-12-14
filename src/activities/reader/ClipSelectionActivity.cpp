@@ -122,7 +122,12 @@ void ClipSelectionActivity::onEnter() {
 bool ClipSelectionActivity::extractWords() {
   wordCount = 0;
   size_t capacity = MAX_SELECTABLE_WORDS;
-  if (mode == Mode::DefinitionLookup) {
+#if defined(BOARD_HAS_PSRAM)
+  constexpr bool sizeToWindow = true;
+#else
+  const bool sizeToWindow = mode == Mode::DefinitionLookup;
+#endif
+  if (sizeToWindow) {
     capacity = 0;
     for (size_t i = 0; i < pageCount(); ++i) {
       for (const auto& element : pageAt(i).elements) {
@@ -132,6 +137,8 @@ bool ClipSelectionActivity::extractWords() {
         }
       }
     }
+    // A definition's pages are bounded by the definition; a reader window by the budget.
+    if (mode != Mode::DefinitionLookup) capacity = std::min(capacity, MAX_SELECTABLE_WORDS);
     const size_t bytes = capacity * sizeof(WordBox);
     const auto heap = HalMemory::getDefaultHeap();
     if (capacity > UINT16_MAX || heap.largestBlockBytes < bytes || heap.freeBytes < bytes + 8192) {
@@ -434,6 +441,23 @@ void ClipSelectionActivity::confirmSelection(const ClippingResult::Action action
   finish();
 }
 
+bool ClipSelectionActivity::extendSelectionTo(const int index) {
+  if (index < 0 || static_cast<size_t>(index) >= wordCount || rangeStart < 0) return false;
+  const int first = std::min(rangeStart, selected);
+  const int last = std::max(rangeStart, selected);
+  if (index > last) {
+    rangeStart = first;
+    selected = index;
+  } else if (index < first) {
+    rangeStart = last;
+    selected = index;
+  } else {
+    return false;
+  }
+  requestUpdate();
+  return true;
+}
+
 void ClipSelectionActivity::cancel() {
   ActivityResult result;
   result.isCancelled = true;
@@ -498,7 +522,8 @@ void ClipSelectionActivity::loop() {
                            selectionGeometry::contains(handleRect(first, true), touchX, touchY);
       const bool onEnd = words[last].pageOffset == currentPageOffset &&
                          selectionGeometry::contains(handleRect(last, false), touchX, touchY);
-      if (!onStart && !onEnd && !selectionContains(touchX, touchY)) cancel();
+      if (onStart || onEnd || selectionContains(touchX, touchY)) return;
+      if (!extendSelectionTo(wordAt(touchX, touchY))) cancel();
     } else {
       const int hit = wordAt(touchX, touchY);
       if (hit < 0) {

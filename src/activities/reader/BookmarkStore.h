@@ -258,6 +258,7 @@ class BookmarkStore {
     return true;
   }
 
+  // vCodex text highlights; new ones are clippings. Kept to write the old record for tests.
   bool addTextHighlight(const uint16_t spineIndex, const uint16_t pageNumber, const uint16_t endPageNumber,
                         const uint16_t startWordIndex, const uint16_t endWordIndex, const std::string& text,
                         const std::optional<uint32_t> visibleTextOffset = std::nullopt) {

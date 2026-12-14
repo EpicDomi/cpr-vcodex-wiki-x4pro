@@ -281,3 +281,33 @@ TEST(ClippingStore, MoveRefusesExistingDestinationHistoryAndDeleteCleansSidecars
   EXPECT_FALSE(Storage.exists((path + ".bak").c_str()));
   EXPECT_FALSE(Storage.exists((path + ".tmp").c_str()));
 }
+
+TEST(ClippingStore, ConvertedHighlightKeepsPageOffsetUntilAnchored) {
+  fake::reset();
+  ClippingStore store;
+  ASSERT_TRUE(store.loadForBook("/book.epub", "Book", "Author", "epub"));
+  const uint32_t pageOffset = 0x00123456;
+  ASSERT_EQ(
+      store.addClipping(2, 7, 7, 1, static_cast<uint16_t>(pageOffset & 0xFFFF), static_cast<uint16_t>(pageOffset >> 16),
+                        0, "Chapter", UINT16_MAX, "saved words", 0, UINT32_MAX, UINT32_MAX),
+      Result::Added);
+  store.unload();
+  ASSERT_TRUE(store.loadForBook("/book.epub", "Book", "Author", "epub"));
+  ASSERT_TRUE(clippingIsUnanchoredLegacy(*store.clippingAt(0)));
+  EXPECT_EQ(clippingLegacyPageOffset(*store.clippingAt(0)), pageOffset);
+  // An unanchored record never shades words by page/word index.
+  EXPECT_FALSE(clippingContainsWord(*store.clippingAt(0), 2, 7, 1, 0, 0, 0, 10));
+
+  EXPECT_FALSE(store.anchorClipping(1, 10, 20));
+  EXPECT_FALSE(store.anchorClipping(0, 20, 10));
+  ASSERT_TRUE(store.anchorClipping(0, 100, 111));
+  store.unload();
+  ASSERT_TRUE(store.loadForBook("/book.epub", "Book", "Author", "epub"));
+  const Clipping& anchored = *store.clippingAt(0);
+  EXPECT_FALSE(clippingIsUnanchoredLegacy(anchored));
+  EXPECT_TRUE(clippingContainsWord(anchored, 2, 0, 1, 0, 0, 105, 108));
+  EXPECT_FALSE(clippingContainsWord(anchored, 2, 0, 1, 0, 0, 111, 115));
+  std::string text;
+  ASSERT_TRUE(store.readClippingText(0, text));
+  EXPECT_EQ(text, "saved words");
+}

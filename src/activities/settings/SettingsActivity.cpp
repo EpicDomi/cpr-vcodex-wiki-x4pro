@@ -122,27 +122,6 @@ std::vector<StrId> buildUiThemeValues() {
   return values;
 }
 
-std::vector<StrId> buildShortPwrBtnValues() {
-  std::vector<StrId> values(CrossPointSettings::SHORT_PWRBTN_COUNT, StrId::STR_IGNORE);
-  values[CrossPointSettings::IGNORE] = StrId::STR_IGNORE;
-  values[CrossPointSettings::SLEEP] = StrId::STR_SLEEP;
-  values[CrossPointSettings::PAGE_TURN] = StrId::STR_PAGE_TURN;
-  values[CrossPointSettings::FORCE_REFRESH] = StrId::STR_FORCE_REFRESH;
-  values[CrossPointSettings::TOGGLE_STATUS_BAR] = StrId::STR_TOGGLE_STATUS_BAR;
-  values[CrossPointSettings::FOOTNOTES] = StrId::STR_FOOTNOTES;
-  values[CrossPointSettings::PWR_CONFIRM] = StrId::STR_CONFIRM;
-  // "Power = Confirm" only makes sense on touch boards (upstream gates it the
-  // same way); it is the last enum value, so trimming keeps the indices stable.
-  if (!BoardConfig::hasTouch()) values.resize(CrossPointSettings::PWR_CONFIRM);
-  return values;
-}
-
-std::vector<StrId> buildLongPressMenuValues() {
-  static constexpr StrId VALUES[] = {StrId::STR_KOSYNC, StrId::STR_DISABLED, StrId::STR_BOOKMARK_OPTION,
-                                     StrId::STR_DICTIONARY, StrId::STR_READER_MENU};
-  return {VALUES, VALUES + std::size(VALUES)};
-}
-
 // Reader font size: the options are the point sizes the active family actually
 // ships (upstream's fontPointSize model, see ReaderFontSizes.h), so this row is
 // rebuilt whenever the lists are rebuilt (family changes included).
@@ -295,9 +274,8 @@ std::vector<SettingInfo> buildControlsSettings() {
   v.push_back(SettingInfo::Enum(StrId::STR_LONG_PRESS_BEHAVIOR, &CrossPointSettings::longPressButtonBehavior,
                                 {StrId::STR_LONG_PRESS_BEHAVIOR_OFF, StrId::STR_LONG_PRESS_BEHAVIOR_SKIP,
                                  StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION}));
-  v.push_back(SettingInfo::Enum(StrId::STR_LONG_PRESS_MENU, &CrossPointSettings::longPressMenuFunction,
-                                buildLongPressMenuValues()));
-  v.push_back(SettingInfo::Enum(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::shortPwrBtn, buildShortPwrBtnValues()));
+  v.push_back(buildLongPressMenuSetting());
+  v.push_back(buildShortPowerButtonSetting());
   v.push_back(SettingInfo::Enum(StrId::STR_LONG_PWR_BTN, &CrossPointSettings::longPwrBtn,
                                 {StrId::STR_SLEEP, StrId::STR_READING_STATS}));
   if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES) {

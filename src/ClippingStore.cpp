@@ -227,6 +227,16 @@ ClippingStore::AddResult ClippingStore::addClipping(const uint16_t spineIndex, c
   return AddResult::Added;
 }
 
+bool ClippingStore::anchorClipping(const size_t index, const uint32_t startOffset, const uint32_t endOffset) {
+  if (!loaded || index >= clippingSize || startOffset > endOffset) return false;
+  Clipping& clipping = clippingRef(index);
+  if (clipping.startOffset == startOffset && clipping.endOffset == endOffset) return true;
+  clipping.startOffset = startOffset;
+  clipping.endOffset = endOffset;
+  dirty = true;
+  return saveToFile();
+}
+
 bool ClippingStore::removeClippingAt(const size_t index) {
   if (!loaded || index >= clippingSize) return false;
   if (clippingRef(index).id[0]) {

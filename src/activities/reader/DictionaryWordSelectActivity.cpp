@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <optional>
+#include <utility>
 
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
@@ -26,18 +27,14 @@ constexpr int HIGHLIGHT_PADDING_X = 2;
 constexpr int HIGHLIGHT_PADDING_Y = 1;
 constexpr int HIGHLIGHT_RADIUS = 3;
 
-std::string visibleHighlightWord(const std::string& word) {
-  if (word.size() >= 3 && static_cast<unsigned char>(word[0]) == 0xE2 && static_cast<unsigned char>(word[1]) == 0x80 &&
-      static_cast<unsigned char>(word[2]) == 0x83) {
-    return word.substr(3);
-  }
-  return word;
-}
 }  // namespace
 
 void DictionaryWordSelectActivity::onEnter() {
   Activity::onEnter();
   invalidateSelectionRegionCache();
+  // A direct lookup goes to its definition on the first loop, over the screen
+  // that asked for it; no word picker is painted.
+  if (directLookup) return;
   extractWords();
   mergeHyphenatedWords();
   if (!rows.empty()) {
@@ -72,8 +69,7 @@ void DictionaryWordSelectActivity::extractWords() {
     const size_t count = block->wordCount();
     for (size_t i = 0; i < count; ++i) {
       const std::string word = block->wordText(i);
-      const std::string cleaned =
-          highlightPhraseMode ? visibleHighlightWord(word) : Dictionary::cleanWord(word.c_str());
+      const std::string cleaned = Dictionary::cleanWord(word.c_str());
       if (cleaned.find_first_not_of(" \t\r\n") == std::string::npos) continue;
       const int16_t x = static_cast<int16_t>(line.xPos + block->wordXpos(i) + marginLeft);
       const int16_t y = static_cast<int16_t>(line.yPos + marginTop + rubyShift);
@@ -234,11 +230,6 @@ bool DictionaryWordSelectActivity::selectWordIndex(const int index) {
 }
 
 void DictionaryWordSelectActivity::cancelSelection() {
-  if (highlightPhraseMode && anchorWordIndex >= 0) {
-    anchorWordIndex = -1;
-    requestUpdate();
-    return;
-  }
   ActivityResult result;
   result.isCancelled = true;
   setResult(std::move(result));
@@ -246,10 +237,6 @@ void DictionaryWordSelectActivity::cancelSelection() {
 }
 
 void DictionaryWordSelectActivity::updateSelectionHighlight() {
-  if (highlightPhraseMode) {
-    requestUpdate();
-    return;
-  }
   if (redrawSelectionFast()) return;
   requestUpdate();
 }
@@ -407,15 +394,6 @@ void DictionaryWordSelectActivity::drawSelectionHighlight() {
     renderer.drawText(readerFontId, selectedWord.screenX, selectedWord.screenY, selectedWord.text.c_str(), false);
   };
 
-  if (highlightPhraseMode && anchorWordIndex >= 0) {
-    const int from = std::min(anchorWordIndex, wordIndex);
-    const int to = std::max(anchorWordIndex, wordIndex);
-    for (int index = from; index <= to; ++index) {
-      drawSelectedWord(words[index]);
-    }
-    return;
-  }
-
   drawSelectedWord(word);
 
   const int linkedIndex = word.continuationOf >= 0 ? word.continuationOf : word.continuationIndex;
@@ -432,42 +410,14 @@ int DictionaryWordSelectActivity::selectedWordIndex() const {
   return rows[currentRow].wordIndices[currentWordInRow];
 }
 
-std::string DictionaryWordSelectActivity::buildSelectedText(const int from, const int to) const {
-  std::string text;
-  text.reserve(256);
-  for (int index = from; index <= to && text.size() < 512; ++index) {
-    std::string word = visibleHighlightWord(words[index].text);
-    const size_t first = word.find_first_not_of(" \t\r\n");
-    if (first == std::string::npos) continue;
-    const size_t last = word.find_last_not_of(" \t\r\n");
-    word = word.substr(first, last - first + 1);
-    if (!text.empty()) text.push_back(' ');
-    const size_t remaining = 512 - text.size();
-    text.append(word, 0, remaining);
-  }
-  return text;
-}
-
-void DictionaryWordSelectActivity::confirmHighlightSelection() {
-  const int wordIndex = selectedWordIndex();
-  if (wordIndex < 0) return;
-  if (anchorWordIndex < 0) {
-    anchorWordIndex = wordIndex;
-    requestUpdate();
-    return;
-  }
-
-  const int from = std::min(anchorWordIndex, wordIndex);
-  const int to = std::max(anchorWordIndex, wordIndex);
-  setResult(HighlightResult{buildSelectedText(from, to), static_cast<uint16_t>(from), static_cast<uint16_t>(to)});
-  finish();
-}
-
 void DictionaryWordSelectActivity::lookupSelectedWord() {
   if (rows.empty()) return;
   const int wordIndex = rows[currentRow].wordIndices[currentWordInRow];
-  const std::string query = words[wordIndex].lookupText.empty() ? Dictionary::cleanWord(words[wordIndex].text.c_str())
-                                                                : words[wordIndex].lookupText;
+  lookUp(words[wordIndex].lookupText.empty() ? Dictionary::cleanWord(words[wordIndex].text.c_str())
+                                             : words[wordIndex].lookupText);
+}
+
+void DictionaryWordSelectActivity::lookUp(const std::string& query) {
   freeSelectionRegionCache();
   if (auto* fcm = renderer.getFontCacheManager()) {
     fcm->clearCache();
@@ -476,7 +426,7 @@ void DictionaryWordSelectActivity::lookupSelectedWord() {
     GUI.drawPopup(renderer, tr(STR_LOOKUP_EMPTY_PAGE));
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     delay(700);
-    requestUpdate();
+    finishDirectLookupOrRepaint();
     return;
   }
 
@@ -498,10 +448,13 @@ void DictionaryWordSelectActivity::lookupSelectedWord() {
     GUI.drawPopup(renderer, I18N.get(message));
   });
   // A short Back from the definition (or the suggestions) returns here to pick
-  // another word; a long Back returns to the book.
+  // another word; a long Back returns to the book. A direct lookup hands either
+  // answer to the screen that asked for it.
   const auto onChildDone = [this](const ActivityResult& result) {
-    if (result.isCancelled) {
-      setResult(ActivityResult{});
+    if (result.isCancelled || directLookup) {
+      ActivityResult forwarded;
+      forwarded.isCancelled = result.isCancelled;
+      setResult(std::move(forwarded));
       finish();
       return;
     }
@@ -522,26 +475,36 @@ void DictionaryWordSelectActivity::lookupSelectedWord() {
   GUI.drawPopup(renderer, I18N.get(outcome.message));
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   delay(900);
-  requestUpdate();
+  finishDirectLookupOrRepaint();
+}
+
+void DictionaryWordSelectActivity::finishDirectLookupOrRepaint() {
+  if (!directLookup) {
+    requestUpdate();
+    return;
+  }
+  ActivityResult result;
+  result.isCancelled = true;
+  setResult(std::move(result));
+  finish();
 }
 
 void DictionaryWordSelectActivity::loop() {
+  if (directLookup) {
+    if (!directQuery.empty()) lookUp(std::exchange(directQuery, std::string()));
+    return;
+  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back) || mappedInput.wasBackGesture()) {
     cancelSelection();
     return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    if (highlightPhraseMode) {
-      confirmHighlightSelection();
-    } else {
-      lookupSelectedWord();
-    }
+    lookupSelectedWord();
     return;
   }
 
   // Touch (upstream): a touch-down moves the highlight to the touched word
-  // (differential repaint); a tap on a word selects and acts on it in one go
-  // (lookup, or anchor/end of a highlight selection).
+  // (differential repaint); a tap on a word selects and looks it up.
   int tx = 0;
   int ty = 0;
   if (!rows.empty() && mappedInput.wasScreenTouchDown(tx, ty)) {
@@ -555,11 +518,7 @@ void DictionaryWordSelectActivity::loop() {
     if (hit >= 0) {
       haptic_feedback::touchAction();
       selectWordIndex(hit);
-      if (highlightPhraseMode) {
-        confirmHighlightSelection();
-      } else {
-        lookupSelectedWord();
-      }
+      lookupSelectedWord();
     }
     return;
   }
@@ -611,16 +570,11 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
                       false);
   }
 
-  const char* confirmLabel =
-      highlightPhraseMode ? I18N.get(anchorWordIndex < 0 ? StrId::STR_HIGHLIGHT_START : StrId::STR_SAVE_HIGHLIGHT)
-                          : tr(STR_SELECT);
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), confirmLabel, tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   GUI.drawSideButtonHints(renderer, tr(STR_DIR_UP), tr(STR_DIR_DOWN));
 
-  if (!highlightPhraseMode) {
-    storeSelectionBaseRegions();
-  }
+  storeSelectionBaseRegions();
   prewarmCurrentSelectionText();
   drawSelectionHighlight();
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);

@@ -49,12 +49,6 @@ struct BookmarkResult {
   int bookmarkIndex = -1;
 };
 
-struct HighlightResult {
-  std::string text;
-  uint16_t startWordIndex = 0;
-  uint16_t endWordIndex = 0;
-};
-
 struct SyncResult {
   int spineIndex = 0;
   int page = 0;
@@ -132,8 +126,8 @@ struct FlashcardSessionResult {
 
 using ResultVariant =
     std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, IntervalResult,
-                 PageResult, BookmarkResult, HighlightResult, SyncResult, ClippingResult, ProgressChangeResult,
-                 NetworkModeResult, FootnoteResult, FilePathResult, FlashcardSessionResult, WikiLinkResult>;
+                 PageResult, BookmarkResult, SyncResult, ClippingResult, ProgressChangeResult, NetworkModeResult,
+                 FootnoteResult, FilePathResult, FlashcardSessionResult, WikiLinkResult>;
 
 struct ActivityResult {
   bool isCancelled = false;
