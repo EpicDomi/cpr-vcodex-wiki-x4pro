@@ -122,58 +122,39 @@ std::vector<StrId> buildUiThemeValues() {
   return values;
 }
 
-// Reader font size: the options are the point sizes the active family actually
-// ships (upstream's fontPointSize model, see ReaderFontSizes.h), so this row is
-// rebuilt whenever the lists are rebuilt (family changes included).
-SettingInfo buildReaderFontSizeSetting(const SdCardFontRegistry* registry) {
-  const std::vector<uint8_t> sizes = readerFontPointSizes(registry, SETTINGS.sdFontFamilyName);
+// Tabs follow CrossPoint's settings groups (plus our Apps tab). Only the open
+// tab's (or page's) rows exist at a time.
+// Seven text tabs do not fit a portrait screen, so CrossPoint's Library group
+// is a page in the Reader tab.
+enum Tab : int { TAB_DISPLAY, TAB_READER, TAB_CONTROLS, TAB_NETWORK, TAB_APPS, TAB_SYSTEM };
 
-  // "pt" is deliberately not translated (matches TextSettingsActivity).
-  std::vector<std::string> labels;
-  labels.reserve(sizes.size());
-  for (const uint8_t pt : sizes) {
-    labels.push_back(std::to_string(pt) + " pt");
-  }
-
-  SettingInfo s;
-  s.nameId = StrId::STR_FONT_SIZE;
-  s.type = SettingType::ENUM;
-  s.enumStringValues = std::move(labels);
-  s.valueGetter = [sizes]() -> uint8_t {
-    const uint8_t pt = snapToNearestPointSize(sizes, SETTINGS.fontPointSize);
-    for (int i = 0; i < static_cast<int>(sizes.size()); i++) {
-      if (sizes[i] == pt) return static_cast<uint8_t>(i);
-    }
-    return 0;
-  };
-  s.valueSetter = [sizes](uint8_t v) {
-    if (v < sizes.size()) SETTINGS.fontPointSize = sizes[v];
-  };
-  return s;
+void addSleepScreenRows(std::vector<SettingInfo>& v) {
+  v.push_back(SettingInfo::Enum(StrId::STR_SLEEP_SCREEN, &CrossPointSettings::sleepScreen, buildSleepScreenValues()));
+  v.push_back(SettingInfo::Enum(StrId::STR_SLEEP_COVER_MODE, &CrossPointSettings::sleepScreenCoverMode,
+                                {StrId::STR_FIT, StrId::STR_CROP}));
+  v.push_back(SettingInfo::Enum(StrId::STR_SLEEP_COVER_FILTER, &CrossPointSettings::sleepScreenCoverFilter,
+                                {StrId::STR_NONE_OPT, StrId::STR_FILTER_CONTRAST, StrId::STR_INVERTED}));
+  v.push_back(SettingInfo::Toggle(StrId::STR_CLEAN_SLEEP_REFRESH, &CrossPointSettings::cleanSleepRefresh));
+  v.push_back(SettingInfo::Enum(StrId::STR_QUICK_RESUME_TIMEOUT, &CrossPointSettings::quickResumeSleepScreen,
+                                {StrId::STR_STATE_OFF, StrId::STR_STATE_ON}));
 }
 
-std::vector<SettingInfo> buildDisplaySettings() {
-  std::vector<SettingInfo> v = {
-      SettingInfo::Enum(StrId::STR_SLEEP_SCREEN, &CrossPointSettings::sleepScreen, buildSleepScreenValues()),
-      SettingInfo::Enum(StrId::STR_SLEEP_COVER_MODE, &CrossPointSettings::sleepScreenCoverMode,
-                        {StrId::STR_FIT, StrId::STR_CROP}),
-      SettingInfo::Enum(StrId::STR_SLEEP_COVER_FILTER, &CrossPointSettings::sleepScreenCoverFilter,
-                        {StrId::STR_NONE_OPT, StrId::STR_FILTER_CONTRAST, StrId::STR_INVERTED}),
-      SettingInfo::Toggle(StrId::STR_CLEAN_SLEEP_REFRESH, &CrossPointSettings::cleanSleepRefresh),
-      SettingInfo::Enum(StrId::STR_QUICK_RESUME_TIMEOUT, &CrossPointSettings::quickResumeSleepScreen,
-                        {StrId::STR_STATE_OFF, StrId::STR_STATE_ON}),
-      SettingInfo::Enum(StrId::STR_HIDE_BATTERY, &CrossPointSettings::hideBatteryPercentage,
-                        {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS}),
-      SettingInfo::Enum(StrId::STR_REFRESH_FREQ, &CrossPointSettings::refreshFrequency,
-                        {ReaderSettingLabels::refresh.begin(), ReaderSettingLabels::refresh.end()}),
-      SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme, buildUiThemeValues()),
-      SettingInfo::Enum(StrId::STR_HOME_BOOK_SOURCE, &CrossPointSettings::homeBookSource,
-                        {StrId::STR_RECENTS, StrId::STR_FAVORITES}),
-      SettingInfo::Toggle(StrId::STR_ANTI_GHOSTING_EXPERIMENTAL, &CrossPointSettings::antiGhostingExperimental),
-      // Dark mode = inverted output polarity everywhere (upstream's "night
-      // mode"; screenInverted aliases this field).
-      SettingInfo::Toggle(StrId::STR_DARK_MODE, &CrossPointSettings::darkMode),
-  };
+void addDisplayRows(std::vector<SettingInfo>& v) {
+  v.push_back(SettingInfo::Page(StrId::STR_SLEEP_SCREEN, SettingsPage::SleepScreen));
+  // Minutes picker (IntervalSelectionActivity), see openSleepTimeoutPicker.
+  v.push_back(SettingInfo::Value(
+      StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
+      {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1}));
+  v.push_back(SettingInfo::Enum(StrId::STR_HIDE_BATTERY, &CrossPointSettings::hideBatteryPercentage,
+                                {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS}));
+  v.push_back(SettingInfo::Enum(StrId::STR_REFRESH_FREQ, &CrossPointSettings::refreshFrequency,
+                                {ReaderSettingLabels::refresh.begin(), ReaderSettingLabels::refresh.end()}));
+  v.push_back(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme, buildUiThemeValues()));
+  v.push_back(
+      SettingInfo::Toggle(StrId::STR_ANTI_GHOSTING_EXPERIMENTAL, &CrossPointSettings::antiGhostingExperimental));
+  // Dark mode = inverted output polarity everywhere (upstream's "night mode";
+  // screenInverted aliases this field).
+  v.push_back(SettingInfo::Toggle(StrId::STR_DARK_MODE, &CrossPointSettings::darkMode));
   // The sunlight fading fix is a grayscale-waveform compensation that does not
   // apply on touch boards / the X4 Pro / X4 Classic (plain OTP waveform).
   if (!BoardConfig::hasTouch() && !BoardConfig::isX4Pro() && !BoardConfig::isX4Classic()) {
@@ -184,81 +165,80 @@ std::vector<SettingInfo> buildDisplaySettings() {
     v.push_back(SettingInfo::Toggle(StrId::STR_RESTORE_LIGHT_ON_WAKE, &CrossPointSettings::frontlightRestoreOnWake));
   }
 #endif
-  return v;
 }
 
-std::vector<SettingInfo> buildReaderSettings(const SdCardFontRegistry* registry) {
-  std::vector<SettingInfo> v = {
-      // Upstream's tabbed Font / Size / Layout / Style screen with live preview.
-      SettingInfo::Action(StrId::STR_TEXT_SETTINGS, SettingAction::TextSettings),
-      SettingInfo::Action(StrId::STR_MANAGE_FONTS, SettingAction::DownloadFonts),
-      // Font family opens the fork's picker (built-in + SD families), see runAction.
-      SettingInfo::Enum(StrId::STR_FONT_FAMILY, &CrossPointSettings::fontFamily,
-                        {StrId::STR_BOOKERLY, StrId::STR_NOTO_SANS}),
-      buildReaderFontSizeSetting(registry),
-      SettingInfo::StaticEnum(StrId::STR_LINE_SPACING, &CrossPointSettings::lineSpacing, LINE_SPACING_IDS),
-      SettingInfo::Value(StrId::STR_SCREEN_MARGIN, &CrossPointSettings::screenMargin,
-                         {CrossPointSettings::SCREEN_MARGIN_MIN, CrossPointSettings::SCREEN_MARGIN_MAX,
-                          CrossPointSettings::SCREEN_MARGIN_STEP}),
-      SettingInfo::Enum(StrId::STR_PARA_ALIGNMENT, &CrossPointSettings::paragraphAlignment,
-                        {StrId::STR_JUSTIFY, StrId::STR_ALIGN_LEFT, StrId::STR_CENTER, StrId::STR_ALIGN_RIGHT,
-                         StrId::STR_BOOK_S_STYLE}),
-      SettingInfo::Toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle),
-      SettingInfo::Toggle(StrId::STR_HYPHENATION, &CrossPointSettings::hyphenationEnabled),
-      SettingInfo::Enum(StrId::STR_BIONIC_READING, &CrossPointSettings::bionicReading,
-                        {ReaderSettingLabels::bionic.begin(), ReaderSettingLabels::bionic.end()}),
+// Font, size, spacing, margins, alignment, hyphenation, focus reading and
+// anti-aliasing live on the Text Settings screen (with a live preview).
+void addReaderRows(std::vector<SettingInfo>& v) {
+  v.push_back(SettingInfo::Action(StrId::STR_TEXT_SETTINGS, SettingAction::TextSettings));
+  v.push_back(SettingInfo::Action(StrId::STR_MANAGE_FONTS, SettingAction::DownloadFonts));
+  v.push_back(SettingInfo::Page(StrId::STR_LIBRARY, SettingsPage::Library));
+  v.push_back(
       SettingInfo::Enum(StrId::STR_ORIENTATION, &CrossPointSettings::orientation,
-                        {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW}),
-      SettingInfo::Toggle(StrId::STR_EXTRA_SPACING, &CrossPointSettings::extraParagraphSpacing),
-      SettingInfo::Toggle(StrId::STR_FORCE_PARAGRAPH_INDENTS, &CrossPointSettings::forceParagraphIndents),
-      SettingInfo::Value(StrId::STR_PARAGRAPH_INDENTATION, &CrossPointSettings::paragraphIndentSpaces, {0, 5, 1}),
-      SettingInfo::Value(StrId::STR_WORD_SPACING, &CrossPointSettings::wordSpacing,
-                         {CrossPointSettings::WORD_SPACING_MIN, CrossPointSettings::WORD_SPACING_MAX,
-                          CrossPointSettings::WORD_SPACING_STEP}),
-      SettingInfo::Enum(StrId::STR_CHARACTER_SPACING, &CrossPointSettings::characterSpacing,
-                        {StrId::STR_SPACING_MINUS_2, StrId::STR_SPACING_MINUS_1, StrId::STR_SPACING_ZERO,
-                         StrId::STR_SPACING_PLUS_1, StrId::STR_SPACING_PLUS_2}),
-      SettingInfo::Toggle(StrId::STR_TEXT_AA, &CrossPointSettings::textAntiAliasing),
-      SettingInfo::Enum(StrId::STR_TEXT_DARKNESS, &CrossPointSettings::textDarkness,
-                        {StrId::STR_NORMAL, StrId::STR_LEGACY_BW, StrId::STR_DARK, StrId::STR_EXTRA_DARK}),
-      SettingInfo::Enum(StrId::STR_READER_REFRESH_MODE, &CrossPointSettings::readerRefreshMode,
-                        {StrId::STR_REFRESH_MODE_AUTO, StrId::STR_REFRESH_MODE_FAST, StrId::STR_REFRESH_MODE_HALF,
-                         StrId::STR_REFRESH_MODE_FULL}),
-      SettingInfo::Enum(StrId::STR_IMAGES, &CrossPointSettings::imageRendering,
-                        {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER, StrId::STR_IMAGES_SUPPRESS,
-                         StrId::STR_IMAGES_DISPLAY_BW}),
-  };
+                        {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW}));
+  v.push_back(SettingInfo::Toggle(StrId::STR_FORCE_PARAGRAPH_INDENTS, &CrossPointSettings::forceParagraphIndents));
+  v.push_back(SettingInfo::Enum(StrId::STR_TEXT_DARKNESS, &CrossPointSettings::textDarkness,
+                                {StrId::STR_NORMAL, StrId::STR_LEGACY_BW, StrId::STR_DARK, StrId::STR_EXTRA_DARK}));
+  v.push_back(SettingInfo::Enum(StrId::STR_READER_REFRESH_MODE, &CrossPointSettings::readerRefreshMode,
+                                {StrId::STR_REFRESH_MODE_AUTO, StrId::STR_REFRESH_MODE_FAST,
+                                 StrId::STR_REFRESH_MODE_HALF, StrId::STR_REFRESH_MODE_FULL}));
+  v.push_back(SettingInfo::Enum(StrId::STR_IMAGES, &CrossPointSettings::imageRendering,
+                                {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER, StrId::STR_IMAGES_SUPPRESS,
+                                 StrId::STR_IMAGES_DISPLAY_BW}));
   // No dictionary row here: the dictionary picker lives in the Dictionary app
   // (and in the web settings).
   v.push_back(SettingInfo::Enum(StrId::STR_READER_MENU_STYLE, &CrossPointSettings::readerMenuStyle,
                                 {StrId::STR_MENU_STYLE_LIST, StrId::STR_MENU_STYLE_TOOLBAR}));
   v.push_back(SettingInfo::Action(StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar));
-  return v;
+  v.push_back(SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache));
 }
 
-std::vector<SettingInfo> buildControlsSettings() {
-  std::vector<SettingInfo> v;
+void addTouchRows(std::vector<SettingInfo>& v) {
+  v.push_back(SettingInfo::Toggle(StrId::STR_TOUCH_READER_CONTROLS, &CrossPointSettings::touchReaderControls));
+  v.push_back(SettingInfo::Enum(StrId::STR_NEXT_PAGE_GESTURE, &CrossPointSettings::pageTurnGesture,
+                                {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
+                                 StrId::STR_INVERTED_TAP, StrId::STR_DISABLED}));
+  v.push_back(SettingInfo::Enum(StrId::STR_PREV_PAGE_GESTURE, &CrossPointSettings::previousPageGesture,
+                                {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
+                                 StrId::STR_INVERTED_TAP, StrId::STR_DISABLED}));
+  // Fork: page-turn swipe direction.
+  v.push_back(SettingInfo::Enum(StrId::STR_PAGE_SWIPE_DIRECTION, &CrossPointSettings::pageSwipeVertical,
+                                {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
+  // Fork: which edge the Back swipe starts from, everywhere.
+  v.push_back(SettingInfo::Enum(StrId::STR_BACK_SWIPE, &CrossPointSettings::backGestureEdge,
+                                {StrId::STR_FROM_LEFT_EDGE, StrId::STR_FROM_RIGHT_EDGE, StrId::STR_STATE_OFF}));
+  // Fork: reader light control by sliding along the screen edge.
+  if (Frontlight.present()) {
+    v.push_back(SettingInfo::Toggle(StrId::STR_EDGE_SLIDE_LIGHT, &CrossPointSettings::readerEdgeLightSlide));
+  }
+}
+
+void addPowerButtonRows(std::vector<SettingInfo>& v) {
+  v.push_back(buildShortPowerButtonSetting());
+  v.push_back(SettingInfo::Enum(StrId::STR_LONG_PWR_BTN, &CrossPointSettings::longPwrBtn,
+                                {StrId::STR_SLEEP, StrId::STR_READING_STATS}));
+  if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES) {
+    v.push_back(SettingInfo::Toggle(StrId::STR_PWR_BTN_FOOTNOTE_BACK, &CrossPointSettings::pwrBtnFootnoteBack));
+  }
+  // Fork: double-click the power button to toggle the light.
+  if (Frontlight.present() && BoardConfig::isX4Pro()) {
+    v.push_back(SettingInfo::Toggle(StrId::STR_DBL_CLICK_PWR_LIGHT, &CrossPointSettings::doubleClickPwrLight));
+  }
+}
+
+void addControlsRows(std::vector<SettingInfo>& v) {
   if (!BoardConfig::hasTouch()) {
     v.push_back(SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
   }
   v.push_back(SettingInfo::Enum(
       StrId::STR_SIDE_BTN_LAYOUT, &CrossPointSettings::sideButtonLayout,
       {StrId::STR_PREV_NEXT, StrId::STR_NEXT_PREV, StrId::STR_DISABLED, StrId::STR_NEXT_NEXT, StrId::STR_PREV_PREV}));
+  // Fork: per-gesture actions for the side buttons in a book.
+  v.push_back(SettingInfo::Action(StrId::STR_SIDE_BTN_ACTIONS, SettingAction::SideButtons));
   if (BoardConfig::hasTouch()) {
-    v.push_back(SettingInfo::Toggle(StrId::STR_TOUCH_READER_CONTROLS, &CrossPointSettings::touchReaderControls));
-    v.push_back(SettingInfo::Enum(StrId::STR_NEXT_PAGE_GESTURE, &CrossPointSettings::pageTurnGesture,
-                                  {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
-                                   StrId::STR_INVERTED_TAP, StrId::STR_DISABLED}));
-    v.push_back(SettingInfo::Enum(StrId::STR_PREV_PAGE_GESTURE, &CrossPointSettings::previousPageGesture,
-                                  {StrId::STR_TAP_AND_SWIPE, StrId::STR_TAP_ONLY, StrId::STR_SWIPE_ONLY,
-                                   StrId::STR_INVERTED_TAP, StrId::STR_DISABLED}));
-    // Fork: page-turn swipe direction.
-    v.push_back(SettingInfo::Enum(StrId::STR_PAGE_SWIPE_DIRECTION, &CrossPointSettings::pageSwipeVertical,
-                                  {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
-    // Fork: which edge the Back swipe starts from, everywhere.
-    v.push_back(SettingInfo::Enum(StrId::STR_BACK_SWIPE, &CrossPointSettings::backGestureEdge,
-                                  {StrId::STR_FROM_LEFT_EDGE, StrId::STR_FROM_RIGHT_EDGE, StrId::STR_STATE_OFF}));
+    v.push_back(SettingInfo::Page(StrId::STR_TOUCH_GESTURES, SettingsPage::Touch));
   }
+  v.push_back(SettingInfo::Page(StrId::STR_POWER_BUTTON, SettingsPage::PowerButton));
   // The reader-menu gesture choice only makes sense where the menu stays
   // reachable without the tap and the bottom edge is free (the capacitive
   // Home key); everywhere else the setting stays at its Tap default.
@@ -275,12 +255,6 @@ std::vector<SettingInfo> buildControlsSettings() {
                                 {StrId::STR_LONG_PRESS_BEHAVIOR_OFF, StrId::STR_LONG_PRESS_BEHAVIOR_SKIP,
                                  StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION}));
   v.push_back(buildLongPressMenuSetting());
-  v.push_back(buildShortPowerButtonSetting());
-  v.push_back(SettingInfo::Enum(StrId::STR_LONG_PWR_BTN, &CrossPointSettings::longPwrBtn,
-                                {StrId::STR_SLEEP, StrId::STR_READING_STATS}));
-  if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES) {
-    v.push_back(SettingInfo::Toggle(StrId::STR_PWR_BTN_FOOTNOTE_BACK, &CrossPointSettings::pwrBtnFootnoteBack));
-  }
   if (!BoardConfig::hasTouch()) {
     v.push_back(
         SettingInfo::Toggle(StrId::STR_BACK_SHORT_TO_FILE_BROWSER, &CrossPointSettings::backShortToFileBrowser));
@@ -295,63 +269,47 @@ std::vector<SettingInfo> buildControlsSettings() {
     v.push_back(SettingInfo::Enum(StrId::STR_HAPTIC_INTENSITY, &CrossPointSettings::hapticIntensity,
                                   {StrId::STR_HAPTIC_LOW, StrId::STR_HAPTIC_MEDIUM, StrId::STR_HAPTIC_HIGH}));
   }
-  // Fork: per-gesture actions for the side buttons in a book.
-  v.push_back(SettingInfo::Action(StrId::STR_SIDE_BTN_ACTIONS, SettingAction::SideButtons));
-  // Fork: reader light controls (src/fork/ReaderLightControls), and the
-  // double-click toggle that upstream only exposes in the web settings.
-  if (Frontlight.present()) {
-    if (BoardConfig::hasTouch()) {
-      v.push_back(SettingInfo::Toggle(StrId::STR_EDGE_SLIDE_LIGHT, &CrossPointSettings::readerEdgeLightSlide));
-    }
-    if (BoardConfig::isX4Pro()) {
-      v.push_back(SettingInfo::Toggle(StrId::STR_DBL_CLICK_PWR_LIGHT, &CrossPointSettings::doubleClickPwrLight));
-    }
-  }
-  return v;
 }
 
-std::vector<SettingInfo> buildSystemSettings() {
-  std::vector<SettingInfo> v = {
-      // Minutes picker (IntervalSelectionActivity), see openSleepTimeoutPicker.
-      SettingInfo::Value(
-          StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
-          {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1}),
-      SettingInfo::Toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles),
-      SettingInfo::Toggle(StrId::STR_HIDE_FILE_EXTENSION, &CrossPointSettings::hideFileExtension),
-      SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata),
-      SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents),
-      SettingInfo::Action(StrId::STR_WIFI_NETWORKS, SettingAction::Network),
-      SettingInfo::Action(StrId::STR_KOREADER_SYNC, SettingAction::KOReaderSync),
-      SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser),
-      SettingInfo::Action(StrId::STR_CLEAR_READING_CACHE, SettingAction::ClearCache),
-      // OTA fetches this board's own release asset (see OtaUpdater); boards whose
-      // asset isn't published yet just report no update available.
-      SettingInfo::Action(StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates),
-      SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate),
-      SettingInfo::Action(StrId::STR_LANGUAGE, SettingAction::Language),
-      SettingInfo::Action(StrId::STR_KEYBOARD_LAYOUTS, SettingAction::KeyboardLayouts),
-      SettingInfo::Action(StrId::STR_CLOCK, SettingAction::ClockSettings),
-      SettingInfo::Action(StrId::STR_PLUGINS, SettingAction::Plugins),
-      // Fork diagnostic (src/fork/PerfLogWriter).
-      SettingInfo::Toggle(StrId::STR_TIMING_LOG, &CrossPointSettings::timingLog),
-      SettingInfo::Action(StrId::STR_ABOUT, SettingAction::About),
-  };
+void addLibraryRows(std::vector<SettingInfo>& v) {
+  v.push_back(SettingInfo::Enum(StrId::STR_HOME_BOOK_SOURCE, &CrossPointSettings::homeBookSource,
+                                {StrId::STR_RECENTS, StrId::STR_FAVORITES}));
+  v.push_back(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata));
+  v.push_back(
+      SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents));
+  v.push_back(SettingInfo::Toggle(StrId::STR_MOVE_COMPLETED_BOOKS, &CrossPointSettings::moveCompletedBooks));
+  v.push_back(SettingInfo::Toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles));
+  v.push_back(SettingInfo::Toggle(StrId::STR_HIDE_FILE_EXTENSION, &CrossPointSettings::hideFileExtension));
+}
+
+void addNetworkRows(std::vector<SettingInfo>& v) {
+  v.push_back(SettingInfo::Action(StrId::STR_WIFI_NETWORKS, SettingAction::Network));
   if (bleturner::status().compiledIn) {
-    const auto wifi =
-        std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_WIFI_NETWORKS; });
-    v.insert(wifi == v.end() ? v.end() : wifi + 1,
-             SettingInfo::Action(StrId::STR_BT_PAGE_TURNER, SettingAction::Bluetooth));
+    v.push_back(SettingInfo::Action(StrId::STR_BT_PAGE_TURNER, SettingAction::Bluetooth));
   }
-  return v;
+  v.push_back(SettingInfo::Action(StrId::STR_KOREADER_SYNC, SettingAction::KOReaderSync));
+  v.push_back(SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser));
+  v.push_back(SettingInfo::Action(StrId::STR_PLUGINS, SettingAction::Plugins));
 }
 
-// Fork: the Apps tab. On X3 with a synced RTC, the Sync Day action becomes a
-// clock sync and Display Day becomes a date/time mode picker.
-std::vector<SettingInfo> buildAppSettings() {
+void addSystemRows(std::vector<SettingInfo>& v) {
+  // Language leads so a user stuck in an unfamiliar language finds it first.
+  v.push_back(SettingInfo::Action(StrId::STR_LANGUAGE, SettingAction::Language));
+  v.push_back(SettingInfo::Action(StrId::STR_KEYBOARD_LAYOUTS, SettingAction::KeyboardLayouts));
+  v.push_back(SettingInfo::Action(StrId::STR_CLOCK, SettingAction::ClockSettings));
+  // OTA fetches this board's own release asset (see OtaUpdater); boards whose
+  // asset isn't published yet just report no update available.
+  v.push_back(SettingInfo::Action(StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates));
+  v.push_back(SettingInfo::Action(StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate));
+  // Fork diagnostic (src/fork/PerfLogWriter).
+  v.push_back(SettingInfo::Toggle(StrId::STR_TIMING_LOG, &CrossPointSettings::timingLog));
+  v.push_back(SettingInfo::Action(StrId::STR_ABOUT, SettingAction::About));
+}
+
+// Fork: on X3 with a synced RTC, the Sync Day action becomes a clock sync and
+// Display Day becomes a date/time mode picker.
+void addSyncDayRows(std::vector<SettingInfo>& v) {
   const bool rtcClockActive = SETTINGS.isHardwareRtcAutoDayClockActive();
-  std::vector<SettingInfo> v;
-  v.reserve(48);
-  v.push_back(SettingInfo::Section(StrId::STR_SYNC_DAY));
   if (rtcClockActive) {
     v.push_back(SettingInfo::Action(StrId::STR_CLOCK_SYNC_NOW, SettingAction::ClockSync));
   } else {
@@ -375,8 +333,9 @@ std::vector<SettingInfo> buildAppSettings() {
   v.push_back(SettingInfo::Enum(
       StrId::STR_DATE_FORMAT, &CrossPointSettings::dateFormat,
       {StrId::STR_DATE_FORMAT_DD_MM_YYYY, StrId::STR_DATE_FORMAT_MM_DD_YYYY, StrId::STR_DATE_FORMAT_YYYY_MM_DD}));
+}
 
-  v.push_back(SettingInfo::Section(StrId::STR_READING_STATS));
+void addReadingStatsRows(std::vector<SettingInfo>& v) {
   v.push_back(SettingInfo::Action(StrId::STR_READING_STATS, SettingAction::ReadingStats));
   v.push_back(SettingInfo::Enum(StrId::STR_DAILY_GOAL, &CrossPointSettings::dailyGoalTarget,
                                 {StrId::STR_MIN_15, StrId::STR_MIN_30, StrId::STR_MIN_45, StrId::STR_MIN_60}));
@@ -385,28 +344,22 @@ std::vector<SettingInfo> buildAppSettings() {
       {StrId::STR_STATE_OFF, StrId::STR_NUM_1, StrId::STR_NUM_7, StrId::STR_NUM_14, StrId::STR_NUM_21}));
   v.push_back(SettingInfo::Action(StrId::STR_CLEAR_READING_STATS_BACKUPS, SettingAction::ClearReadingStatsBackups));
   v.push_back(SettingInfo::Toggle(StrId::STR_SHOW_AFTER_READING, &CrossPointSettings::showStatsAfterReading));
-  v.push_back(SettingInfo::Toggle(StrId::STR_MOVE_COMPLETED_BOOKS, &CrossPointSettings::moveCompletedBooks));
   v.push_back(SettingInfo::Action(StrId::STR_RESET_READING_STATS, SettingAction::ResetReadingStats));
   v.push_back(SettingInfo::Action(StrId::STR_EXPORT_READING_STATS, SettingAction::ExportReadingStats));
   v.push_back(SettingInfo::Action(StrId::STR_IMPORT_READING_STATS, SettingAction::ImportReadingStats));
   v.push_back(SettingInfo::Action(StrId::STR_READING_HEATMAP, SettingAction::ReadingHeatmap));
   v.push_back(SettingInfo::Action(StrId::STR_READING_PROFILE, SettingAction::ReadingProfile));
+}
 
-  v.push_back(SettingInfo::Section(StrId::STR_ACHIEVEMENTS));
+void addAchievementRows(std::vector<SettingInfo>& v) {
   v.push_back(SettingInfo::Action(StrId::STR_ACHIEVEMENTS, SettingAction::Achievements));
   v.push_back(SettingInfo::Toggle(StrId::STR_ENABLE_ACHIEVEMENTS, &CrossPointSettings::achievementsEnabled));
   v.push_back(SettingInfo::Toggle(StrId::STR_ACHIEVEMENT_POPUPS, &CrossPointSettings::achievementPopups));
   v.push_back(SettingInfo::Action(StrId::STR_RESET_ACHIEVEMENTS, SettingAction::ResetAchievements));
   v.push_back(SettingInfo::Action(StrId::STR_SYNC_WITH_PREV_STATS, SettingAction::SyncAchievementsFromStats));
+}
 
-  v.push_back(SettingInfo::Section(StrId::STR_APPS));
-  v.push_back(SettingInfo::Action(StrId::STR_HIGHLIGHTS, SettingAction::Bookmarks));
-  v.push_back(SettingInfo::Action(StrId::STR_FAVORITES, SettingAction::Favorites));
-  v.push_back(SettingInfo::Action(StrId::STR_SCREEN_CLEAN, SettingAction::ScreenClean));
-  v.push_back(SettingInfo::Action(StrId::STR_SLEEP, SettingAction::SleepApp));
-  v.push_back(SettingInfo::Action(StrId::STR_IF_FOUND_RETURN_ME, SettingAction::IfFound));
-
-  v.push_back(SettingInfo::Section(StrId::STR_FLASHCARDS));
+void addFlashcardRows(std::vector<SettingInfo>& v) {
   v.push_back(SettingInfo::Action(StrId::STR_FLASHCARDS, SettingAction::Flashcards));
   v.push_back(
       SettingInfo::Enum(StrId::STR_STUDY_MODE, &CrossPointSettings::flashcardStudyMode,
@@ -414,10 +367,11 @@ std::vector<SettingInfo> buildAppSettings() {
   v.push_back(
       SettingInfo::Enum(StrId::STR_SESSION_SIZE, &CrossPointSettings::flashcardSessionSize,
                         {StrId::STR_NUM_10, StrId::STR_NUM_20, StrId::STR_NUM_30, StrId::STR_NUM_50, StrId::STR_ALL}));
+}
 
-  // Fork: the wiki reader's own settings (the wiki home screen's "Wiki
-  // settings" row opens Settings here).
-  v.push_back(SettingInfo::Section(StrId::STR_WIKI));
+// Fork: the wiki reader's own settings (the wiki home screen's "Wiki
+// settings" row opens Settings on this page).
+void addWikiRows(std::vector<SettingInfo>& v) {
   v.push_back(
       SettingInfo::Enum(StrId::STR_WIKI_ORIENTATION, &CrossPointSettings::wikiOrientation,
                         {StrId::STR_PORTRAIT, StrId::STR_LANDSCAPE_CW, StrId::STR_INVERTED, StrId::STR_LANDSCAPE_CCW}));
@@ -426,12 +380,95 @@ std::vector<SettingInfo> buildAppSettings() {
                                   {StrId::STR_SWIPE_HORIZONTAL, StrId::STR_SWIPE_VERTICAL}));
     v.push_back(SettingInfo::Toggle(StrId::STR_WIKI_EDGE_BACK, &CrossPointSettings::wikiEdgeBack));
   }
+}
 
-  v.push_back(SettingInfo::Section(StrId::STR_SHORTCUTS_SECTION));
+void addShortcutRows(std::vector<SettingInfo>& v) {
   v.push_back(SettingInfo::Action(StrId::STR_SHORTCUT_LOCATION, SettingAction::ShortcutLocation));
   v.push_back(SettingInfo::Action(StrId::STR_SHORTCUT_VISIBILITY, SettingAction::ShortcutVisibility));
   v.push_back(SettingInfo::Action(StrId::STR_ORDER_HOME_SHORTCUTS, SettingAction::OrderHomeShortcuts));
   v.push_back(SettingInfo::Action(StrId::STR_ORDER_APPS_SHORTCUTS, SettingAction::OrderAppsShortcuts));
+}
+
+void addAppsRows(std::vector<SettingInfo>& v) {
+  v.push_back(SettingInfo::Page(StrId::STR_SYNC_DAY, SettingsPage::SyncDay));
+  v.push_back(SettingInfo::Page(StrId::STR_READING_STATS, SettingsPage::ReadingStats));
+  v.push_back(SettingInfo::Page(StrId::STR_ACHIEVEMENTS, SettingsPage::Achievements));
+  v.push_back(SettingInfo::Page(StrId::STR_FLASHCARDS, SettingsPage::Flashcards));
+  v.push_back(SettingInfo::Page(StrId::STR_WIKI, SettingsPage::Wiki));
+  v.push_back(SettingInfo::Page(StrId::STR_SHORTCUTS_SECTION, SettingsPage::Shortcuts));
+  v.push_back(SettingInfo::Section(StrId::STR_APPS));
+  v.push_back(SettingInfo::Action(StrId::STR_HIGHLIGHTS, SettingAction::Bookmarks));
+  v.push_back(SettingInfo::Action(StrId::STR_FAVORITES, SettingAction::Favorites));
+  v.push_back(SettingInfo::Action(StrId::STR_SCREEN_CLEAN, SettingAction::ScreenClean));
+  v.push_back(SettingInfo::Action(StrId::STR_SLEEP, SettingAction::SleepApp));
+  v.push_back(SettingInfo::Action(StrId::STR_IF_FOUND_RETURN_ME, SettingAction::IfFound));
+}
+
+std::vector<SettingInfo> buildTabRows(const int tab) {
+  std::vector<SettingInfo> v;
+  v.reserve(16);
+  switch (tab) {
+    case TAB_DISPLAY:
+      addDisplayRows(v);
+      break;
+    case TAB_READER:
+      addReaderRows(v);
+      break;
+    case TAB_CONTROLS:
+      addControlsRows(v);
+      break;
+    case TAB_NETWORK:
+      addNetworkRows(v);
+      break;
+    case TAB_APPS:
+      addAppsRows(v);
+      break;
+    default:
+      addSystemRows(v);
+      break;
+  }
+  return v;
+}
+
+// A page opens from a row of its tab; its heading row carries the title.
+std::vector<SettingInfo> buildPageRows(const SettingsPage page, const StrId title) {
+  std::vector<SettingInfo> v;
+  v.reserve(12);
+  v.push_back(SettingInfo::Section(title));
+  switch (page) {
+    case SettingsPage::SleepScreen:
+      addSleepScreenRows(v);
+      break;
+    case SettingsPage::Touch:
+      addTouchRows(v);
+      break;
+    case SettingsPage::PowerButton:
+      addPowerButtonRows(v);
+      break;
+    case SettingsPage::SyncDay:
+      addSyncDayRows(v);
+      break;
+    case SettingsPage::ReadingStats:
+      addReadingStatsRows(v);
+      break;
+    case SettingsPage::Achievements:
+      addAchievementRows(v);
+      break;
+    case SettingsPage::Flashcards:
+      addFlashcardRows(v);
+      break;
+    case SettingsPage::Wiki:
+      addWikiRows(v);
+      break;
+    case SettingsPage::Shortcuts:
+      addShortcutRows(v);
+      break;
+    case SettingsPage::Library:
+      addLibraryRows(v);
+      break;
+    case SettingsPage::None:
+      break;
+  }
   return v;
 }
 
@@ -541,6 +578,8 @@ std::string getActionValueText(const SettingInfo& setting) {
       return getShortcutOrderSettingValueText(ShortcutOrderGroup::Home);
     case SettingAction::OrderAppsShortcuts:
       return getShortcutOrderSettingValueText(ShortcutOrderGroup::Apps);
+    case SettingAction::OpenPage:
+      return "\xe2\x80\xba";  // opens a page
     // The export/import rows show the file name they act on.
     case SettingAction::ExportReadingStats:
       return getReadingStatsExportFileName();
@@ -553,20 +592,21 @@ std::string getActionValueText(const SettingInfo& setting) {
 }  // namespace
 
 SettingsActivity::SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const Start start)
-    : UiTabListActivity("Settings", renderer, mappedInput), openedAtSection_(start == Start::Wiki) {}
+    : UiTabListActivity("Settings", renderer, mappedInput), openedAtSection_(start == Start::Wiki) {
+  // Six tabs do not fit a portrait screen at a readable width; the bar slides.
+  tabMinSlotWidth = 108;
+}
 
 void SettingsActivity::rebuildSettingsLists() {
   // Pick up any fonts uploaded/deleted over the web server since the last
   // reader activity ran — otherwise the font-family picker shows a stale list.
   sdFontSystem.refreshIfDirty();
 
-  displaySettings = buildDisplaySettings();
-  readerSettings = buildReaderSettings(&sdFontSystem.registry());
-  controlsSettings = buildControlsSettings();
-  systemSettings = buildSystemSettings();
-  appSettings = buildAppSettings();
-
-  selectCategory(selectedCategoryIndex);
+  rows = page == SettingsPage::None ? buildTabRows(selectedCategoryIndex) : buildPageRows(page, pageTitle);
+  settingsCount = static_cast<int>(rows.size());
+  // Keep a remembered ring position inside the (possibly shorter) new list.
+  if (activeNav().selected > settingsCount) activeNav().selected = settingsCount;
+  rebuildRowItems();
 }
 
 void SettingsActivity::onEnter() {
@@ -575,28 +615,39 @@ void SettingsActivity::onEnter() {
   // Reset selection to first category (ring position 0, the tab bar, comes
   // from the base's per-tab nav reset)
   selectedCategoryIndex = 0;
+  page = SettingsPage::None;
   preserveQuickResumeTimeoutOn =
       SETTINGS.quickResumeSleepScreen == CrossPointSettings::QUICK_RESUME_SLEEP_SCREEN::QUICK_RESUME_AFTER_TIMEOUT;
   quickResumeTimeoutAutoEnabled = false;
   syncQuickResumeTimeoutForSleepScreen(/*sleepScreenChanged=*/true, /*quickResumeTimeoutChanged=*/false);
 
   rebuildSettingsLists();
-  if (openedAtSection_) openAtSection(StrId::STR_WIKI);
+  if (openedAtSection_) openWikiPage();
 }
 
-// Fork: open on the Apps tab with a section's heading at the top of the list
-// and its first setting selected (the wiki home screen's "Wiki settings").
-void SettingsActivity::openAtSection(const StrId section) {
-  constexpr int appsTab = categoryCount - 1;
-  for (size_t i = 0; i < appSettings.size(); i++) {
-    if (appSettings[i].type != SettingType::SECTION || appSettings[i].nameId != section) continue;
-    selectCategory(appsTab);
-    activeNav().top = static_cast<int>(i);
-    // Ring position = row + 1; the first setting is the row after the heading.
-    activeNav().requestSelection(static_cast<int>(i) + 2);
-    requestUpdate();
-    return;
-  }
+// Fork: open on the Apps tab's Wiki page (the wiki home screen's "Wiki settings").
+void SettingsActivity::openWikiPage() {
+  selectCategory(TAB_APPS);
+  openPage(SettingsPage::Wiki, StrId::STR_WIKI);
+}
+
+void SettingsActivity::openPage(const SettingsPage target, const StrId title) {
+  pageReturnRing = ringPos();
+  pageReturnTop = activeNav().top;
+  page = target;
+  pageTitle = title;
+  rebuildSettingsLists();
+  activeNav().top = 0;
+  activeNav().requestSelection(firstSelectableRing());
+  requestUpdate();
+}
+
+void SettingsActivity::closePage() {
+  page = SettingsPage::None;
+  rebuildSettingsLists();
+  activeNav().top = pageReturnTop;
+  activeNav().requestSelection(pageReturnRing);
+  requestUpdate();
 }
 
 void SettingsActivity::onExit() {
@@ -607,27 +658,8 @@ void SettingsActivity::onExit() {
 
 void SettingsActivity::selectCategory(const int categoryIndex) {
   selectedCategoryIndex = categoryIndex;
-  switch (selectedCategoryIndex) {
-    case 0:
-      currentSettings = &displaySettings;
-      break;
-    case 1:
-      currentSettings = &readerSettings;
-      break;
-    case 2:
-      currentSettings = &controlsSettings;
-      break;
-    case 3:
-      currentSettings = &systemSettings;
-      break;
-    default:
-      currentSettings = &appSettings;
-      break;
-  }
-  settingsCount = static_cast<int>(currentSettings->size());
-  // Keep a remembered ring position inside the (possibly shorter) new list.
-  if (activeNav().selected > settingsCount) activeNav().selected = settingsCount;
-  rebuildRowItems();
+  page = SettingsPage::None;
+  rebuildSettingsLists();
 }
 
 // Rebuilds rowValues_/rowItems_ (label + actionValue) for *currentSettings.
@@ -757,8 +789,10 @@ bool SettingsActivity::handleButtons() {
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    // Opened at a section from elsewhere (the wiki): Back goes straight back.
-    if (ringPos() > 0 && !openedAtSection_) {
+    // Opened at a page from elsewhere (the wiki): Back goes straight back.
+    if (page != SettingsPage::None && !openedAtSection_) {
+      closePage();
+    } else if (ringPos() > 0 && !openedAtSection_) {
       activeNav().selected = 0;
       requestUpdate();
     } else {
@@ -929,6 +963,9 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
   };
 
   switch (setting.action) {
+    case SettingAction::OpenPage:
+      openPage(setting.page, setting.nameId);
+      break;
     case SettingAction::RemapFrontButtons:
       startActivityForResult(std::make_unique<ButtonRemapActivity>(renderer, mappedInput), resultHandler);
       break;

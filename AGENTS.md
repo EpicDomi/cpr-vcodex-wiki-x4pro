@@ -101,8 +101,12 @@ detail, read only the `agent-docs/` file that applies.
 - **Settings**: values are persisted field by field in `src/JsonSettingsIO.cpp`
   (not CrossPoint's `PersistableStore`). `SettingsList.cpp`
   (`forEachBaseSetting`, CrossPoint's memory-saving form) is the single list
-  for the web settings API; the device menu is vCodex's tabbed
-  `SettingsActivity` (layout pending the owner's choice). A new setting needs
+  for the web settings API. The device menu (`SettingsActivity`) keeps
+  vCodex's tabs, laid out as CrossPoint's groups: Display, Reader, Controls,
+  Network, Apps, System. Big topics open their own page inside a tab
+  (`SettingsPage`: sleep screen, touch, power button, library, and each app);
+  only the open tab's or page's rows are built. The tab bar slides to keep the
+  active tab in view (`tabMinSlotWidth`). A new setting needs
   the field, its JSON load/save lines, a `SettingsList.cpp` entry, a device
   menu row if it belongs there, and its string in `english.yaml`.
 - **Line spacing**: CrossPoint's percentage model (`ReaderLineSpacing.h`).

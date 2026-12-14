@@ -12,8 +12,24 @@
 
 enum class SettingType { TOGGLE, ENUM, ACTION, VALUE, STRING, SECTION };
 
+// Topics big enough for their own page inside a settings tab.
+enum class SettingsPage : uint8_t {
+  None,
+  SleepScreen,
+  Touch,
+  PowerButton,
+  SyncDay,
+  ReadingStats,
+  Achievements,
+  Flashcards,
+  Wiki,
+  Shortcuts,
+  Library,
+};
+
 enum class SettingAction {
   None,
+  OpenPage,  // SettingInfo::page
   RemapFrontButtons,
   CustomiseStatusBar,
   ClockSettings,
@@ -74,10 +90,11 @@ struct SettingInfo {
   };
   ValueRange valueRange = {};
 
-  const char* key = nullptr;             // JSON API key (nullptr for ACTION types)
-  StrId category = StrId::STR_NONE_OPT;  // Category for web UI grouping
-  bool obfuscated = false;               // Save/load via base64 obfuscation (passwords)
-  bool inTextSettings = false;           // Surfaced in the Text Settings screen; hidden from the flat Reader list
+  SettingsPage page = SettingsPage::None;  // OpenPage rows
+  const char* key = nullptr;               // JSON API key (nullptr for ACTION types)
+  StrId category = StrId::STR_NONE_OPT;    // Category for web UI grouping
+  bool obfuscated = false;                 // Save/load via base64 obfuscation (passwords)
+  bool inTextSettings = false;             // Surfaced in the Text Settings screen; hidden from the flat Reader list
 
   bool webHidden = false;  // Persisted normally, but omitted from the generic Web Settings API
 
@@ -153,6 +170,13 @@ struct SettingInfo {
     return s;
   }
 
+  // A row that opens one of its tab's pages.
+  static SettingInfo Page(StrId nameId, SettingsPage page) {
+    SettingInfo s = Action(nameId, SettingAction::OpenPage);
+    s.page = page;
+    return s;
+  }
+
   // Non-interactive heading row (fork: Apps tab sections).
   static SettingInfo Section(StrId nameId) {
     SettingInfo s;
@@ -219,15 +243,19 @@ class SettingsActivity final : public UiTabListActivity {
 
   // Per-category settings: the fork's explicit on-device lists (see the .cpp),
   // filtered for board capabilities, plus device-only ACTION rows.
-  std::vector<SettingInfo> displaySettings;
-  std::vector<SettingInfo> readerSettings;
-  std::vector<SettingInfo> controlsSettings;
-  std::vector<SettingInfo> systemSettings;
-  std::vector<SettingInfo> appSettings;
-  const std::vector<SettingInfo>* currentSettings = nullptr;
+  // Rows of the open tab, or of the page opened from it; the other tabs' rows
+  // are not built (CrossPoint's memory saving).
+  std::vector<SettingInfo> rows;
+  const std::vector<SettingInfo>* currentSettings = &rows;
+  SettingsPage page = SettingsPage::None;
+  StrId pageTitle = StrId::STR_NONE_OPT;
+  int pageReturnRing = 0;  // the page row, selected again on Back
+  int pageReturnTop = 0;
+  void openPage(SettingsPage target, StrId title);
+  void closePage();
 
   bool openedAtSection_ = false;  // Start::Wiki
-  void openAtSection(StrId section);
+  void openWikiPage();
 
   bool preserveQuickResumeTimeoutOn = false;
   bool quickResumeTimeoutAutoEnabled = false;
@@ -244,9 +272,11 @@ class SettingsActivity final : public UiTabListActivity {
   std::vector<freeink::ui::ListItem> rowItems_;
   void rebuildRowItems();
 
-  static constexpr int categoryCount = 5;
-  static constexpr StrId categoryNames[categoryCount] = {
-      StrId::STR_CAT_DISPLAY, StrId::STR_CAT_READER, StrId::STR_CAT_CONTROLS, StrId::STR_CAT_SYSTEM, StrId::STR_APPS};
+  // CrossPoint's settings groups as tabs, plus Apps (order: SettingsActivity.cpp Tab).
+  static constexpr int categoryCount = 6;
+  static constexpr StrId categoryNames[categoryCount] = {StrId::STR_CAT_DISPLAY,  StrId::STR_CAT_READER,
+                                                         StrId::STR_CAT_CONTROLS, StrId::STR_CAT_NETWORK,
+                                                         StrId::STR_APPS,         StrId::STR_CAT_SYSTEM};
 
   // --- UiTabListActivity contract ---
   int listCount() const override { return settingsCount; }

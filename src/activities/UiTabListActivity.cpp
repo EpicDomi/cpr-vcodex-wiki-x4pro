@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
 
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
@@ -104,16 +105,38 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   // count is small and fixed.
   constexpr int MAX_TABS = 8;
   const int count = tabCount() < MAX_TABS ? tabCount() : MAX_TABS;
+  int first = 0;
+  int shown = count;
+  if (tabMinSlotWidth > 0 && count > 0) {
+    const int barWidth = renderer.getScreenWidth() - 2 * metrics.contentSidePadding;
+    shown = std::clamp(barWidth / tabMinSlotWidth, 1, count);
+    const int active = activeTab();
+    if (active < tabWindowFirst) tabWindowFirst = active;
+    if (active >= tabWindowFirst + shown) tabWindowFirst = active - shown + 1;
+    tabWindowFirst = std::clamp(tabWindowFirst, 0, count - shown);
+    first = tabWindowFirst;
+  }
   fui::TabItem tabs[MAX_TABS];
-  for (int i = 0; i < count; i++) {
-    tabs[i].label = tabLabel(i);
-    tabs[i].value = static_cast<int16_t>(i);
-    tabs[i].selected = activeTab() == i;
-    tabs[i].indicator = tabIndicator(i);
+  char edgeLabels[2][48];
+  for (int i = 0; i < shown; i++) {
+    const int tab = first + i;
+    const char* label = tabLabel(tab);
+    const bool moreBefore = i == 0 && first > 0;
+    const bool moreAfter = i == shown - 1 && tab < count - 1;
+    if (moreBefore || moreAfter) {
+      char* buffer = edgeLabels[i == 0 ? 0 : 1];
+      snprintf(buffer, sizeof(edgeLabels[0]), "%s%s%s", moreBefore ? "\xe2\x80\xb9 " : "", label,
+               moreAfter ? " \xe2\x80\xba" : "");
+      label = buffer;
+    }
+    tabs[i].label = label;
+    tabs[i].value = static_cast<int16_t>(tab);
+    tabs[i].selected = activeTab() == tab;
+    tabs[i].indicator = tabIndicator(tab);
   }
   fui::TabBarProps tabProps;
   tabProps.tabs = tabs;
-  tabProps.count = static_cast<uint16_t>(count);
+  tabProps.count = static_cast<uint16_t>(shown);
   tabProps.action = ACTION_TAB;
   tabProps.inputMask = fui::InputTouch;
   // Pill shape and label size are theme-driven. Lyra uses equal-width slots
