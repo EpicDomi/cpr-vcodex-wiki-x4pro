@@ -36,7 +36,7 @@ build = build.split("\n  // rowItems_", 1)[0]
 sync = lists.split("void UiListActivity::syncListViewport(", 1)[1]
 sync = "void TextSettingsActivity::syncListViewport(" + sync.split(
     "\nvoid UiListActivity::drawChrome", 1
-)[0]
+)[0].split("\nint16_t UiListActivity::", 1)[0]
 tab_bar = tabs.split("void UiTabListActivity::buildTabBar(UiScreen& screen) {", 1)[1]
 chrome = activity.split("void TextSettingsActivity::drawChrome() {", 1)[1]
 chrome = chrome.split("\nvoid TextSettingsActivity::drawFooter()", 1)[0]
@@ -111,6 +111,8 @@ namespace textsettings {
 struct UiTabListActivity {
   struct { bool touch = false; bool hasTouch() const { return touch; } } mappedInput;
   int tabPillMaxPad = 0, selected = 0;
+  int tabMinSlotWidth = 0, tabWindowFirst = 0;  // no sliding window on this screen
+  struct { int getScreenWidth() const { return 480; } } renderer;
   int tabCount() const { return 4; }
   const char* tabLabel(int index) const {
     static const char* labels[] = {"Font", "Size", "Layout", "Style"};
@@ -395,9 +397,7 @@ int main() {
       for (const auto& metrics : {LyraMetrics::values, RoundedRaffMetrics::values})
         checkStyleRowsFit(profile, orientation, metrics);
   for (const auto& profile : {BoardConfig::XTEINK_X3, BoardConfig::XTEINK_X3_UC8279, BoardConfig::XTEINK_X4,
-                              BoardConfig::XTEINK_X4_PRO, BoardConfig::XTEINK_X4_CLASSIC, BoardConfig::STICKY,
-                              BoardConfig::PAPER_MONO, BoardConfig::METALIO_EINK4, BoardConfig::EEGO_A4,
-                              BoardConfig::PICCO})
+                              BoardConfig::XTEINK_X4_PRO, BoardConfig::XTEINK_X4_CLASSIC})
     for (auto orientation : {GfxRenderer::Portrait, GfxRenderer::PortraitInverted,
                              GfxRenderer::LandscapeClockwise, GfxRenderer::LandscapeCounterClockwise})
       for (const auto& metrics : {LyraMetrics::values, RoundedRaffMetrics::values})

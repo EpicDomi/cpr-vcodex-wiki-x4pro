@@ -84,9 +84,7 @@ constexpr unsigned long bookmarkToggleMs = 700;
 // (that helper also gates power management). Overlay refresh choices are per-panel:
 // this family runs the grayscale anti-aliasing pass, so chrome painted over a
 // fresh page needs the HALF ghost-cleanup and closing re-renders the page.
-bool xteinkClassPanel() {
-  return gpio.isXteinkDevice() || BoardConfig::isX4Pro() || BoardConfig::isX4Classic() || BoardConfig::isEegoA4();
-}
+bool xteinkClassPanel() { return gpio.isXteinkDevice() || BoardConfig::isX4Pro() || BoardConfig::isX4Classic(); }
 
 constexpr int PAGE_TURN_RATES[] = {1, 1, 3, 6, 12};
 
@@ -2715,7 +2713,7 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
   pendingForceFullRefresh = false;
   const bool cleanImageBasePending = manualRefreshPending || pagesUntilFullRefresh <= 1;
   const bool needsTextGrayscale = SETTINGS.textAntiAliasing && !renderer.isDarkMode();
-  const bool needsAnyGrayscale = needsTextGrayscale || (pageHasImages && !BoardConfig::isEegoA4());
+  const bool needsAnyGrayscale = needsTextGrayscale || pageHasImages;
   const bool absoluteImageGrayscale = pageHasImages && !renderer.isDarkMode() && !gpio.deviceIsX3() &&
                                       display.getController() == HalDisplay::Controller::UC8279 &&
                                       renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Absolute).supported();
@@ -2733,15 +2731,12 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
   const bool overlapRefresh =
       tiledGrayscale && grayscale.asyncBase && !pageHasImages && !hasConfiguredRefreshMode && !manualRefreshPending;
   auto renderGrayscalePass = [&]() {
-    // A4 gray planes replace the full page, including its clipping highlights.
-    if (BoardConfig::isEegoA4()) drawClippingHighlights(*page, fontId, orientedMarginTop, orientedMarginLeft);
     if (absoluteImageGrayscale || needsTextGrayscale) {
       page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop);
     } else {
       page->renderImages(renderer, fontId, orientedMarginLeft, orientedMarginTop);
     }
-    // A4 replaces the whole frame with its gray planes, including the status bar.
-    if (absoluteImageGrayscale || BoardConfig::isEegoA4()) renderStatusBar();
+    if (absoluteImageGrayscale) renderStatusBar();
   };
 
   if (pageHasImagesNeedingDecode) {
@@ -2808,10 +2803,10 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
     const int gh = renderer.getDisplayHeight();
     const int gwBytes = renderer.getDisplayWidthBytes();
     const size_t planeBytes = static_cast<size_t>(gwBytes) * gh;
-    // A4 also redraws status-bar bitmaps in this pass; raw image writers only
-    // support a single target. Keep those pages on the existing path as well.
-    const bool dualTextPlanes = needsTextGrayscale && !pageHasImages && !BoardConfig::isEegoA4() &&
-                                grayscale.encoding == HalDisplay::GrayscaleEncoding::OverlayMasks;
+    // Raw image writers only support a single target; pages with images keep
+    // the existing path.
+    const bool dualTextPlanes =
+        needsTextGrayscale && !pageHasImages && grayscale.encoding == HalDisplay::GrayscaleEncoding::OverlayMasks;
     const auto renderTextStrip = [&](uint8_t* lsb, uint8_t* msb, int y, int rows) {
       renderer.beginTextGrayscaleStripTargets(lsb, msb, y, rows);
       renderer.clearScreen(0x00);
@@ -3053,15 +3048,9 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
     return false;
   };
 
+  // Drawn in the B/W pass only; the anti-aliasing planes add to it.
   const auto fillHighlight = [&](const int x, const int y, const int width, const int height) {
-    if (BoardConfig::isEegoA4() && renderer.getRenderMode() != GfxRenderer::BW) {
-      // Gray planes start at zero and use set bits for ink, opposite to B/W.
-      for (int py = y + (y & 1); py < y + height; py += 2) {
-        for (int px = x + (x & 1); px < x + width; px += 2) renderer.drawPixel(px, py, false);
-      }
-    } else {
-      renderer.fillRectDither(x, y, width, height, Color::LightGray);
-    }
+    renderer.fillRectDither(x, y, width, height, Color::LightGray);
   };
 
   uint16_t pageWordIndex = 0;

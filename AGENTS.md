@@ -38,8 +38,12 @@ detail, read only the `agent-docs/` file that applies.
   380 KB RAM, no PSRAM, 6.25 MB app slot); `simulator*` (host).
 - The X4 Pro is dual-core: never pass NULL spinlocks to FreeRTOS critical
   sections, keep the render task pinned, and don't assume single-core ordering.
-- Code for other e-readers (LilyGo, Picco, M5Paper, Sticky, eeGo A4, slide
-  switches, haptics) is being removed. Don't add new support for them.
+- Xteink only. Code for other e-readers is removed from `src`, `lib`, the
+  build environments and the tests; don't add it back. The `freeink-sdk`
+  submodule still carries their board profiles (it is CrossPoint's, and we
+  can't push to it); leave it as is. A few render paths react to display
+  capabilities only other panels report (Paper Mono's combined grayscale
+  base); they are harmless and stay until a merge touches them.
 
 ## Flashing and releases (hard rules)
 

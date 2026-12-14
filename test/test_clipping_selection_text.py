@@ -162,7 +162,6 @@ struct Theme {
 struct Input { bool hasTouch() const { return false; } };
 using GfxRenderer = Renderer;
 using TextBlock = Block;
-struct BoardConfig { static bool isEegoA4() { return false; } };
 unsigned long millis() { return 0; }
 struct Settings {
   int screenMargin = 0;

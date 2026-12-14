@@ -294,7 +294,7 @@ std::vector<SettingInfo> getBaseSettingsList(size_t extraCapacity = 0);
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
                                                 const std::vector<DictionaryEntry>* dictionaries = nullptr) {
   auto v = getBaseSettingsList(dictionaries && !dictionaries->empty() ? 1 : 0);
-  // Frontlit and lightless variants of a board share one binary (EEGO A4);
+  // Frontlit and lightless variants of a board share one binary (X4 Pro, X4 Classic);
   // presence is the I2C probe result from Frontlight.begin(). UI-only: the probe
   // has not run at load time, so the base list must keep the persisted key.
   if (!Frontlight.present()) {

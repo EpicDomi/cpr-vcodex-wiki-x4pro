@@ -11,55 +11,38 @@ render = "auto renderGrayscalePass =" + source.split("auto renderGrayscalePass =
 harness = r"""
 #include <cassert>
 #include <memory>
-struct BoardConfig {
-  static inline bool a4 = false;
-  static bool isEegoA4() { return a4; }
-};
 enum class Color { LightGray };
 struct GfxRenderer {
-  enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
-  RenderMode mode = BW;
-  unsigned dots = 0, ditherRects = 0;
-  RenderMode getRenderMode() const { return mode; }
-  void drawPixel(int x, int y, bool state) {
-    assert((x & 1) == 0 && (y & 1) == 0 && !state);
-    ++dots;
-  }
+  unsigned ditherRects = 0;
   void fillRectDither(int, int, int, int, Color) { ++ditherRects; }
 };
 int main() {
   GfxRenderer renderer;
 """ + fill + r"""
-  for (bool a4 : {false, true}) {
-    BoardConfig::a4 = a4;
-    for (auto mode : {GfxRenderer::BW, GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
-      renderer.mode = mode;
-      renderer.dots = renderer.ditherRects = 0;
-      fillHighlight(1, 1, 4, 4);
-      assert(renderer.dots == (a4 && mode != GfxRenderer::BW ? 4u : 0u));
-      assert(renderer.ditherRects == (a4 && mode != GfxRenderer::BW ? 0u : 1u));
-    }
-  }
+  // Saved clippings are shaded once, in the B/W pass.
+  fillHighlight(1, 1, 4, 4);
+  assert(renderer.ditherRects == 1u);
   int order = 0;
+  int statusBars = 0;
   struct Page {
     int& order;
-    void render(GfxRenderer&, int, int, int) { assert(++order == 2); }
-    void renderImages(GfxRenderer&, int, int, int) { assert(++order == 2); }
+    void render(GfxRenderer&, int, int, int) { ++order; }
+    void renderImages(GfxRenderer&, int, int, int) { ++order; }
   };
   auto page = std::make_unique<Page>(order);
   const int fontId = 0, orientedMarginTop = 0, orientedMarginLeft = 0;
-  const bool absoluteImageGrayscale = false;
+  bool absoluteImageGrayscale = false;
   bool needsTextGrayscale = true;
-  auto drawClippingHighlights = [&](Page&, int, int, int) { assert(++order == 1); };
-  auto renderStatusBar = [&] { assert(++order == 3); };
+  auto renderStatusBar = [&] { ++statusBars; };
+  (void)orientedMarginTop;
 """ + render + r"""
-  BoardConfig::a4 = true;
+  // The anti-aliasing pass draws the page once and never the highlights.
   renderGrayscalePass();
-  assert(order == 3);
-  order = 0;
+  assert(order == 1 && statusBars == 0);
   needsTextGrayscale = false;
+  absoluteImageGrayscale = true;
   renderGrayscalePass();
-  assert(order == 3);
+  assert(order == 2 && statusBars == 1);
 }
 """
 with tempfile.TemporaryDirectory() as directory:

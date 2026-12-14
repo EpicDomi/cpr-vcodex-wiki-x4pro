@@ -438,7 +438,7 @@ bool KeyboardEntryActivity::cursorPositionFromPoint(const int x, const int y, si
   // Text and cursor hit-testing live in the same bezel-safe content box the
   // field underline (drawTextField) and keyboard use; deriving the margin from
   // getScreenWidth() instead offset taps from the glyphs by content.x on
-  // inset panels (EEGO A4).
+  // inset panels.
   const Rect content = UITheme::getContentArea(renderer);
 
   const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
@@ -840,7 +840,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const bool isPassword = (inputType == InputType::Password);
   // Field text/cursor share the bezel-safe content box the underline and
   // keyboard use (matches cursorPositionFromPoint); content.x offsets them past
-  // the bezel on inset panels (EEGO A4).
+  // the bezel on inset panels.
   int availableWidth = content.width;
   if (gpio.deviceIsX3()) {
     availableWidth -= 2 * metrics.sideButtonHintsWidth;
