@@ -81,6 +81,9 @@ void fire(const int button, const Action action, const bool isLong, Outcome& out
     case Action::Home:
       outcome.homeAction = HomeButtonAction::Home;
       break;
+    case Action::CreateClipping:
+      outcome.homeAction = HomeButtonAction::CreateClipping;
+      break;
     case Action::Ignore:
     case Action::Count:
       break;

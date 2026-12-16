@@ -32,7 +32,9 @@ DictionaryLookup::Outcome DictionaryLookup::find(GfxRenderer& renderer, MappedIn
     outcome.message = StrId::STR_DICT_ERROR;
     return outcome;
   }
-  if (busy) busy(needsIndex ? StrId::STR_DICT_INDEXING : StrId::STR_DICT_LOOKING_UP);
+  // Only the one-time index build gets a status popup: a popup costs a screen
+  // refresh, longer than the lookup itself, and the definition follows at once.
+  if (busy && needsIndex) busy(StrId::STR_DICT_INDEXING);
   if (needsIndex) {
     Dictionary::IndexResult indexResult = Dictionary::IndexResult::Ok;
     if (!dict.buildIndex(&indexBuildYield, nullptr, &indexResult)) {

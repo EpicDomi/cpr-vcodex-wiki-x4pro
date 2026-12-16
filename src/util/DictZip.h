@@ -33,9 +33,10 @@ enum class ExtractError : uint8_t {
 // reports ReadError for a truncated/IO read or Decompress for a malformed file.
 bool parse(HalFile& file, Info* info, ExtractError* outError = nullptr);
 
-// Decompress the uncompressed byte range [offset, offset+size) into outFile.
+// Decompress the uncompressed byte range [offset, offset+size) into out, which
+// must hold size bytes.
 // On failure, *outError (if provided) reports the specific cause so callers can
 // distinguish low memory from IO from a corrupt file.
-bool extractEntry(const char* path, uint32_t offset, uint32_t size, HalFile& outFile, ExtractError* outError = nullptr);
+bool extractEntry(const char* path, uint32_t offset, uint32_t size, uint8_t* out, ExtractError* outError = nullptr);
 
 }  // namespace DictZip

@@ -26,6 +26,7 @@ enum class Action : uint8_t {
   Dictionary,
   Footnotes,
   Home,
+  CreateClipping,
   Count
 };
 
@@ -33,7 +34,7 @@ inline constexpr int ROW_COUNT = 6;  // left tap, double, long; right tap, doubl
 inline constexpr StrId ACTION_LABELS[] = {
     StrId::STR_DEFAULT_VALUE,     StrId::STR_IGNORE,      StrId::STR_PREV_PAGE_GESTURE, StrId::STR_NEXT_PAGE_GESTURE,
     StrId::STR_TOGGLE_FRONTLIGHT, StrId::STR_READER_MENU, StrId::STR_BOOKMARK_OPTION,   StrId::STR_FORCE_REFRESH,
-    StrId::STR_DICTIONARY,        StrId::STR_FOOTNOTES,   StrId::STR_HOME_SHORTCUT};
+    StrId::STR_DICTIONARY,        StrId::STR_FOOTNOTES,   StrId::STR_HOME_SHORTCUT,     StrId::STR_SAVE_CLIPPING};
 static_assert(sizeof(ACTION_LABELS) / sizeof(ACTION_LABELS[0]) == static_cast<unsigned>(Action::Count));
 inline constexpr StrId ROW_LABELS[ROW_COUNT] = {StrId::STR_SIDE_LEFT_TAP,         StrId::STR_SIDE_LEFT_DOUBLE_TAP,
                                                 StrId::STR_SIDE_LEFT_LONG_PRESS,  StrId::STR_SIDE_RIGHT_TAP,

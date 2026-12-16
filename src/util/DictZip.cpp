@@ -68,7 +68,7 @@ int chunkReadCb(uzlib_uncomp* u) {
 }
 
 bool extractChunkSlice(HalFile& file, uint32_t compressedOffset, uint32_t compressedSize, uint32_t discardSize,
-                       uint32_t extractSize, HalFile& outFile, ExtractError* outError) {
+                       uint32_t extractSize, uint8_t* out, ExtractError* outError) {
   const auto fail = [outError](ExtractError e) {
     if (outError) *outError = e;
     return false;
@@ -119,12 +119,8 @@ bool extractChunkSlice(HalFile& file, uint32_t compressedOffset, uint32_t compre
     discardSize -= batch;
   }
 
-  while (extractSize > 0) {
-    batch = extractSize < 512 ? extractSize : 512;
-    if (!src->reader.read(buf.get(), batch)) return decodeFail();
-    if (outFile.write(buf.get(), batch) != batch) return fail(ExtractError::ReadError);
-    extractSize -= batch;
-  }
+  // The wanted bytes inflate straight into the caller's buffer.
+  if (!src->reader.read(out, extractSize)) return decodeFail();
 
   return true;
 }
@@ -239,7 +235,7 @@ bool parse(HalFile& file, Info* info, ExtractError* outError) {
   return true;
 }
 
-bool extractEntry(const char* path, uint32_t offset, uint32_t size, HalFile& outFile, ExtractError* outError) {
+bool extractEntry(const char* path, uint32_t offset, uint32_t size, uint8_t* out, ExtractError* outError) {
   const auto fail = [outError](ExtractError e) {
     if (outError) *outError = e;
     return false;
@@ -277,8 +273,9 @@ bool extractEntry(const char* path, uint32_t offset, uint32_t size, HalFile& out
 
     const uint32_t compOffset = info.dataOffset + info.chunkOffsets[chunk];
     const uint32_t compSize = info.chunkOffsets[chunk + 1] - info.chunkOffsets[chunk];
-    if (!extractChunkSlice(file, compOffset, compSize, localOffset, take, outFile, outError)) return false;
+    if (!extractChunkSlice(file, compOffset, compSize, localOffset, take, out, outError)) return false;
 
+    out += take;
     remaining -= take;
     if (remaining == 0) break;
   }

@@ -31,8 +31,8 @@ class DictionaryLookup {
   };
 
   // Looks the word up and, on a hit, records it in the lookup history and
-  // builds the definition screen. busy(message) is called before slow SD work
-  // ("Looking up", or "Indexing" on a dictionary's first use) so the caller can
+  // builds the definition screen. busy(message) is called before the one-time
+  // index build ("Indexing" on a dictionary's first use) so the caller can
   // paint a status popup.
   Outcome find(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& word, bool wantSuggestions,
                const std::function<void(StrId)>& busy = nullptr);

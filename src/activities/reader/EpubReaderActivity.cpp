@@ -638,6 +638,7 @@ unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
       return KOREADER_STORE.hasCredentials() ? ReaderUtils::GO_HOME_MS : 0;
     case CrossPointSettings::LP_MENU_READER_MENU:
     case CrossPointSettings::LP_MENU_FOOTNOTES:
+    case CrossPointSettings::LP_MENU_CREATE_CLIPPING:
       return bookmarkToggleMs;
     case CrossPointSettings::LP_MENU_DISABLED:
     default:

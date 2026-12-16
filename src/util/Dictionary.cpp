@@ -21,7 +21,6 @@
 namespace {
 
 // Shared temp file for entries lazily extracted from .dict.dz.
-constexpr const char* DICT_TMP_FILE = "/.crosspoint/dict.tmp";
 
 // Slack required above a definition buffer before we commit to reading it, so a
 // request that would only just fit is refused rather than left to abort mid-read.
@@ -698,61 +697,54 @@ bool Dictionary::readDefinition(const DictLocation& location, std::string& out, 
     return fail(LookupResult::LowMemory);
   }
 
-  char pathBuf[PATH_BUF_BYTES];
-  const char* path = pathBuf;
-  uint32_t offset = 0;
-  if (hasPlainDict) {
-    if (!buildPath(pathBuf, sizeof(pathBuf), ".dict")) return fail(LookupResult::ReadError);
-    offset = location.offset;
-  } else {
-    if (!buildPath(pathBuf, sizeof(pathBuf), ".dict.dz")) return fail(LookupResult::ReadError);
-    HalFile tmp = Storage.open(DICT_TMP_FILE, O_WRITE | O_CREAT | O_TRUNC);
-    if (!tmp) {
-      LOG_ERR("DICT", "Failed to open %s", DICT_TMP_FILE);
-      return fail(LookupResult::ReadError);
-    }
-    DictZip::ExtractError xerr = DictZip::ExtractError::None;
-    if (!DictZip::extractEntry(pathBuf, location.offset, size, tmp, &xerr)) {
-      // Map the specific extraction cause to the lookup result: allocation
-      // failure (heap fragmentation) vs corrupt/truncated .dz vs an IO error.
-      LOG_ERR("DICT", "dictzip extraction failed for %s (error %d)", basePath.c_str(), static_cast<int>(xerr));
-      switch (xerr) {
-        case DictZip::ExtractError::LowMemory:
-          return fail(LookupResult::LowMemory);
-        case DictZip::ExtractError::ReadError:
-          return fail(LookupResult::ReadError);
-        case DictZip::ExtractError::Decompress:
-        default:
-          return fail(LookupResult::Decompress);
-      }
-    }
-    tmp.close();  // close before reopening the same path for read
-    path = DICT_TMP_FILE;
-  }
-
-  HalFile dict;
-  if (!Storage.openFileForRead("DICT", path, dict)) return fail(LookupResult::ReadError);
-  const uint32_t dictSize = static_cast<uint32_t>(dict.fileSize());
-  if (offset > dictSize || size > dictSize - offset) {
-    LOG_ERR("DICT", "Definition out of bounds (%lu+%lu > %lu)", static_cast<unsigned long>(offset),
-            static_cast<unsigned long>(size), static_cast<unsigned long>(dictSize));
-    return fail(LookupResult::ReadError);
-  }
-
-  if (!dict.seekSet(offset)) {
-    LOG_ERR("DICT", "Seek to %lu failed", static_cast<unsigned long>(offset));
-    return fail(LookupResult::ReadError);
-  }
   if (append) {
     out.resize(originalSize + size);
   } else {
     out.assign(size, '\0');
   }
-  // The bounds check above guarantees the bytes exist, so a short read is an IO
-  // failure — surface it instead of returning a silently truncated definition.
-  if (dict.read(&out[append ? originalSize : 0], size) != static_cast<int>(size)) {
-    out.resize(append ? originalSize : 0);
-    return fail(LookupResult::ReadError);
+  char* dest = &out[append ? originalSize : 0];
+  const auto failRead = [&out, originalSize, &fail](LookupResult r) {
+    out.resize(originalSize);
+    return fail(r);
+  };
+
+  char pathBuf[PATH_BUF_BYTES];
+  if (hasPlainDict) {
+    if (!buildPath(pathBuf, sizeof(pathBuf), ".dict")) return failRead(LookupResult::ReadError);
+    HalFile dict;
+    if (!Storage.openFileForRead("DICT", pathBuf, dict)) return failRead(LookupResult::ReadError);
+    const uint32_t dictSize = static_cast<uint32_t>(dict.fileSize());
+    const uint32_t offset = location.offset;
+    if (offset > dictSize || size > dictSize - offset) {
+      LOG_ERR("DICT", "Definition out of bounds (%lu+%lu > %lu)", static_cast<unsigned long>(offset),
+              static_cast<unsigned long>(size), static_cast<unsigned long>(dictSize));
+      return failRead(LookupResult::ReadError);
+    }
+    if (!dict.seekSet(offset)) {
+      LOG_ERR("DICT", "Seek to %lu failed", static_cast<unsigned long>(offset));
+      return failRead(LookupResult::ReadError);
+    }
+    // The bounds check above guarantees the bytes exist, so a short read is an
+    // IO failure — surface it instead of returning a silently truncated definition.
+    if (dict.read(dest, size) != static_cast<int>(size)) return failRead(LookupResult::ReadError);
+  } else {
+    // Inflated straight into the definition: no temporary file on the SD card.
+    if (!buildPath(pathBuf, sizeof(pathBuf), ".dict.dz")) return failRead(LookupResult::ReadError);
+    DictZip::ExtractError xerr = DictZip::ExtractError::None;
+    if (!DictZip::extractEntry(pathBuf, location.offset, size, reinterpret_cast<uint8_t*>(dest), &xerr)) {
+      // Map the specific extraction cause to the lookup result: allocation
+      // failure (heap fragmentation) vs corrupt/truncated .dz vs an IO error.
+      LOG_ERR("DICT", "dictzip extraction failed for %s (error %d)", basePath.c_str(), static_cast<int>(xerr));
+      switch (xerr) {
+        case DictZip::ExtractError::LowMemory:
+          return failRead(LookupResult::LowMemory);
+        case DictZip::ExtractError::ReadError:
+          return failRead(LookupResult::ReadError);
+        case DictZip::ExtractError::Decompress:
+        default:
+          return failRead(LookupResult::Decompress);
+      }
+    }
   }
   if (inlineTypes) {
     const auto result = decodeInlineFields(out, originalSize, location.size > size, exceedsLimit);
