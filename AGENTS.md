@@ -40,10 +40,16 @@ detail, read only the `agent-docs/` file that applies.
   sections, keep the render task pinned, and don't assume single-core ordering.
 - Xteink only. Code for other e-readers is removed from `src`, `lib`, the
   build environments and the tests; don't add it back. The `freeink-sdk`
-  submodule still carries their board profiles (it is CrossPoint's, and we
-  can't push to it); leave it as is. A few render paths react to display
-  capabilities only other panels report (Paper Mono's combined grayscale
-  base); they are harmless and stay until a merge touches them.
+  submodule still carries their board profiles; they cost nothing (the SDK
+  compiles only the selected device's drivers). A few render paths react to
+  display capabilities only other panels report (Paper Mono's combined
+  grayscale base, UC8279 absolute grayscale for the EEGO A4); they are dead on
+  Xteink and are removed right after the CrossPoint develop merge.
+- The hardware library (`freeink-sdk`) is in scope. It is a working base, not
+  something to re-derive: when a change or refinement there would buy us
+  something (power, display, input, memory, X4 Pro specifics), suggest it.
+  It is CrossPoint's submodule, so changing it means a fork under the owner's
+  account that keeps tracking upstream; ask the owner before creating one.
 
 ## Flashing and releases (hard rules)
 
@@ -121,9 +127,12 @@ detail, read only the `agent-docs/` file that applies.
   it can be downloaded as an SD font (NotoSansExtended).
 - **Reading stats**: vCodex's, offline on the device, keeping sync-on-sleep
   (a sync server comes later).
-- **Plugins**: kept only if they cost the firmware nothing (no overhead over a
-  direct implementation, no limits on how deeply they integrate). Evaluation
-  pending.
+- **Plugins**: removed, right after the CrossPoint develop merge (one pass
+  that also catches plugin code develop adds). They are CrossPoint's
+  declarative SD plugins (catalogs, event web requests, web-UI pages); about
+  60 KB of flash, no RAM, but shallow by design. Bespoke integrations are
+  built into the firmware instead. When merging CrossPoint later, leave its
+  plugin changes out.
 
 ## Where things live
 

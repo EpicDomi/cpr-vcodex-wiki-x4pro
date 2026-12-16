@@ -11,6 +11,8 @@ Xteink firmware.
 - `EpicDomi/xwa-tool`: the wiki archive tool and format spec (own session).
 - `freeink-sdk`: CrossPoint's hardware/UI SDK submodule. Its pin follows the
   CrossPoint merge (`git submodule update` after resolving).
+  Changing it is in scope when it buys us something; that needs a fork under
+  the owner's account (ask first) that keeps merging upstream.
 - Other Xteink firmware (CrossInk, crosspet, papyrix): scan for ideas.
 
 ## Sync Strategy
