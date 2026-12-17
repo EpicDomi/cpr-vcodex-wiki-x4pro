@@ -42,6 +42,11 @@ enum { eIncrement };
 static int renderNotifications = 0;
 void xTaskNotify(void*, int, int) { ++renderNotifications; }
 
+// The Bluetooth page turner never holds the heap in these tests.
+namespace bleturner {
+inline bool beforeScreenChange(int, bool) { return true; }
+}  // namespace bleturner
+
 struct ActivityResult {
   int value = 0;
 };
@@ -75,6 +80,7 @@ class Activity {
   }
   bool requiresExclusiveStorageLoop() const { return exclusiveStorage; }
   bool isHomeActivity() const { return name == "Home"; }
+  bool isReaderActivity() const { return name.find("Reader") != std::string::npos; }
   bool handleHomeGesture() const { return false; }
   uint8_t getUiTransitionRefreshWeight() const { return 0; }
 };
@@ -89,8 +95,9 @@ class ActivityManager {
   std::vector<std::unique_ptr<Activity>> stackActivities;
   std::unique_ptr<Activity> currentActivity;
   std::unique_ptr<Activity> pendingActivity;
-  enum class PendingAction { None, Push, Pop, Replace };
+  enum class PendingAction { None, Push, Pop, Replace, ReplaceForSleep };
   PendingAction pendingAction = PendingAction::None;
+  uint32_t screenVisit = 0;
   uint8_t deferredPreviousUiRefreshWeight = 0;
   std::atomic<bool> requestedUpdate{false};
   void* renderTaskHandle = this;

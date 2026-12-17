@@ -2,7 +2,9 @@
 
 #include <GfxRenderer.h>
 
+#include <algorithm>
 #include <cassert>
+#include <cstdio>
 
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
@@ -55,6 +57,9 @@ void UiTabListActivity::onRowAction(const fui::ActionEvent& event) {
 }
 
 void UiTabListActivity::moveRingTo(const int ringIndex) {
+#if FREEINK_CAP_TOUCH
+  closeSwipeDelete();
+#endif
   activeNav().requestSelection(ringIndex);
   requestUpdate();
 }
@@ -100,16 +105,38 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   // count is small and fixed.
   constexpr int MAX_TABS = 8;
   const int count = tabCount() < MAX_TABS ? tabCount() : MAX_TABS;
+  int first = 0;
+  int shown = count;
+  if (tabMinSlotWidth > 0 && count > 0) {
+    const int barWidth = renderer.getScreenWidth() - 2 * metrics.contentSidePadding;
+    shown = std::clamp(barWidth / tabMinSlotWidth, 1, count);
+    const int active = activeTab();
+    if (active < tabWindowFirst) tabWindowFirst = active;
+    if (active >= tabWindowFirst + shown) tabWindowFirst = active - shown + 1;
+    tabWindowFirst = std::clamp(tabWindowFirst, 0, count - shown);
+    first = tabWindowFirst;
+  }
   fui::TabItem tabs[MAX_TABS];
-  for (int i = 0; i < count; i++) {
-    tabs[i].label = tabLabel(i);
-    tabs[i].value = static_cast<int16_t>(i);
-    tabs[i].selected = activeTab() == i;
-    tabs[i].indicator = tabIndicator(i);
+  char edgeLabels[2][48];
+  for (int i = 0; i < shown; i++) {
+    const int tab = first + i;
+    const char* label = tabLabel(tab);
+    const bool moreBefore = i == 0 && first > 0;
+    const bool moreAfter = i == shown - 1 && tab < count - 1;
+    if (moreBefore || moreAfter) {
+      char* buffer = edgeLabels[i == 0 ? 0 : 1];
+      snprintf(buffer, sizeof(edgeLabels[0]), "%s%s%s", moreBefore ? "\xe2\x80\xb9 " : "", label,
+               moreAfter ? " \xe2\x80\xba" : "");
+      label = buffer;
+    }
+    tabs[i].label = label;
+    tabs[i].value = static_cast<int16_t>(tab);
+    tabs[i].selected = activeTab() == tab;
+    tabs[i].indicator = tabIndicator(tab);
   }
   fui::TabBarProps tabProps;
   tabProps.tabs = tabs;
-  tabProps.count = static_cast<uint16_t>(count);
+  tabProps.count = static_cast<uint16_t>(shown);
   tabProps.action = ACTION_TAB;
   tabProps.inputMask = fui::InputTouch;
   // Pill shape and label size are theme-driven. Lyra uses equal-width slots
@@ -177,25 +204,26 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   tabProps.tabStyles = tabStyles;
   const fui::Rect contentTabRect = screen.takeTop(tabBand);
   const fui::Rect frameRect = screen.frame().screen();
-  // Tab chrome is a full-width screen band like the legacy GUI tab bar. The
-  // remaining list content still stays inside the device safe area.
-  const fui::Rect tabRect{frameRect.x, contentTabRect.y, frameRect.width, contentTabRect.height};
+  const fui::Rect safeRect = screen.frame().safeRect();
+  // The tab background reaches the display edges, but stops before the button labels.
+  const fui::Rect tabRect{static_cast<int16_t>(contentTabRect.x - safeRect.x), contentTabRect.y,
+                          static_cast<int16_t>(contentTabRect.width + frameRect.width - safeRect.width),
+                          contentTabRect.height};
   // Focused band wash is the Lyra treatment; legacy RoundedRaff keeps the
   // band plain in both states.
   if (tabsFocused && !metrics.tabPillFullSlot) {
     screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
   }
-  // The band chrome (wash, divider) spans the full screen width, but the tab
-  // slots keep the content side padding so the outer pills never touch the
-  // bezel. The divider is drawn here rather than by tabBar(), which would
-  // inset it along with the slots; the slot band is shortened by the same 1px
-  // so pill geometry is unchanged.
+  // Leave space on both sides of the tab labels and selection highlights.
+  // Draw the line below the tabs across the full background width.
+  const auto divider = static_cast<int16_t>(std::max(1, metrics.headerUnderlineSize));
   const auto side = static_cast<int16_t>(metrics.contentSidePadding);
-  const fui::Rect slotsRect{static_cast<int16_t>(tabRect.x + side), tabRect.y,
-                            static_cast<int16_t>(tabRect.width - 2 * side), static_cast<int16_t>(tabRect.height - 1)};
+  const fui::Rect slotsRect{static_cast<int16_t>(contentTabRect.x + side), tabRect.y,
+                            static_cast<int16_t>(contentTabRect.width - 2 * side),
+                            static_cast<int16_t>(tabRect.height - divider)};
   tabProps.divider = false;
   fui::tabBar(screen.frame(), slotsRect, tabProps);
-  screen.target().fill(fui::Rect{tabRect.x, static_cast<int16_t>(tabRect.bottom() - 1), tabRect.width, 1},
+  screen.target().fill(fui::Rect{tabRect.x, static_cast<int16_t>(tabRect.bottom() - divider), tabRect.width, divider},
                        fui::Paint::solid(fui::Color::Black));
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 }

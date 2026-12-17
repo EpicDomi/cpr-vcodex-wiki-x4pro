@@ -13,15 +13,17 @@
 #include "ChapterPosition.h"
 #include "EndOfBookOptions.h"
 #include "EpubReaderMenuActivity.h"
+#include "LinkNoteTitle.h"
 #include "ProgressMapper.h"
 #include "ReaderPluginSession.h"
 #include "ReaderToolbarUi.h"
+#include "RemoteReaderTarget.h"
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
 
 class Page;
 
-class EpubReaderActivity final : public Activity {
+class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   ReaderPluginSession pluginSession;
   int getProgressBasisPoints() const;
   std::shared_ptr<Epub> epub;
@@ -38,23 +40,9 @@ class EpubReaderActivity final : public Activity {
   int initialBookmarkSpineIndex = -1;
   int initialBookmarkPage = -1;
   std::optional<uint32_t> initialBookmarkVisibleTextOffset;
-  int pendingHighlightIndex = -1;
-  // Verified ranges belong to the current Section/layout only. Keep original
-  // bookmark records intact; a later layout resolves the saved text again.
-  struct ResolvedHighlight {
-    int bookmarkIndex = -1;
-    int firstPage = -1;
-    int lastPage = -1;
-    size_t firstWord = 0;
-    size_t lastWord = 0;
-    bool matched = false;
-  };
-  static constexpr size_t HIGHLIGHT_RESOLUTION_CACHE_SIZE = 8;
-  static_assert(HIGHLIGHT_RESOLUTION_CACHE_SIZE <= 8);
-  static constexpr int HIGHLIGHT_SEARCH_RADIUS = 3;
-  ResolvedHighlight resolvedHighlights[HIGHLIGHT_RESOLUTION_CACHE_SIZE]{};
-  size_t nextHighlightResolution = 0;
-  int lastHighlightRecoveryPage = -1;
+  // Last page a converted vCodex highlight was looked for (anchorLegacyClippings).
+  int legacyAnchorSpine = -1;
+  int legacyAnchorPage = -1;
   int pagesUntilFullRefresh = 0;
   int cachedSpineIndex = 0;
   int cachedChapterTotalPageCount = 0;
@@ -155,6 +143,8 @@ class EpubReaderActivity final : public Activity {
   void settleOverlayRefresh();
   int autoTurnOption = 0;  // current auto page-turn rate index (More panel)
   std::vector<EpubReaderMenuActivity::MenuItem> moreItems;
+  // The reader menu reopens on the row it was left on.
+  EpubReaderMenuActivity::MenuAction selectedMenuAction = EpubReaderMenuActivity::MenuAction::SELECT_CHAPTER;
 
   struct ReaderSettingsSnapshot {
     uint8_t darkMode = 0;
@@ -210,7 +200,14 @@ class EpubReaderActivity final : public Activity {
   static constexpr int BACKGROUND_BUILD_PAGES_PER_TICK = 2;
   // Requires the render lock; heap admission is checked separately by the build tick.
   bool backgroundBuildWanted() const;
-  static constexpr int BUILD_WINDOW_AHEAD = 5;
+  // One bounded build step on the loop task, in a frame whose input did nothing. Lays out about
+  // BACKGROUND_BUILD_PAGES_PER_TICK pages (one 1 KB parse step may add more) and hands the loop
+  // back as soon as a button is down, so a short press is seen before more pages are built.
+  void backgroundBuildTick();
+  bool anyButtonPressed() const;
+  // A background build failed in this spine. The error would likely recur, so from then on the
+  // spine is built only as far as the reader goes; pages from earlier build steps stay readable.
+  int backgroundBuildFailedSpine = -1;
   static constexpr int PARTIAL_REBUILD_START_MARGIN = 15;
   static constexpr size_t BACKGROUND_BUILD_MIN_FREE_HEAP = 32 * 1024;
   static constexpr size_t BACKGROUND_BUILD_MIN_MAX_ALLOC = 16 * 1024;
@@ -218,14 +215,17 @@ class EpubReaderActivity final : public Activity {
 
   void renderContents(std::shared_ptr<Page> page, int orientedMarginTop, int orientedMarginRight,
                       int orientedMarginBottom, int orientedMarginLeft);
-  void drawTextHighlights(const Page& page, int orientedMarginTop, int orientedMarginLeft) const;
-  void clearHighlightResolutions();
-  bool resolvePendingHighlight(bool& allowBuild);
-  bool resolveVisibleHighlights(std::unique_ptr<Page>& page, bool& allowBuild);
-  bool extendHighlightBuild(int pages, bool& allowBuild);
-  bool resolveHighlight(int index, int pageHint, bool navigate, bool& allowBuild, uint8_t* protectedSlots = nullptr);
+  // Clippings: selection, saved-clipping shading and touch hit test.
+  void startClipSelection(int initialX = -1, int initialY = -1);
+  void openClippings();
+  void lookUpSelectedText(const std::string& text);
+  void showClippingMessage(StrId message);
+  void jumpToPosition(int spineIndex, int page, bool hasVisibleTextOffset, uint32_t visibleTextOffset);
+  void anchorLegacyClippings(const Page& page);
+  int clippingAtPoint(const Page& page, int x, int y) const;
+  void drawClippingHighlights(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
   void renderStatusBar() const;
-  void renderSectionLoadFailure();
+  void renderSectionLoadFailure(const char* message = nullptr);
   void renderEndOfBook();
   ReaderRenderSpec makeRenderSpec(uint16_t viewportWidth, uint16_t viewportHeight) const;
   bool buildTickHeapGate();
@@ -257,7 +257,16 @@ class EpubReaderActivity final : public Activity {
   std::string moveCompletedBookIfEnabled();
   void exitReaderAfterOptionalCompletedMove();
   void markCurrentBookAsFinished();
-  void pageTurn(bool isForwardTurn);
+  // Bluetooth page turner: every chapter build stops the radio until the chapter is built and its
+  // page is shown. False: the radio still holds or is taking the heap, and the build must not run.
+  std::atomic<bool> radioReleasedForBuild{false};
+  bool makeRoomForChapterBuild();
+  static constexpr uint32_t BUILD_ROOM_WAIT_MS = 5000;
+  static constexpr uint32_t BUILD_ROOM_STEP_MS = 50;
+  // "Connecting Bluetooth…" or "Bluetooth failed" in place of the status bar title.
+  mutable LinkNoteTitle linkNoteTitle;
+  // Set once the first page is on screen; a remote's turns wait for it.
+  std::atomic<bool> pageRendered{false};
   void skipChapter(bool forward);
   void requestCurrentPageFullRefresh();
   void toggleTemporaryStatusBar();
@@ -300,6 +309,8 @@ class EpubReaderActivity final : public Activity {
   // Footnote navigation
   void navigateToHref(const std::string& href, bool savePosition = false);
   void restoreSavedPosition();
+  // TOC entry under the current page (sub-chapters too); reads the cached section when released.
+  int currentTocIndex() const;
 
   // KOReader sync — standalone activity launch and result application
   enum class SyncLaunchMode { COMPARE, PULL_REMOTE, PUSH_LOCAL, AUTO_PUSH };
@@ -315,7 +326,7 @@ class EpubReaderActivity final : public Activity {
   explicit EpubReaderActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::unique_ptr<Epub> epub,
                               int initialBookmarkSpineIndex = -1, int initialBookmarkPage = -1,
                               std::optional<uint32_t> initialBookmarkVisibleTextOffset = std::nullopt,
-                              bool allowFastInitialRefresh = false, int initialBookmarkIndex = -1);
+                              bool allowFastInitialRefresh = false);
   ~EpubReaderActivity() override;
   void onEnter() override;
   void onExit() override;
@@ -323,10 +334,20 @@ class EpubReaderActivity final : public Activity {
   void loop() override;
   void render(RenderLock&& lock) override;
   bool skipLoopDelay() override {
-    return section && section->isBuilding() && !buildHeapPaused &&
-           (section->isPartial() || static_cast<int>(section->pageCount) < section->currentPage + BUILD_WINDOW_AHEAD);
+    // The main loop holds the render lock while querying this hint. It keeps yielding while a
+    // button is down: a press that starts inside a long build step gets its second debounce sample
+    // soon after the step instead of after a 10 ms sleep.
+    return overlay == Overlay::None && !buildHeapPaused && backgroundBuildWanted();
   }
   bool isReaderActivity() const override { return true; }
+  bool acceptsRemoteInput() const override { return pageRendered.load(std::memory_order_acquire); }
+  RemoteReaderTarget* remoteReaderTarget() override { return this; }
+  // RemoteReaderTarget
+  bool remotePageRendered() const override { return pageRendered.load(std::memory_order_acquire); }
+  bool inputOverPage() const override { return overlay != Overlay::None || endOfBookMenuActive(); }
+  bool pageTurn(bool isForwardTurn) override;
+  bool skipPages(int amount) override;
+  bool remoteShortcut(bool readerMenu) override;
   bool handleForcedRefresh() override {
     {
       RenderLock lock(*this);

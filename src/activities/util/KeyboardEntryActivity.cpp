@@ -371,14 +371,11 @@ std::string KeyboardEntryActivity::displayTextForCurrentState() const {
     return displayText;
   }
 
-  size_t revealPos;
-  if (cursorMode) {
-    revealPos = text.length();  // no reveal in displayText; block draws actual char directly
-  } else {
-    revealPos = (text.length() > 0 && cursorPos > 0) ? cursorPos - 1 : std::string::npos;
-  }
+  // Keep byte offsets aligned with text, but never reveal a lone UTF-8 byte.
+  const size_t revealEnd = cursorMode ? 0 : std::min(cursorPos, text.length());
+  const size_t revealStart = utf8Prev(text, revealEnd);
   for (size_t i = 0; i < displayText.length(); i++) {
-    if (i != revealPos) {
+    if (i < revealStart || i >= revealEnd) {
       displayText[i] = '*';
     }
   }
@@ -441,7 +438,7 @@ bool KeyboardEntryActivity::cursorPositionFromPoint(const int x, const int y, si
   // Text and cursor hit-testing live in the same bezel-safe content box the
   // field underline (drawTextField) and keyboard use; deriving the margin from
   // getScreenWidth() instead offset taps from the glyphs by content.x on
-  // inset panels (EEGO A4).
+  // inset panels.
   const Rect content = UITheme::getContentArea(renderer);
 
   const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
@@ -843,7 +840,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const bool isPassword = (inputType == InputType::Password);
   // Field text/cursor share the bezel-safe content box the underline and
   // keyboard use (matches cursorPositionFromPoint); content.x offsets them past
-  // the bezel on inset panels (EEGO A4).
+  // the bezel on inset panels.
   int availableWidth = content.width;
   if (gpio.deviceIsX3()) {
     availableWidth -= 2 * metrics.sideButtonHintsWidth;

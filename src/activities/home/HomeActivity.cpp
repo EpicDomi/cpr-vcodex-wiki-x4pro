@@ -760,7 +760,10 @@ void HomeActivity::onEnter() {
   Activity::onEnter();
 
   hasOpdsServers = OPDS_STORE.hasServers();
-  hasPlugins = anyPluginInstalled();
+  // Plugin System is the global opt-in. Once enabled, expose the Plugins entry
+  // even when no SD plugins are installed yet so Plugin Hub can be installed
+  // from inside the Plugins screen (or users can sideload plugins manually).
+  hasPlugins = SETTINGS.pluginsEnabled != 0;
 
   selectorIndex = 0;
   firstRenderDone = false;
@@ -1068,8 +1071,8 @@ void HomeActivity::loop() {
   if (isLyraCarouselTheme()) {
     int swipeX = 0;
     int swipeY = 0;
-    carouselRowSwipe =
-        mappedInput.wasSwipeStart(swipeX, swipeY) && swipeY >= UITheme::getInstance().getMetrics().homeTopPadding;
+    carouselRowSwipe = (mappedInput.wasSwipe(&swipeX, &swipeY) != MappedInputManager::SwipeDir::None) &&
+                       swipeY >= UITheme::getInstance().getMetrics().homeTopPadding;
   }
   if (!carouselRowSwipe && mappedInput.wasReleased(MappedInputManager::Button::Back) && !recentBooks.empty() &&
       mappedInput.getHeldTime() < RECENT_BOOK_LONG_PRESS_MS) {
@@ -1243,7 +1246,7 @@ bool HomeActivity::handleTouch() {
         // pages by a full window of icons.
         int swipeX = 0;
         int swipeY = 0;
-        const bool swipeStartKnown = mappedInput.wasSwipeStart(swipeX, swipeY);
+        const bool swipeStartKnown = (mappedInput.wasSwipe(&swipeX, &swipeY) != MappedInputManager::SwipeDir::None);
         const int bandTop = LyraCarouselTheme::menuBandRect(renderer).y;
         if (swipeStartKnown && recentCount > 0 && swipeY >= metrics.homeTopPadding && swipeY < bandTop) {
           const int center = inCarouselRow ? selectorIndex : wrapBookIndex(lastCarouselBookIndex, recentCount);

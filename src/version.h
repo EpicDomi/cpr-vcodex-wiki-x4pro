@@ -3,6 +3,9 @@
 // Version symbols are defined in version.generated.inc (included by version.cpp)
 // so dev-counter bumps recompile only that translation unit.
 
+// platformio.ini passes a fixed CROSSPOINT_VERSION literal for SDK libraries,
+// which cannot see this header; firmware code uses the real build version.
+#undef CROSSPOINT_VERSION
 extern const char CPR_CROSSPOINT_VERSION[];
 #define CROSSPOINT_VERSION CPR_CROSSPOINT_VERSION
 

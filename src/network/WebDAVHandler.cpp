@@ -2,14 +2,14 @@
 
 #include <FsHelpers.h>
 #include <HalStorage.h>
+#include <HiddenItems.h>
 #include <Logging.h>
 
+#include "ClippingStore.h"
 #include "util/BookCacheUtils.h"
 #include "util/TaskWatchdog.h"
 
 namespace {
-constexpr const char* HIDDEN_ITEMS[] = {"System Volume Information", "XTCache"};
-
 // RFC 1123 date format helper: "Sun, 06 Nov 1994 08:49:37 GMT"
 // ESP32 doesn't have real-time clock set by default, so we use a fixed epoch date
 // as a fallback. The date is not critical for WebDAV Class 1 operations.
@@ -230,7 +230,7 @@ void WebDAVHandler::handlePropfind(WebServer& s) {
       // Skip hidden/protected items
       bool shouldHide = fileName.startsWith(".");
       if (!shouldHide) {
-        for (const auto* item : HIDDEN_ITEMS) {
+        for (const auto* item : FsHelpers::HIDDEN_ITEMS) {
           if (fileName.equals(item)) {
             shouldHide = true;
             break;
@@ -451,8 +451,7 @@ void WebDAVHandler::handleDelete(WebServer& s) {
     }
   } else {
     file.close();
-    clearBookCache(path.c_str());
-    if (Storage.remove(path.c_str())) {
+    if (removeBookFile(path.c_str())) {
       s.send(204);
     } else {
       s.send(500, "text/plain", "Failed to delete file");
@@ -550,8 +549,9 @@ void WebDAVHandler::handleMove(WebServer& s) {
     return;
   }
 
-  if (dstExists) {
-    Storage.remove(dstPath.c_str());
+  if (dstExists && !removeBookFile(dstPath.c_str())) {
+    s.send(500, "text/plain", "Failed to remove destination");
+    return;
   }
 
   HalFile file = Storage.open(srcPath.c_str());
@@ -561,8 +561,8 @@ void WebDAVHandler::handleMove(WebServer& s) {
   }
 
   clearBookCache(srcPath.c_str());
-  bool success = file.rename(dstPath.c_str());
   file.close();
+  const bool success = ClippingStore::moveBook(srcPath.c_str(), dstPath.c_str());
 
   if (success) {
     s.send(dstExists ? 204 : 201);
@@ -791,7 +791,7 @@ bool WebDAVHandler::isProtectedPath(const String& path) const {
 
     if (segment.startsWith(".")) return true;
 
-    for (const auto* item : HIDDEN_ITEMS) {
+    for (const auto* item : FsHelpers::HIDDEN_ITEMS) {
       if (segment.equals(item)) return true;
     }
 

@@ -26,4 +26,12 @@ class GfxRenderer {
   void drawText(int, int, int, const char*, bool = true, EpdFontFamily::Style = EpdFontFamily::REGULAR,
                 BidiUtils::BidiBaseDir = BidiUtils::BidiBaseDir::AUTO, int8_t = 0) const {}
   void drawLine(int, int, int, int, int, bool) const {}
+  bool ensureFontLoaded(int) const { return true; }
+  bool getCodepointMetrics(int, uint32_t, EpdFontFamily::Style, int32_t& advanceFP, int& top) const {
+    advanceFP = 8 << 4;
+    top = 10;
+    return true;
+  }
+  int getLineHeight(int, float compression = 1.0f) const { return static_cast<int>(24 * compression + 0.5f); }
+  int getSpaceWidth(int, EpdFontFamily::Style = EpdFontFamily::REGULAR) const { return 1; }
 };

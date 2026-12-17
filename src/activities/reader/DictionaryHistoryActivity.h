@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../UiListActivity.h"
+#include "DictionaryLookup.h"
 
 struct Rect;
 
@@ -33,6 +34,8 @@ class DictionaryHistoryActivity final : public UiListActivity {
   int marginLeft = 0;
   int marginTop = 0;
   std::vector<std::string> history;
+  // Stays open while a definition screen this opened is up.
+  DictionaryLookup dictionary;
   // Row cache aliasing history's strings; rebuilt only when history changes.
   std::vector<freeink::ui::ListItem> rowItems;
   void rebuildRowItems();

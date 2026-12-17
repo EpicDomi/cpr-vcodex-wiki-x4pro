@@ -75,6 +75,11 @@ class UiTabListActivity : public UiListActivity {
   // with more tabs (Settings) keep the default of 0 (fill the slot).
   int16_t tabPillMaxPad = 0;
 
+  // When > 0, the bar shows only as many tabs as fit at this width and slides
+  // to keep the active one in view; "‹" / "›" mark tabs beyond either edge.
+  int16_t tabMinSlotWidth = 0;
+  int tabWindowFirst = 0;  // render-owned
+
  private:
   static void tabActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
 };

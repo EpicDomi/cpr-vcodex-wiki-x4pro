@@ -1,187 +1,196 @@
-# CPR-vCodex Agent Guide
+# CPR-vCodex Wiki Agent Guide
 
-CPR-vCodex is a CrossPoint Reader fork for the Xteink X4 e-reader. Its goal is
-stable reading first, then careful improvements such as reading statistics,
-browser auto-flash, release checks, and fork/upstream cherry-picks that are worth
-the risk.
+This repository is the owner's own e-reader firmware for **Xteink devices
+only**: the **X4 Pro** (ESP32-S3, primary) and the **X4** (ESP32-C3). It
+combines three sources and is no longer a plain fork of any of them:
 
-Use this file as the always-on map. For task workflows, load the matching repo
-skill from `.agents/skills/`; for deeper project details, read the linked
-`agent-docs/` reference only when it is relevant.
+- **CrossPoint Reader** (`crosspoint-reader/crosspoint-reader`): the base.
+- **CrossPoint vCodex** (`franssjz/cpr-vcodex`): reading stats, home screen,
+  reader extras and many fixes on top of CrossPoint.
+- **Offline wiki** (`lib/Xwa`, `src/activities/wiki/`): reads XWA archives
+  made by `EpicDomi/xwa-tool` (that repo has its own agent session).
 
-## Skill Router
+The goal is to take every worthwhile improvement from those projects (and
+later from other Xteink firmware), choose the better implementation, and
+reimplement where that gives a cleaner codebase. A clean, well-organized tree
+matters more than keeping future upstream merges easy.
 
-- `.agents/skills/cpr-firmware`: firmware code, UI activities, rendering,
-  input, HAL, parsers, storage, settings, i18n, and constrained C++ changes.
-- `.agents/skills/cpr-release`: version bumps, release builds, GitHub releases,
-  tags, CI, GitHub Pages, auto-flash, manifests, and release documentation.
-- `.agents/skills/cpr-upstream-sync`: syncing with upstream CrossPoint Reader or
-  comparing/porting ideas from CrossInk, crosspet, papyrix, and other forks.
-- `.agents/skills/cpr-reading-stats`: reading statistics, streaks,
-  achievements, manual corrections, import/export, stats screens, and the
-  browser stats editor.
+This file is the always-on map. For task workflows use `.agents/skills/`; for
+detail, read only the `agent-docs/` file that applies.
 
-## Always-On Rules
+## The owner and how to work with them
 
-- Preserve stability over feature size. The default/`gh_release` builds target
-  the ESP32-C3 (Xteink X4/X3), which has about 380 KB usable RAM and no PSRAM.
-  X4 Pro distribution is withdrawn; `x4pro*` environments are compile-only
-  maintainer tools and must not produce public binaries, Pages entries, or
-  release assets until the withdrawal is explicitly reversed.
-- X3/X4 users also depend on a working OTA/SD update path. Never infer USB
-  recoverability from the model: preserve the running slot, partition table,
-  bootloader, settings and recovery path. A successful build is not hardware
-  validation. See `agent-docs/stability-audit-2026-09.md` for regression history
-  and the X3/X4 validation matrix before another release.
-- The X4 Pro build (`x4pro`, `x4pro-gh_release`, `x4pro-gh_release_rc` envs)
-  runs on a dual-core ESP32-S3, so SMP rules apply: never pass NULL spinlocks to
-  FreeRTOS critical sections, keep the render task pinned to one core, and do
-  not assume single-core ordering between tasks.
-- Prefer existing project patterns and nearby code over new abstractions.
-- Inspect relevant files with `rg` before changing firmware behavior.
-- User-facing device text must use the `tr()` i18n flow. Logs may be plain text.
-- Avoid new heap allocation in render loops, input loops, parser hot paths, and
-  repeated UI refresh paths.
-- Do not edit generated outputs by hand when a generator exists.
-- Do not use symlinks for `CLAUDE.md`, `AGENTS.md`, or skill files; Windows
-  checkout must remain safe.
-- Do not commit, tag, publish releases, or push unless the user explicitly asks.
-- For releases, the browser auto-flash firmware must come from the latest
-  published GitHub release asset, not from an arbitrary local build. Auto
-  Flash must default to X4 and reject X4 Pro regardless of stale metadata.
+- The owner is not a programmer. Explain decisions in plain words, say what
+  was tested and what was not, and ask before anything hard to undo.
+- Every device test means building, downloading, flashing and trying by hand.
+  **Batch changes**; don't send many small builds.
+- Do not schedule check-ins (no `send_later` or scheduled tasks).
+- Merge pull requests with "Create a merge commit". Work on the branch the
+  session names; commit and push only when asked or when a hook requires it.
 
-## Fork Notes (Offline wiki, X4 Pro)
+## Devices and builds
 
-This repository is a personal fork: CPR-vCodex plus an offline wiki reader
-(`lib/Xwa`, `src/activities/wiki/`) for XWA archives made by
-`EpicDomi/xwa-tool`, maintained for an Xteink X4 Pro. Where these notes differ
-from the upstream rules above, these notes win for this fork.
+- **X4 Pro first.** The X4 build must keep working, but the X4 Pro must never
+  be held back by it. When something that is right for the X4 Pro does not
+  fit or work on the X4, drop it from the X4 build or adapt it there.
+- Environments: `x4pro`, `x4pro-gh_release`, `x4pro-gh_release_rc` (S3, 8 MB
+  app slot, PSRAM); `default`, `gh_release`, `gh_release_rc`, `slim` (C3, about
+  380 KB RAM, no PSRAM, 6.25 MB app slot); `simulator*` (host).
+- The X4 Pro is dual-core: never pass NULL spinlocks to FreeRTOS critical
+  sections, keep the render task pinned, and don't assume single-core ordering.
+- Xteink only. Code for other e-readers is removed from `src`, `lib`, the
+  build environments and the tests; don't add it back. The `freeink-sdk`
+  submodule still carries their board profiles; they cost nothing (the SDK
+  compiles only the selected device's drivers). A few render paths react to
+  display capabilities only other panels report (Paper Mono's combined
+  grayscale base, UC8279 absolute grayscale for the EEGO A4); they are dead on
+  Xteink and are removed right after the CrossPoint develop merge.
+- The hardware library (`freeink-sdk`) is in scope. It is a working base, not
+  something to re-derive: when a change or refinement there would buy us
+  something (power, display, input, memory, X4 Pro specifics), suggest it.
+  It is CrossPoint's submodule, so changing it means a fork under the owner's
+  account that keeps tracking upstream; ask the owner before creating one.
 
-- Default branch is `main`. Upstream is `franssjz/cpr-vcodex` (`master`). The
-  fork began as `Metske/cpr-vcodex-wiki` (`main`), a snapshot of upstream
-  commit `a4ae01a` (just after `1.6.0.38-cpr-vcodex`) published without shared
-  git history; its `.img` wiki has since been replaced by the XWA wiki below. A
-  history-join commit records that ancestry, so upstream updates are ordinary
-  merges: `git fetch https://github.com/franssjz/cpr-vcodex master`
-  then `git merge FETCH_HEAD`. Last merged upstream commit: `6bde1d6`
-  (1.6.5.7 + 3). The 1.6.0.38-based wiki build is the merge of pull request 1.
-- Expect conflicts only where a wiki hook sits beside an upstream addition
-  (shortcut registry and its array size, shortcut settings and their JSON
-  load/save, icon tables, the Apps/Home shortcut switches). Keep both sides.
-  Then rebuild `x4pro-gh_release_rc`, run the native tests, and smoke-test the
-  wiki in the simulator (`agent-docs/simulator.md`).
-- Original X4/X3 (ESP32-C3): with the XWA wiki the C3 image fits again
-  (`gh_release` 6,378,159 of 6,553,600 bytes; the `.img` wiki left it at
-  6,590,591). The C3 reads compact-profile archives only (no zstd); this fork
-  still targets the X4 Pro first. Do not trim upstream features to make the C3
-  image fit without asking the owner.
-- Keep the wiki isolated: the format reader is `lib/Xwa` (no UI, host-tested in
-  `test/xwa` against archives written by xwa-tool's own writer; the generator
-  is `test/xwa/gen`), the screens are `src/activities/wiki/`, and hooks into
-  upstream files stay as small as possible so upstream merges stay easy:
-  Home/Apps shortcut, the EPUB reader's wiki search and word lookup, `.xwa` in
-  the file browser and `ReaderActivity`, `KeyboardResult::suggestion` and the
-  optional `KeyboardSuggestions` rows of `KeyboardEntryActivity` (live search),
-  and `WikiLinkResult` in `ActivityResult.h`. `lib/zstd` is zstd 1.5.7's
-  decompressor, vendored unchanged and excluded from the format check.
-- The XWA format is defined by xwa-tool's `docs/format-spec-v0.md` (version
-  0.5). Change the reader only with the spec; regenerate `test/xwa/data` with
-  `test/xwa/gen` (pinned to an xwa-tool commit) when the format moves.
-  Characters the reader's font lacks come from the archive's FONT sections
-  (`lib/Xwa/XwaFont`, drawn as `DrawItem::Glyphs`): real bold from
-  FONT_BOLD, italic and bold italic from their sections when present, and
-  otherwise synthesised (outline offset, 12° shear, upright scripts kept
-  upright) as spec 10.1 says. Trees (cladograms, 7.3) are laid out as rows
-  in `Layout::layTree`; sidebars (7.5) are listed in the article menu and
-  hinted under the title, and open as a `WikiListActivity`. The built-in list the converter assumes
-  (spec 10) must change with the built-in fonts' coverage.
-- Fork-only features outside the wiki live in `src/fork/` and `lib/PerfLog/`,
-  again with one-line hooks in upstream files (each marked `Fork:`):
-  - Reader light controls (`src/fork/ReaderLightControls`): in a book, a
-    vertical slide along the left screen edge sets brightness and along the
-    right edge sets warmth. Hooks: the three reader `loop()`s. Setting
-    `readerEdgeLightSlide`. The slide idea and scale follow CrossInk
-    (`uxjulia/crossink`, MIT).
-  - Reader side-button actions (`src/fork/ReaderSideButtons`,
-    `src/fork/SideButtonSettingsActivity`): tap, double-tap and long-press
-    actions for the left (`BTN_UP`) and right (`BTN_DOWN`) side buttons while
-    a book page is on screen, modelled on the Home button gestures. Non-page
-    actions are injected into the Home-key action channel by
-    `MappedInputManager::applyReaderSideButtons()`, which `main.cpp` calls
-    right after `update()`; it is deliberately not inside `update()`, which
-    `test/button_press_navigation` extracts. Page actions come back through
-    `ReaderUtils::detectPageTurn`. With every row on Default the module is
-    inert and the stock mapping runs. Settings `side{Left,Right}{Tap,
-    DoubleTap,LongPress}Action`.
-  - Reading stats and Wi-Fi on touch boards. Wi-Fi screens empty the stats
-    from memory (`NetworkMemory::prepareBeforeNetwork`) and rely on the
-    `silentRestart()` reboot at exit to reload them, but touch boards skip
-    that reboot (`finishWifiSessionWithoutRestart`). Upstream never reloaded
-    there, so the next save replaced `reading_stats.json` with the emptied
-    copy. Three guards, keep all of them through merges: the reload in
-    `finishWifiSessionWithoutRestart`, the main-loop safety net (released
-    and Wi-Fi off), and `ReadingStatsStore::releasedForNetwork`, which blocks
-    saves of the main file while released and reloads on `beginSession`.
-  - On the carousel home a horizontal swipe that starts on the covers or the
-    icon strip is never treated as the Back swipe (stock Home maps Back to
-    "resume the latest book").
-  - Timing log (`lib/PerfLog`, `src/fork/PerfLogWriter`): with the System
-    setting `timingLog` on, input, activity enter/exit, render and panel
-    refresh times are appended to `/.crosspoint/cpr-vcodex-logs/timing.log`
-    while idle. Hooks: `main.cpp`, `Activity.cpp`,
-    `ActivityManager::renderTaskLoop`, and the `GfxRenderer` display calls.
-    Do not hook the `ActivityManager` methods that
-    `test/activity_lifecycle` extracts.
-  - `HomeActivity::render` clears the framebuffer only in the cover-grid
-    branch (upstream clears unconditionally, which blanks the Lyra Carousel).
-    The carousel's reuse of the frame already in the framebuffer is guarded by
-    a framebuffer fingerprint, so a screen drawn over Home (the light panel)
-    forces a reload instead of leaving its pixels behind.
-  - Lyra Carousel home, touch: a horizontal swipe moves the row under the
-    finger whichever row has focus. On the covers it steps one book; on the
-    icon strip it pages by a full window (`MappedInputManager::wasSwipeStart`).
-  - A new setting needs a row in two places: `SettingsActivity.cpp`
-    (`build*Settings`, the on-device menu) and `SettingsList.cpp` (the web
-    settings page), plus the field, the `JsonSettingsIO.cpp` load/save lines
-    and the string in `english.yaml`. Check the on-device menu in the
-    simulator; the first build of the light settings missed it.
-- `ci.yml` uploads X4 Pro binaries as CI artifacts with one-day retention for
-  the owner's USB-recoverable device. Do not attach X4 Pro binaries to releases,
-  Pages, or the auto-flash manifest without an explicit request from the owner
-  and a prominent warning about USB-locked units (upstream issue #212).
-- Flash X4 Pro test builds as the app image only (offset `0x10000`,
+## Flashing and releases (hard rules)
+
+- The owner flashes over USB at https://crosspointreader.com/install. Confirm
+  with the owner before changing anything about the flashing method.
+- X4 Pro test builds are flashed as the app image only (offset `0x10000`,
   `partitions_x4pro.csv` unchanged). Never ask for a bootloader or partition
   table flash without explaining why and how to recover.
-- The wiki reads archives in `/wiki/*.xwa` through raw SD sectors
-  (`WikiSource`) under `HalStorage::RawAccessLock`: the file's clusters are
-  mapped once (cached as `/.crosspoint/wiki/<name>.map`) and checked against
-  ordinary file reads before use, so fragmented files work too; without a map
-  it reads through the file. Per-archive state (resume, back trail, recent
-  articles) is `/.crosspoint/wiki/<name>.state`.
+- The owner must not use the on-device OTA updater (vCodex publishes no X4 Pro
+  files).
+- X4 Pro binaries are CI artifacts only (kept one day). No public X4 Pro
+  release, Pages entry or auto-flash manifest without an explicit request, a
+  prominent warning about USB-locked units (CrossPoint issue #212) and proof
+  on the device.
+- X4 users depend on a working update path: never change the running slot,
+  partition table, bootloader, settings or recovery behaviour casually. A
+  build that compiles is not a hardware test.
+- Don't create a repository named like this one under `EpicDomi`.
+  `EpicDomi/crosspoint-reader-sw` is an unrelated old project: leave it alone.
 
-## Quick Commands
+## Upstream merges
 
-```powershell
-python -X utf8 -m platformio run -e default -j 1
-python -X utf8 -m platformio run -e gh_release -j 1
-python -X utf8 scripts/pre_release_check.py --tag <tag>
-python -X utf8 scripts/sync_autoflash_firmware.py --repo franssjz/cpr-vcodex
+- Upstream sync is done by merging, step by step, and resolving at the hunk
+  level. Where one side barely touched a file, take the other side and
+  re-apply the small delta. Record each merge below and in
+  `agent-docs/upstream-sync.md`.
+- Last merged: CrossPoint **2.0.0** (`42d58daa`, merge base `28971493`);
+  vCodex `6bde1d6` (1.6.5.7 + 3). Next: CrossPoint `develop`.
+- vCodex diverged before the CrossPoint 2.0.0 merge base and rolled back some
+  CrossPoint structures (see "Where things live"), so many CrossPoint changes
+  have to be ported onto vCodex code rather than merged.
+
+## Decisions already taken (keep them)
+
+- **Reader**: vCodex's `EpubReaderActivity` (a standalone `Activity`), with
+  CrossPoint's reader changes ported onto it. `ReaderActivity` is vCodex's
+  launcher, not CrossPoint's reader base class.
+- **Bluetooth page turner / remotes**: CrossPoint's `BlePageTurner`. Readers
+  expose themselves to `ActivityManager` through `RemoteReaderTarget`
+  (`src/activities/reader/RemoteReaderTarget.h`) via
+  `Activity::remoteReaderTarget()`. A Bluetooth keyboard is the next feature.
+- **Dictionary**: CrossPoint's engine (`src/util/Dictionary*`,
+  `DictionaryRegistry`, `DictHtmlPages`, `DictionaryDefinitionActivity`) with
+  vCodex's lookup history (`DictionaryHistory`) and "did you mean"
+  suggestions (`src/util/DictionarySuggest.cpp`) on top.
+  `src/activities/reader/DictionaryLookup` is the one place screens open a
+  definition from. Word lookups use vCodex's `DictionaryWordSelectActivity`
+  (dictionary and Wikipedia); "Look up" on a clipping selection opens it with a
+  direct query.
+- **Clippings** (CrossPoint's, replacing vCodex's highlights): `ClippingStore`
+  (`CLIPPINGS`, one store per book, loaded by the reader), selection in
+  `ClipSelectionActivity` (8 pages on the X4 Pro, 3 on the X4; tapping a word
+  outside the selection extends it there, also on a later page), list in
+  `EpubReaderClippingListActivity`, export to `/My Clippings.txt`. Opening a
+  book moves its old vCodex text highlights out of `BookmarkStore` into
+  clippings (`LegacyHighlights`); each gets its text position the first time
+  its page is shown. `BookmarkStore` now holds page marks only. Apps
+  "Highlights" lists each book's clippings and page marks as separate rows.
+- **Settings**: values are persisted field by field in `src/JsonSettingsIO.cpp`
+  (not CrossPoint's `PersistableStore`). `SettingsList.cpp`
+  (`forEachBaseSetting`, CrossPoint's memory-saving form) is the single list
+  for the web settings API. The device menu (`SettingsActivity`) keeps
+  vCodex's tabs, laid out as CrossPoint's groups: Display, Reader, Controls,
+  Network, Apps, System. Big topics open their own page inside a tab
+  (`SettingsPage`: sleep screen, touch, power button, library, and each app);
+  only the open tab's or page's rows are built. The tab bar slides to keep the
+  active tab in view (`tabMinSlotWidth`). A new setting needs
+  the field, its JSON load/save lines, a `SettingsList.cpp` entry, a device
+  menu row if it belongs there, and its string in `english.yaml`.
+- **Line spacing**: CrossPoint's percentage model (`ReaderLineSpacing.h`).
+- **Fonts**: CrossPoint's font system and SD fonts, with Bookerly kept built
+  in. Built-in reader sizes are 10, 12, 14, 16 and 18 pt for Bookerly and
+  Noto Sans (`ReaderFontSizes.h`). The X4 build leaves out the built-in Noto
+  Sans to fit its flash (`CPR_BUILTIN_SANS=0`, `src/BuiltinFonts.h`); there
+  it can be downloaded as an SD font (NotoSansExtended).
+- **Reading stats**: vCodex's, offline on the device, keeping sync-on-sleep
+  (a sync server comes later).
+- **Plugins**: removed, right after the CrossPoint develop merge (one pass
+  that also catches plugin code develop adds). They are CrossPoint's
+  declarative SD plugins (catalogs, event web requests, web-UI pages); about
+  60 KB of flash, no RAM, but shallow by design. Bespoke integrations are
+  built into the firmware instead. When merging CrossPoint later, leave its
+  plugin changes out.
+
+## Where things live
+
+- Wiki: `lib/Xwa` (format reader, host-tested in `test/xwa`), screens in
+  `src/activities/wiki/`; hooks into other files stay small. The XWA format is
+  defined by xwa-tool's `docs/format-spec-v0.md`; change the reader only with
+  the spec and regenerate `test/xwa/data` with `test/xwa/gen`.
+- Owner-specific features outside the wiki: `src/fork/` and `lib/PerfLog/`
+  (reader light slide, side-button actions, timing log), each hooked with a
+  one-line `Fork:` call.
+- Web UI: `src/network/html/` (CrossPoint's shared header/footer in
+  `shared/`, the EPUB optimizer in `js/epub-optimizer.js`).
+- Translations: `lib/I18n/translations/*.yaml`, generated by
+  `scripts/gen_i18n.py`. The firmware strips unused strings; Russian is within
+  about 2 KB of the generator's 32 KB per-language limit, so widen the offsets
+  before adding many strings.
+
+## Engineering rules
+
+- Prefer existing patterns. Inspect with `rg` before changing behaviour.
+- Device text goes through `tr()`; logs may be plain text.
+- No new heap allocation in render loops, input loops, parser hot paths or
+  repeated refresh paths. The X4's network boot must not allocate in
+  `SdCardFontSystem::begin` (tested).
+- Don't edit generated files by hand when a generator exists.
+- No symlinks for `CLAUDE.md`, `AGENTS.md` or skill files.
+- No model identifiers in commits, PRs or code. Commits end with the
+  attribution lines the session gives.
+
+## Build and test
+
+```bash
+~/.platformio/penv/bin/pio run -e x4pro
 ```
 
-If `pio` is available directly, `pio run -e default` and `pio run -e gh_release`
-are equivalent. On Windows, prefer running commands from the repository root.
+```bash
+~/.platformio/penv/bin/pio run -e default
+```
 
-## MCP And Tools
+```bash
+cmake -S test -B build/test -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/test && ctest --test-dir build/test -j4
+```
 
-No project MCP server is required for normal firmware work. Use the GitHub and
-browser plugins when they are available. Add MCP only when it supplies a stable
-external tool or authoritative live data that the repo itself cannot provide,
-and keep tokens/secrets in user-level Codex config, never in this repository.
-For the rationale and maintenance policy, read
-`agent-docs/codex-agent-setup.md`.
+Format changed C/C++ files with clang-format 21 (`bin/clang-format-fix`); CI
+checks it. Known local tooling issues:
+
+- `default` env failing with `No module named 'SCons.Tool.FortranCommon'`:
+  pin `pioarduino==6.1.19` in the PlatformIO venv, then clear
+  `.pio/libdeps/default` if PlatformIO then fails with `KeyError: 'cwd'`.
+- C3 build missing `esp_bt.h` (or other sdkconfig changes not taking effect):
+  the cached C3 framework build is stale; remove `.dummy`,
+  `sdkconfig.default`, `sdkconfig.defaults` and `.pio/build/default` and
+  rebuild (slow once).
+
+The simulator and the wiki smoke test: `agent-docs/simulator.md`.
 
 ## Compatibility
 
-`CLAUDE.md` exists only as a short compatibility entrypoint for Claude Code.
-Keep shared guidance here, task workflows in `.agents/skills/`, and long-lived
-reference material in `agent-docs/`.
+`CLAUDE.md` is a short entry point for Claude Code. Shared guidance lives
+here, task workflows in `.agents/skills/`, reference material in
+`agent-docs/`.

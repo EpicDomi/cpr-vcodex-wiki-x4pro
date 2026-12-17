@@ -63,7 +63,7 @@ struct PixelCache {
   // Open the cache file, write the header, and allocate a band buffer big enough
   // to hold the tallest single decode block (maxBlockDstRows output rows).
   bool begin(const std::string& cachePath, int w, int h, int ox, int oy, int maxBlockDstRows,
-             PixelCacheVariant variant) {
+             PixelCacheVariant variant = PixelCacheVariant::Differential) {
     width = w;
     height = h;
     originX = ox;
@@ -163,7 +163,11 @@ struct PixelCache {
         return false;
       }
     }
-    file.close();
+    if (!file.close()) {
+      LOG_ERR("IMG", "Failed to close cache: %s", cachePathStr.c_str());
+      abort();
+      return false;
+    }
     LOG_DBG("IMG", "Cache written: %s (%dx%d, %u bytes)", cachePathStr.c_str(), width, height,
             static_cast<unsigned>(PXC_HEADER_BYTES + static_cast<size_t>(bytesPerRow) * height));
     ok = false;  // file handed off; nothing left to clean up

@@ -1,43 +1,71 @@
 # Upstream Sync
 
-Read this before syncing with `crosspoint-reader/crosspoint-reader`, comparing
-third-party forks, or resolving fork divergence.
+Read this before merging CrossPoint Reader or vCodex, or porting from other
+Xteink firmware.
 
 ## Repository Roles
 
-- `crosspoint-reader-master`: official upstream reference.
-- `cpr-vcodex`: this fork, focused on reading consistency and statistics.
-- `crosspet` and `papyrix`: third-party forks worth scanning for ideas.
-- `freeink-sdk`: hardware SDK submodule/dependency area used by the firmware.
+- `crosspoint-reader/crosspoint-reader`: the base. Merged by release tag,
+  then `develop`.
+- `franssjz/cpr-vcodex`: vCodex, merged as ordinary merges (history-joined).
+- `EpicDomi/xwa-tool`: the wiki archive tool and format spec (own session).
+- `freeink-sdk`: CrossPoint's hardware/UI SDK submodule. Its pin follows the
+  CrossPoint merge (`git submodule update` after resolving).
+  Changing it is in scope when it buys us something; that needs a fork under
+  the owner's account (ask first) that keeps merging upstream.
+- Other Xteink firmware (CrossInk, crosspet, papyrix): scan for ideas.
 
 ## Sync Strategy
 
-- Prefer selective cherry-picks over blind large merges when upstream changed
-  architecture near CPR-vCodex features.
-- Keep CPR-vCodex-specific UX and stats behavior unless upstream fixes a real
-  bug or improves compatibility.
-- Document sync points in `CHANGELOG.md` when the relationship to upstream would
-  otherwise be confusing.
-- Avoid rewriting history on `master`.
-
-## What To Compare
-
-- Firmware compatibility fixes.
-- EPUB/TXT parser bug fixes.
-- Memory and flash savings.
-- Display/input reliability.
-- SDK updates.
-- Release workflow changes.
+- Merge in steps (a release tag first, then the newer branch head) and
+  resolve hunk by hunk. Where one side barely touched a file, take the other
+  side and re-apply its small delta by hand.
+- For each overlap, pick the better implementation; reimplement when neither
+  is clean. Keep the X4 Pro first (see `AGENTS.md`).
+- Tests that check code which the other side replaced are removed with the
+  replaced code; tests of behaviour we keep are updated, never skipped.
+- Record each merge (commits, decisions) here and in `AGENTS.md`.
 
 ## Conflict Hotspots
 
-- `src/activities/reader/`
-- `src/activities/apps/`
-- `src/ReadingStatsStore.*`
-- `src/util/ReadingStatsAnalytics.*`
-- `platformio.ini`
-- `scripts/`
-- `docs/flash.html` and `docs/assets/site.js`
+- `src/activities/reader/` (the reader is vCodex's; CrossPoint changes are
+  ported per commit: `git show --format= <commit> -- <file>`).
+- `src/CrossPointSettings.*`, `src/JsonSettingsIO.cpp`, `src/SettingsList.*`.
+- `src/network/CrossPointWebServer.cpp`, `src/network/html/`.
+- `lib/Epub/` (parser, layout, page cache format).
+- `platformio.ini`, `test/`, `lib/I18n/translations/`.
+
+## 2026-12 Merge Of CrossPoint 2.0.0 (Phase 3, step 1)
+
+Merged `42d58daa` (merge base `28971493`). Decisions:
+
+- Reader: kept vCodex's `EpubReaderActivity` and ported CrossPoint's
+  28971493..42d58daa reader commits onto it: sub-chapter contents navigation
+  (`currentTocIndex`), footnotes long-press action, spine sizes from
+  `book.bin`, Bluetooth page turner (radio paused during chapter builds,
+  status-bar link notes, menu toggle), idle-time chapter pagination, damaged
+  font notice, black-and-white image mode, line spacing percentages,
+  `end_percent`, reader menu row memory. Clipping commits (`d7fcc7ce`,
+  `c201af43`, `6376516c`, clipping parts of `0305aaa6`) and board-only
+  commits (Picco, LilyGo, touch) were not ported.
+- Bluetooth remotes: `RemoteReaderTarget` replaces CrossPoint's
+  `static_cast<ReaderActivity*>` in `ActivityManager`.
+- Dictionary: CrossPoint's engine and definition viewer; vCodex history and
+  suggestions carried over; the vCodex dictionary config migrates once to
+  `SETTINGS.dictionaryName`. vCodex's definition text size and its Spanish
+  definition formatting were not carried over.
+- Settings: CrossPoint's `forEachBaseSetting` list with vCodex entries; the web
+  API reads it (vCodex's separate `WEB_SETTINGS` table was removed). Web pages
+  use CrossPoint's shared layout.
+- `ParsedText` takes CrossPoint's argument order with vCodex's paragraph
+  options last.
+- HTTP downloads use CrossPoint's `HttpDownloader` (wolfSSL everywhere).
+- Sleep: CrossPoint's shuffle (LCG) state replaces vCodex's recent-image
+  rings; `COVER_TRANSPARENT` not ported yet.
+- Removed vCodex tests of replaced code: old OPDS parser and feed loader,
+  old TextBlock layout, old download sink, old table and ruby paths.
+- Merge bugs found by tests and fixed: built-in size table too short (and
+  missing Bookerly); SD font families pointing at a temporary root buffer.
 
 ## 2026-09 Full Merge Of Upstream `develop`
 

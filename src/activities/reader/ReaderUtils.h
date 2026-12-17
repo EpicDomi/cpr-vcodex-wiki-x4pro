@@ -1,6 +1,7 @@
 #pragma once
 
 #include <CrossPointSettings.h>
+#include <Epub/blocks/TextBlock.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
 #include <HalTiltSensor.h>
@@ -28,6 +29,14 @@ constexpr unsigned long CONFIRM_DOUBLE_CLICK_MS = 300;
 constexpr unsigned long SKIP_HOLD_MS = 700;
 constexpr unsigned long BOOKMARK_HOLD_MS = 400;
 constexpr unsigned long BOOKMARK_MESSAGE_DURATION_MS = 2500;
+
+// Focus reading: NORMAL is baked into the section layout, SUBTLE is a render-time
+// flag. Call before recording or drawing page text; the result says whether the
+// bold focus face needs prewarming.
+inline bool prepareFocusReading() {
+  TextBlock::setSubtleFocus(SETTINGS.bionicReading == CrossPointSettings::BIONIC_READING_SUBTLE);
+  return SETTINGS.bionicReading == CrossPointSettings::BIONIC_READING_NORMAL;
+}
 
 inline bool gestureAllowsSwipe(const uint8_t gesture) {
   return gesture == CrossPointSettings::TAP_AND_SWIPE || gesture == CrossPointSettings::SWIPE_ONLY;

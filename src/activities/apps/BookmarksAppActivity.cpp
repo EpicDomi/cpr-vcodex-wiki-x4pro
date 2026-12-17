@@ -5,11 +5,14 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <utility>
 
 #include "../reader/BookmarksActivity.h"
+#include "../reader/EpubReaderClippingListActivity.h"
+#include "ClippingStore.h"
 #include "FavoritesStore.h"
 #include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
@@ -134,20 +137,35 @@ void BookmarksAppActivity::refreshEntries() {
   }
 
   for (const auto& candidate : candidates) {
+    const std::string title = getDisplayTitle(candidate.title, candidate.path);
+    if (CLIPPINGS.loadForBook(candidate.path, candidate.title, candidate.author, "epub") && CLIPPINGS.hasClippings()) {
+      entries.push_back(BookEntry{
+          .bookId = candidate.bookId,
+          .path = candidate.path,
+          .title = title,
+          .author = candidate.author,
+          .clippings = true,
+          .clippingCount = CLIPPINGS.clippingCount(),
+          .bookmarks = {},
+      });
+    }
+
     BookmarkStore store;
     std::string loadedBookId;
     if (!loadBookmarksForBook(candidate.path, candidate.bookId, store, loadedBookId)) {
       continue;
     }
-
     entries.push_back(BookEntry{
         .bookId = loadedBookId,
         .path = candidate.path,
-        .title = getDisplayTitle(candidate.title, candidate.path),
+        .title = title,
         .author = candidate.author,
+        .clippings = false,
+        .clippingCount = 0,
         .bookmarks = store.getAll(),
     });
   }
+  CLIPPINGS.unload();
 
   if (nav.selected >= static_cast<int>(entries.size())) {
     nav.selected = std::max(0, static_cast<int>(entries.size()) - 1);
@@ -161,10 +179,11 @@ void BookmarksAppActivity::rebuildRowItems() {
   rowCounts.reserve(entries.size());
   rowItems.reserve(entries.size());
   for (size_t i = 0; i < entries.size(); ++i) {
-    rowCounts.push_back(std::to_string(entries[i].bookmarks.size()));
+    const auto& entry = entries[i];
+    rowCounts.push_back(std::to_string(entry.clippings ? entry.clippingCount : entry.bookmarks.size()));
     fui::ListItem item;
-    item.label = entries[i].title.c_str();
-    item.subtitle = !entries[i].author.empty() ? entries[i].author.c_str() : entries[i].path.c_str();
+    item.label = entry.title.c_str();
+    item.subtitle = entry.clippings ? tr(STR_CLIPPINGS) : tr(STR_PAGE_MARKS);
     item.value = rowCounts.back().c_str();
     item.icon = listIconFor(UIIcon::Book, 32);
     item.actionValue = static_cast<int16_t>(i);
@@ -178,6 +197,10 @@ void BookmarksAppActivity::openBook(const int index) {
   }
 
   const BookEntry entry = entries[index];
+  if (entry.clippings) {
+    openClippings(entry);
+    return;
+  }
   startActivityForResult(
       std::make_unique<BookmarksActivity>(renderer, mappedInput, entry.bookmarks, nullptr, entry.title,
                                           [bookId = entry.bookId](const BookmarkStore::Bookmark& bookmark) {
@@ -205,6 +228,44 @@ void BookmarksAppActivity::openBook(const int index) {
       });
 }
 
+void BookmarksAppActivity::openClippings(const BookEntry& entry) {
+  if (!CLIPPINGS.loadForBook(entry.path, entry.title, entry.author, "epub") || !CLIPPINGS.hasClippings()) {
+    CLIPPINGS.unload();
+    requestUpdate();
+    return;
+  }
+  auto list = makeUniqueNoThrow<EpubReaderClippingListActivity>(renderer, mappedInput);
+  if (!list) {
+    CLIPPINGS.unload();
+    requestUpdate();
+    return;
+  }
+  startActivityForResult(std::move(list), [this, path = entry.path](const ActivityResult& result) {
+    CLIPPINGS.unload();
+    if (!result.isCancelled) {
+      if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
+        activityManager.goToEpubBookmark(path, progress->spineIndex, static_cast<uint32_t>(std::max(0, progress->page)),
+                                         progress->hasVisibleTextOffset, progress->visibleTextOffset);
+        return;
+      }
+    }
+    closeRouting();
+    {
+      RenderLock lock(*this);
+      refreshEntries();
+    }
+    requestUpdate();
+  });
+}
+
+// Removes the clippings one by one so a sync server learns of each deletion.
+bool BookmarksAppActivity::clearClippingsForBook(const BookEntry& entry) {
+  bool ok = CLIPPINGS.loadForBook(entry.path, entry.title, entry.author, "epub");
+  while (ok && CLIPPINGS.hasClippings()) ok = CLIPPINGS.removeClippingAt(CLIPPINGS.clippingCount() - 1);
+  CLIPPINGS.unload();
+  return ok;
+}
+
 bool BookmarksAppActivity::clearBookmarksForBook(const std::string& bookId) const {
   BookmarkStore store;
   store.load("", bookId);
@@ -224,10 +285,16 @@ void BookmarksAppActivity::confirmDeleteBook(const int index) {
 
   const BookEntry entry = entries[index];
   startActivityForResult(
-      std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_ALL_HIGHLIGHTS), entry.title),
-      [this, bookId = entry.bookId](const ActivityResult& result) {
+      std::make_unique<ConfirmationActivity>(
+          renderer, mappedInput, entry.clippings ? tr(STR_DELETE_ALL_CLIPPINGS) : tr(STR_DELETE_ALL_BOOKMARKS),
+          entry.title),
+      [this, entry](const ActivityResult& result) {
         if (!result.isCancelled) {
-          clearBookmarksForBook(bookId);
+          if (entry.clippings) {
+            clearClippingsForBook(entry);
+          } else {
+            clearBookmarksForBook(entry.bookId);
+          }
           closeRouting();
           RenderLock lock(*this);
           refreshEntries();

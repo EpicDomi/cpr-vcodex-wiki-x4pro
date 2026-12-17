@@ -1,9 +1,12 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "KOReaderCustomHeaders.h"
 
 /**
  * Optional document metadata sent alongside progress sync requests.
@@ -94,7 +97,9 @@ class KOReaderSyncClient {
    * @return OK on success, USER_EXISTS if taken, REGISTRATION_DISABLED if server disallows it
    */
   static Error registerUser();
-  static Error registerUser(const std::string& username, const std::string& md5Password, const std::string& baseUrl);
+  // customHeaders: the target profile's extra headers (nullptr = active profile's).
+  static Error registerUser(const std::string& username, const std::string& md5Password, const std::string& baseUrl,
+                            const std::array<HttpHeader, KOREADER_MAX_CUSTOM_HEADERS>* customHeaders = nullptr);
   /** Upstream name for registerUser() (stored credentials). */
   static Error createUser() { return registerUser(); }
 

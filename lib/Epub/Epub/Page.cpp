@@ -5,21 +5,69 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <Serialization.h>
+#include <Utf8.h>
 
 namespace {
-constexpr uint8_t MAX_TABLE_ROWS_PER_FRAGMENT = 64;
-constexpr uint8_t MAX_TABLE_CELLS_PER_ROW = 8;
-constexpr uint8_t MAX_TABLE_LINES_PER_CELL = 64;
-constexpr uint16_t MAX_PAGE_ELEMENTS_PER_PAGE = 128;
-static_assert(TableFragmentCell::MAX_SERIALIZED_LINES == MAX_TABLE_LINES_PER_CELL);
-static_assert(TableFragmentRow::MAX_SERIALIZED_CELLS == MAX_TABLE_CELLS_PER_ROW);
-static_assert(PageTableFragment::MAX_SERIALIZED_ROWS == MAX_TABLE_ROWS_PER_FRAGMENT);
+
+template <typename Predicate>
+void renderFilteredPageElements(const std::vector<std::unique_ptr<PageElement>>& elements, GfxRenderer& renderer,
+                                const int fontId, const int xOffset, const int yOffset, Predicate&& predicate) {
+  for (const auto& element : elements) {
+    if (predicate(*element)) {
+      element->render(renderer, fontId, xOffset, yOffset);
+    }
+  }
+}
+
+bool isBorderBox(const PageElement& element) { return element.getTag() == TAG_PageBorderBox; }
+
+void renderBoxBackgrounds(const std::vector<std::unique_ptr<PageElement>>& elements, GfxRenderer& renderer,
+                          const int xOffset, const int yOffset) {
+  for (const auto& element : elements) {
+    if (isBorderBox(*element)) {
+      static_cast<const PageBorderBox&>(*element).renderBackground(renderer, xOffset, yOffset);
+    }
+  }
+}
+
+// Draws one border edge as a strip along a box side.
+void drawBorderEdge(const GfxRenderer& renderer, const int x, const int y, const int length, const CssBorderSide& side,
+                    const bool horizontal) {
+  const int thickness = side.width;
+  const auto strip = [&](const int offset, const int along, const int span, const int depth) {
+    if (horizontal) {
+      renderer.fillRect(x + along, y + offset, span, depth, true);
+    } else {
+      renderer.fillRect(x + offset, y + along, depth, span, true);
+    }
+  };
+  switch (side.style) {
+    case CssBorderStyle::Double:
+      if (thickness >= 3) {
+        const int line = std::max(1, thickness / 3);
+        strip(0, 0, length, line);
+        strip(thickness - line, 0, length, line);
+        return;
+      }
+      break;
+    case CssBorderStyle::Dotted:
+    case CssBorderStyle::Dashed: {
+      const int dash = side.style == CssBorderStyle::Dotted ? thickness : std::max(3, thickness * 3);
+      const int gap = side.style == CssBorderStyle::Dotted ? std::max(2, thickness) : std::max(2, thickness * 2);
+      for (int along = 0; along < length; along += dash + gap)
+        strip(0, along, std::min(dash, length - along), thickness);
+      return;
+    }
+    default:
+      break;
+  }
+  strip(0, 0, length, thickness);
+}
+
 }  // namespace
 
-void PageLine::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                      const uint8_t bionicReadingMode) {
-  if (!block) return;
-  block->render(renderer, fontId, xPos + xOffset, yPos + yOffset, bionicReadingMode);
+void PageLine::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
+  block->render(renderer, fontId, xPos + xOffset, yPos + yOffset);
 }
 
 bool PageLine::serialize(HalFile& file) {
@@ -27,7 +75,6 @@ bool PageLine::serialize(HalFile& file) {
   serialization::writePod(file, yPos);
 
   // serialize TextBlock pointed to by PageLine
-  if (!block) return false;
   return block->serialize(file);
 }
 
@@ -39,7 +86,7 @@ std::unique_ptr<PageLine> PageLine::deserialize(HalFile& file) {
 
   auto tb = TextBlock::deserialize(file);
   if (!tb) {
-    LOG_ERR("PGE", "Deserialization failed: invalid text block");
+    LOG_ERR("PGE", "Deserialization failed: null TextBlock");
     return nullptr;
   }
 
@@ -51,15 +98,12 @@ std::unique_ptr<PageLine> PageLine::deserialize(HalFile& file) {
   return line;
 }
 
-void PageImage::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                       const uint8_t /*bionicReadingMode*/) {
+void PageImage::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
   // Images don't use fontId or text rendering
-  if (!imageBlock) return;
   imageBlock->render(renderer, xPos + xOffset, yPos + yOffset);
 }
 
 void PageImage::renderPlaceholder(GfxRenderer& renderer, const int xOffset, const int yOffset) const {
-  if (!imageBlock) return;
   imageBlock->renderPlaceholder(renderer, xPos + xOffset, yPos + yOffset);
 }
 
@@ -68,7 +112,6 @@ bool PageImage::serialize(HalFile& file) {
   serialization::writePod(file, yPos);
 
   // serialize ImageBlock
-  if (!imageBlock) return false;
   return imageBlock->serialize(file);
 }
 
@@ -91,8 +134,7 @@ std::unique_ptr<PageImage> PageImage::deserialize(HalFile& file) {
   return image;
 }
 
-void PageHorizontalRule::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                                const uint8_t /*bionicReadingMode*/) {
+void PageHorizontalRule::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
   (void)fontId;
   if (width == 0 || thickness == 0) {
     return;
@@ -133,253 +175,150 @@ std::unique_ptr<PageHorizontalRule> PageHorizontalRule::deserialize(HalFile& fil
   return rule;
 }
 
-bool TableFragmentCell::serialize(HalFile& file) const {
-  if (lines.size() > MAX_TABLE_LINES_PER_CELL) {
-    LOG_ERR("PTB", "Serialization failed: cell line count %u exceeds maximum", static_cast<uint32_t>(lines.size()));
-    return false;
-  }
-
-  serialization::writePod(file, isHeader);
-  serialization::writePod(file, static_cast<uint8_t>(lines.size()));
-  for (const auto& line : lines) {
-    if (!line || !line->serialize(file)) {
-      LOG_ERR("PTB", "Serialization failed: invalid table cell line");
-      return false;
-    }
-  }
-  return true;
+PageDropCap::PageDropCap(const int32_t fontId, const uint16_t scale256, const EpdFontFamily::Style style,
+                         const char* utf8, const int16_t xPos, const int16_t yPos)
+    : PageElement(xPos, yPos), fontId(fontId), scale256(scale256), style(style) {
+  strncpy(text, utf8, MAX_TEXT_BYTES);
 }
 
-bool TableFragmentCell::deserialize(HalFile& file, TableFragmentCell& outCell) {
-  uint8_t lineCount = 0;
-  serialization::readPod(file, outCell.isHeader);
-  serialization::readPod(file, lineCount);
-  if (lineCount > MAX_TABLE_LINES_PER_CELL) {
-    LOG_ERR("PTB", "Deserialization failed: cell line count %u exceeds maximum", lineCount);
-    return false;
-  }
-
-  outCell.lines.clear();
-  outCell.lines.reserve(lineCount);
-  for (uint8_t i = 0; i < lineCount; i++) {
-    auto line = TextBlock::deserialize(file);
-    if (!line) {
-      LOG_ERR("PTB", "Deserialization failed: invalid table cell line");
-      return false;
-    }
-    outCell.lines.push_back(std::move(line));
-  }
-  return true;
-}
-
-bool TableFragmentRow::serialize(HalFile& file) const {
-  if (cells.size() > MAX_TABLE_CELLS_PER_ROW) {
-    LOG_ERR("PTB", "Serialization failed: row cell count %u exceeds maximum", static_cast<uint32_t>(cells.size()));
-    return false;
-  }
-
-  serialization::writePod(file, height);
-  serialization::writePod(file, headerSeparator);
-  serialization::writePod(file, static_cast<uint8_t>(cells.size()));
-  for (const auto& cell : cells) {
-    if (!cell.serialize(file)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool TableFragmentRow::deserialize(HalFile& file, TableFragmentRow& outRow) {
-  uint8_t cellCount = 0;
-  serialization::readPod(file, outRow.height);
-  serialization::readPod(file, outRow.headerSeparator);
-  serialization::readPod(file, cellCount);
-  if (cellCount > MAX_TABLE_CELLS_PER_ROW) {
-    LOG_ERR("PTB", "Deserialization failed: row cell count %u exceeds maximum", cellCount);
-    return false;
-  }
-
-  outRow.cells.clear();
-  outRow.cells.reserve(cellCount);
-  for (uint8_t i = 0; i < cellCount; i++) {
-    TableFragmentCell cell;
-    if (!TableFragmentCell::deserialize(file, cell)) {
-      return false;
-    }
-    outRow.cells.push_back(std::move(cell));
-  }
-  return true;
-}
-
-uint16_t PageTableFragment::getHeight() const {
-  uint16_t total = 1;
-  for (const auto& row : rows) {
-    total = static_cast<uint16_t>(total + row.height);
-  }
-  return total;
-}
-
-void PageTableFragment::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                               const uint8_t bionicReadingMode) {
-  if (columnCount == 0 || columnCount > MAX_TABLE_CELLS_PER_ROW || rows.empty() || width < 2) {
-    return;
-  }
-
-  const int drawX = xPos + xOffset;
-  const int drawY = yPos + yOffset;
-  const uint16_t totalHeight = getHeight();
-
-  int16_t columnStarts[MAX_TABLE_CELLS_PER_ROW + 1] = {};
-  for (uint8_t i = 0; i < columnCount; i++) {
-    columnStarts[i] = static_cast<int16_t>((static_cast<uint32_t>(width) * i) / columnCount);
-  }
-  columnStarts[columnCount] = static_cast<int16_t>(width - 1);
-
-  renderer.drawRect(drawX, drawY, width, totalHeight, true);
-  for (uint8_t i = 1; i < columnCount; i++) {
-    const int x = drawX + columnStarts[i];
-    renderer.drawLine(x, drawY, x, drawY + totalHeight - 1, true);
-  }
-
-  int currentY = 0;
-  for (size_t rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
-    const auto& row = rows[rowIndex];
-
-    for (size_t colIndex = 0; colIndex < row.cells.size() && colIndex < columnCount; colIndex++) {
-      const auto& cell = row.cells[colIndex];
-      const int cellTextX = drawX + columnStarts[colIndex] + cellPadding;
-      const int cellTextY = drawY + currentY + cellPadding;
-
-      for (size_t lineIndex = 0; lineIndex < cell.lines.size(); lineIndex++) {
-        cell.lines[lineIndex]->render(renderer, fontId, cellTextX, cellTextY + static_cast<int>(lineIndex) * lineHeight,
-                                      bionicReadingMode);
-      }
-    }
-
-    currentY += row.height;
-    if (rowIndex + 1 < rows.size()) {
-      const int lineWidth = row.headerSeparator ? 2 : 1;
-      renderer.drawLine(drawX, drawY + currentY, drawX + width - 1, drawY + currentY, lineWidth, true);
-    }
+void PageDropCap::render(GfxRenderer& renderer, const int sectionFontId, const int xOffset, const int yOffset) {
+  // A sized variant that can no longer be loaded draws from the section font instead.
+  const int drawFontId = renderer.ensureFontLoaded(fontId) ? fontId : sectionFontId;
+  int x = xPos + xOffset;
+  const auto* cursor = reinterpret_cast<const unsigned char*>(text);
+  while (const uint32_t cp = utf8NextCodepoint(&cursor)) {
+    x += renderer.drawScaledCodepoint(drawFontId, cp, style, x, yPos + yOffset, scale256);
   }
 }
 
-bool PageTableFragment::serialize(HalFile& file) {
-  if (rows.size() > MAX_TABLE_ROWS_PER_FRAGMENT) {
-    LOG_ERR("PTB", "Serialization failed: fragment row count %u exceeds maximum", static_cast<uint32_t>(rows.size()));
-    return false;
-  }
+bool PageDropCap::serialize(HalFile& file) {
+  serialization::writePod(file, xPos);
+  serialization::writePod(file, yPos);
+  serialization::writePod(file, fontId);
+  serialization::writePod(file, scale256);
+  serialization::writePod(file, static_cast<uint8_t>(style));
+  const auto length = static_cast<uint8_t>(strnlen(text, MAX_TEXT_BYTES));
+  serialization::writePod(file, length);
+  return file.write(text, length) == length;
+}
 
+std::unique_ptr<PageDropCap> PageDropCap::deserialize(HalFile& file) {
+  int16_t xPos = 0;
+  int16_t yPos = 0;
+  int32_t fontId = 0;
+  uint16_t scale256 = 0;
+  uint8_t style = 0;
+  uint8_t length = 0;
+  serialization::readPod(file, xPos);
+  serialization::readPod(file, yPos);
+  serialization::readPod(file, fontId);
+  serialization::readPod(file, scale256);
+  serialization::readPod(file, style);
+  serialization::readPod(file, length);
+  char text[MAX_TEXT_BYTES + 1] = {};
+  if (length == 0 || length > MAX_TEXT_BYTES || scale256 == 0 || file.read(text, length) != length) {
+    LOG_ERR("PGE", "Deserialization failed: invalid drop cap");
+    return nullptr;
+  }
+  auto dropCap =
+      makeUniqueNoThrow<PageDropCap>(fontId, scale256, static_cast<EpdFontFamily::Style>(style), text, xPos, yPos);
+  if (!dropCap) LOG_ERR("PGE", "Deserialization failed: could not allocate PageDropCap");
+  return dropCap;
+}
+
+void PageBorderBox::renderBackground(GfxRenderer& renderer, const int xOffset, const int yOffset) const {
+  if (shaded) renderer.fillRectDither(xPos + xOffset, yPos + yOffset, width, height, Color::LightGray);
+}
+
+void PageBorderBox::render(GfxRenderer& renderer, const int, const int xOffset, const int yOffset) {
+  const int x = xPos + xOffset;
+  const int y = yPos + yOffset;
+  const CssBorderSide& top = sides[0];
+  const CssBorderSide& right = sides[1];
+  const CssBorderSide& bottom = sides[2];
+  const CssBorderSide& left = sides[3];
+  if (top.visible()) drawBorderEdge(renderer, x, y, width, top, true);
+  if (bottom.visible()) drawBorderEdge(renderer, x, y + height - bottom.width, width, bottom, true);
+  if (left.visible()) drawBorderEdge(renderer, x, y, height, left, false);
+  if (right.visible()) drawBorderEdge(renderer, x + width - right.width, y, height, right, false);
+}
+
+bool PageBorderBox::serialize(HalFile& file) {
   serialization::writePod(file, xPos);
   serialization::writePod(file, yPos);
   serialization::writePod(file, width);
-  serialization::writePod(file, columnCount);
-  serialization::writePod(file, cellPadding);
-  serialization::writePod(file, lineHeight);
-  serialization::writePod(file, static_cast<uint8_t>(rows.size()));
-  for (const auto& row : rows) {
-    if (!row.serialize(file)) {
-      return false;
-    }
+  serialization::writePod(file, height);
+  for (const CssBorderSide& side : sides) {
+    serialization::writePod(file, side.width);
+    serialization::writePod(file, static_cast<uint8_t>(side.style));
   }
+  serialization::writePod(file, shaded);
   return true;
 }
 
-std::unique_ptr<PageTableFragment> PageTableFragment::deserialize(HalFile& file) {
+std::unique_ptr<PageBorderBox> PageBorderBox::deserialize(HalFile& file) {
   int16_t xPos = 0;
   int16_t yPos = 0;
   uint16_t width = 0;
-  uint8_t columnCount = 0;
-  uint8_t cellPadding = 0;
-  uint16_t lineHeight = 0;
-  uint8_t rowCount = 0;
+  uint16_t height = 0;
+  CssBorderSide sides[4];
+  bool shaded = false;
   serialization::readPod(file, xPos);
   serialization::readPod(file, yPos);
   serialization::readPod(file, width);
-  serialization::readPod(file, columnCount);
-  serialization::readPod(file, cellPadding);
-  serialization::readPod(file, lineHeight);
-  serialization::readPod(file, rowCount);
-
-  if (rowCount == 0 || rowCount > MAX_TABLE_ROWS_PER_FRAGMENT || columnCount == 0 ||
-      columnCount > MAX_TABLE_CELLS_PER_ROW || width < 2 || lineHeight == 0) {
-    LOG_ERR("PTB", "Deserialization failed: invalid fragment metadata (rows=%u cols=%u width=%u lineHeight=%u)",
-            rowCount, columnCount, width, lineHeight);
-    return nullptr;
-  }
-
-  std::vector<TableFragmentRow> rows;
-  rows.reserve(rowCount);
-  for (uint8_t i = 0; i < rowCount; i++) {
-    TableFragmentRow row;
-    if (!TableFragmentRow::deserialize(file, row)) {
+  serialization::readPod(file, height);
+  for (CssBorderSide& side : sides) {
+    uint8_t style = 0;
+    serialization::readPod(file, side.width);
+    serialization::readPod(file, style);
+    if (style > static_cast<uint8_t>(CssBorderStyle::Dashed)) {
+      LOG_ERR("PGE", "Deserialization failed: invalid border style %u", style);
       return nullptr;
     }
-    rows.push_back(std::move(row));
+    side.style = static_cast<CssBorderStyle>(style);
   }
-
-  auto* fragment =
-      new (std::nothrow) PageTableFragment(width, columnCount, cellPadding, lineHeight, std::move(rows), xPos, yPos);
-  if (!fragment) {
-    LOG_ERR("PTB", "Deserialization failed: could not allocate PageTableFragment");
+  serialization::readPod(file, shaded);
+  if (width == 0 || height == 0) {
+    LOG_ERR("PGE", "Deserialization failed: empty border box");
     return nullptr;
   }
-  return std::unique_ptr<PageTableFragment>(fragment);
+  auto box = makeUniqueNoThrow<PageBorderBox>(width, height, sides, shaded, xPos, yPos);
+  if (!box) LOG_ERR("PGE", "Deserialization failed: could not allocate PageBorderBox");
+  return box;
 }
 
-void PageTableFragment::recordFontUsage(FontCacheManager& fontCacheManager, const int fontId,
-                                        const uint8_t bionicReadingMode) const {
-  for (const auto& row : rows) {
-    for (const auto& cell : row.cells) {
-      for (const auto& line : cell.lines) {
-        if (line) {
-          line->recordFontUsage(fontCacheManager, fontId, bionicReadingMode);
-        }
-      }
-    }
-  }
+// Backgrounds precede every border, including borders inside shaded containers.
+void Page::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) const {
+  renderBoxBackgrounds(elements, renderer, xOffset, yOffset);
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset, isBorderBox);
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset,
+                             [](const PageElement& element) { return !isBorderBox(element); });
 }
 
-void Page::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                  const uint8_t bionicReadingMode) const {
-  for (auto& element : elements) {
-    if (!element) continue;
-    element->render(renderer, fontId, xOffset, yOffset, bionicReadingMode);
-  }
-}
-
-void Page::recordFontUsage(FontCacheManager& fontCacheManager, const int fontId,
-                           const uint8_t bionicReadingMode) const {
+void Page::recordFontUsage(const GfxRenderer& renderer, FontCacheManager& fontCacheManager, const int fontId,
+                           const bool focusBold) const {
   for (const auto& element : elements) {
-    if (!element) continue;
-    if (element->getTag() == TAG_PageLine) {
-      const auto& line = static_cast<const PageLine&>(*element);
-      if (!line.getBlock()) continue;
-      line.getBlock()->recordFontUsage(fontCacheManager, fontId, bionicReadingMode);
-    } else if (element->getTag() == TAG_PageTableFragment) {
-      const auto& table = static_cast<const PageTableFragment&>(*element);
-      table.recordFontUsage(fontCacheManager, fontId, bionicReadingMode);
-    }
+    if (!element || element->getTag() != TAG_PageLine) continue;
+    const auto& line = static_cast<const PageLine&>(*element);
+    if (line.getBlock()) line.getBlock()->recordFontUsage(renderer, fontCacheManager, fontId, focusBold);
   }
 }
 
 void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) const {
-  for (const auto& element : elements) {
-    if (!element) continue;
-    if (element->getTag() == TAG_PageImage) {
-      element->render(renderer, fontId, xOffset, yOffset);
-    }
-  }
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset,
+                             [](const PageElement& element) { return element.getTag() == TAG_PageImage; });
 }
 
-void Page::renderWithImagePlaceholders(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset,
-                                       const uint8_t bionicReadingMode) const {
+void Page::renderWithImagePlaceholders(GfxRenderer& renderer, const int fontId, const int xOffset,
+                                       const int yOffset) const {
+  renderBoxBackgrounds(elements, renderer, xOffset, yOffset);
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset, isBorderBox);
   for (const auto& element : elements) {
-    if (!element) continue;
+    if (isBorderBox(*element)) continue;
     if (element->getTag() == TAG_PageImage) {
       static_cast<const PageImage&>(*element).renderPlaceholder(renderer, xOffset, yOffset);
     } else {
-      element->render(renderer, fontId, xOffset, yOffset, bionicReadingMode);
+      element->render(renderer, fontId, xOffset, yOffset);
     }
   }
 }
@@ -389,10 +328,6 @@ bool Page::serialize(HalFile& file) const {
   serialization::writePod(file, count);
 
   for (const auto& el : elements) {
-    if (!el) {
-      LOG_ERR("PGE", "Serialization failed: null page element");
-      return false;
-    }
     // Use getTag() method to determine type
     serialization::writePod(file, static_cast<uint8_t>(el->getTag()));
 
@@ -439,14 +374,6 @@ std::unique_ptr<Page> Page::deserialize(HalFile& file) {
 
   uint16_t count;
   serialization::readPod(file, count);
-  if (count > MAX_PAGE_ELEMENTS_PER_PAGE) {
-    LOG_ERR("PGE", "Deserialization failed: element count %u exceeds maximum", count);
-    return nullptr;
-  }
-  // count has already been validated against a small hard limit, so reserve
-  // once instead of repeatedly growing the unique_ptr vector while loading
-  // (adapted from upstream fe37bf80).
-  page->elements.reserve(count);
 
   // Reserve up front so a page load costs one allocation for the element vector
   // instead of a grow-copy-free cycle every doubling. `count` is untrusted (it
@@ -480,12 +407,18 @@ std::unique_ptr<Page> Page::deserialize(HalFile& file) {
         return nullptr;
       }
       page->elements.push_back(std::move(rule));
-    } else if (tag == TAG_PageTableFragment) {
-      auto fragment = PageTableFragment::deserialize(file);
-      if (!fragment) {
+    } else if (tag == TAG_PageDropCap) {
+      auto dropCap = PageDropCap::deserialize(file);
+      if (!dropCap) {
         return nullptr;
       }
-      page->elements.push_back(std::move(fragment));
+      page->elements.push_back(std::move(dropCap));
+    } else if (tag == TAG_PageBorderBox) {
+      auto box = PageBorderBox::deserialize(file);
+      if (!box) {
+        return nullptr;
+      }
+      page->elements.push_back(std::move(box));
     } else {
       LOG_ERR("PGE", "Deserialization failed: Unknown tag %u", tag);
       return nullptr;

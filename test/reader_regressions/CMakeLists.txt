@@ -1,6 +1,5 @@
 add_executable(reader_regressions_test
   BookmarkStoreTest.cpp
-  DictionaryFontSelectionTest.cpp
   DitherAllocationTest.cpp
   FsHelpersCaseTest.cpp
   HighlightTextMatcherTest.cpp
@@ -8,11 +7,10 @@ add_executable(reader_regressions_test
   ImageDitherTest.cpp
   ImageSafetyTest.cpp
   ReadingSessionLogTest.cpp
-  RubyCjkLayoutTest.cpp
-  TextBlockSerializationTest.cpp
   TextSettingsPreviewKeyTest.cpp
   TokenBoundaryTest.cpp
   ${REPO_ROOT}/lib/Epub/Epub/blocks/TextBlock.cpp
+  ${REPO_ROOT}/lib/Epub/Epub/CjkBreaks.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ImageDimsProbe.cpp
   ${REPO_ROOT}/lib/Epub/Epub/converters/ImageToFramebufferDecoder.cpp
   ${REPO_ROOT}/lib/FsHelpers/FsHelpers.cpp

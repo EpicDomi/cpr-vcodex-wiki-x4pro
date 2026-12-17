@@ -341,12 +341,8 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
     return true;
   };
 
-  HttpDownloader::DownloadError downloadResult;
-  if (isC3X4Board()) {
-    downloadResult = HttpDownloader::fetchOtaImage(otaUrl, consume);
-  } else {
-    downloadResult = HttpDownloader::fetchUrl(otaUrl, consume) ? HttpDownloader::OK : HttpDownloader::HTTP_ERROR;
-  }
+  const HttpDownloader::DownloadError downloadResult =
+      HttpDownloader::fetchUrl(otaUrl, consume) ? HttpDownloader::OK : HttpDownloader::HTTP_ERROR;
 
   uint8_t actualSha256[32];
   mbedtls_sha256_finish(&shaContext, actualSha256);

@@ -12,14 +12,6 @@
 
 #include "HalGPIO.h"
 
-#if FREEINK_DEVICE_EEGO_A4
-#include <HalFrontlight.h>
-#endif
-
-#if FREEINK_DEVICE_PAPERMONO
-#include <M5Pm1.h>
-#endif
-
 HalPowerManager powerManager;  // Singleton instance
 
 // GPIO13 controls the X4 battery latch and the X3 SD power rail on the C3
@@ -43,6 +35,9 @@ void HalPowerManager::begin() {
   if (BoardConfig::ACTIVE.batteryAdc >= 0) {
     pinMode(BoardConfig::ACTIVE.batteryAdc, INPUT);
   }
+  // Board charger setup (Picco SGM41562: stock charge voltage and limits); a
+  // no-op on boards without a configurable charger.
+  if (BatteryMonitor::configureCharger()) LOG_INF("PWR", "Charger configured");
   normalFreq = getCpuFrequencyMhz();
   modeMutex = xSemaphoreCreateMutex();
   assert(modeMutex != nullptr);
@@ -88,11 +83,6 @@ void HalPowerManager::setPowerSaving(bool enabled) {
 }
 
 void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
-#if FREEINK_DEVICE_EEGO_A4
-  // LM3630A and GSL share I2C; turn the light off before touch releases the bus.
-  Frontlight.setOn(false);
-  gpio.prepareForDeepSleep();
-#endif
 #ifdef ENABLE_SERIAL_LOG
   // Tear down HWCDC so the host sees a clean disconnect and the peripheral
   // doesn't hold power domains that interfere with USB-powered GPIO wake.
@@ -144,24 +134,6 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   // deep-sleep command while its rail is still up (enterDeepSleep() in main.cpp
   // guarantees that ordering).
   freeink::PowerManager::powerDownRailsForSleep();
-
-#if FREEINK_DEVICE_PAPERMONO
-  // Its power button is behind the M5PM1 PMIC rather than an ESP GPIO, so
-  // normal GPIO deep sleep would have no wake source. Ask the PMIC to shut the
-  // device down; a button click then restarts it through a cold boot.
-  if (freeink::m5pm1::requestShutdown()) {
-    delay(1000);  // allow the PMIC firmware time to drop power
-  }
-#endif
-#if FREEINK_DEVICE_METALIO_EINK4
-  // ESP deep sleep leaves the whole board powered (main and screen/SD rails,
-  // 4G modem, audio module). Pulse the power-switch chip the way the vendor
-  // firmware does; the power button then cold-boots. USB can keep the board
-  // alive, so fall through to deep sleep if power is still on.
-  for (int i = 0; i < 3; i++) {
-    freeink::metalio::powerOff();
-  }
-#endif
 
   // Waits for the power button to be physically released (so holding it doesn't
   // immediately wake the device again), then arms the wake source and sleeps.

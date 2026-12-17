@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../UiListActivity.h"
+#include "DictionaryLookup.h"
 
 struct Rect;
 
@@ -17,8 +18,9 @@ class DictionarySuggestionsActivity final : public UiListActivity {
  public:
   DictionarySuggestionsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::shared_ptr<Page> page,
                                 std::string originalWord, std::vector<std::string> suggestions, int readerFontId,
-                                int marginLeft, int marginTop)
+                                int marginLeft, int marginTop, DictionaryLookup& dictionary)
       : UiListActivity("DictionarySuggestions", renderer, mappedInput),
+        dictionary(dictionary),
         page(std::move(page)),
         originalWord(std::move(originalWord)),
         suggestions(std::move(suggestions)),
@@ -32,6 +34,8 @@ class DictionarySuggestionsActivity final : public UiListActivity {
   bool isReaderActivity() const override { return true; }
 
  private:
+  // The word select screen's dictionary; it stays under this list.
+  DictionaryLookup& dictionary;
   std::shared_ptr<Page> page;
   std::string originalWord;
   std::vector<std::string> suggestions;

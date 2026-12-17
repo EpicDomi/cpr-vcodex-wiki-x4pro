@@ -13,8 +13,10 @@
 #include <string>
 
 #include "ReaderFontSizes.h"
+#include "ReaderLineSpacing.h"
 #include "fontIds.h"
 #include "util/ParagraphIndentMigration.h"
+#include "util/PluginLocations.h"
 
 // Initialize the static instance
 CrossPointSettings CrossPointSettings::instance;
@@ -132,7 +134,7 @@ bool CrossPointSettings::loadFromFile() {
     if (Storage.rename(tempPath.c_str(), SETTINGS_FILE_JSON)) {
       LOG_DBG("CPS", "Recovered settings.json from interrupted temp file");
     }
-  }
+  };
 
   // Try JSON first
   if (Storage.exists(SETTINGS_FILE_JSON)) {
@@ -219,7 +221,12 @@ bool CrossPointSettings::loadFromBinaryFile() {
       fontPointSize = legacyFontSizeSlotToPointSize(migrateLegacyFontSize(legacyFontSize));
     }
     if (++settingsRead >= fileSettingsCount) break;
-    readAndValidate(inputFile, lineSpacing, LINE_COMPRESSION_COUNT);
+    {
+      // Binary saves predate the percentage scale: Tight/Normal/Wide/Extra Wide (0..3) become 1.1..1.45.
+      uint8_t legacyLineSpacing = 1;
+      readAndValidate(inputFile, legacyLineSpacing, 4);
+      lineSpacing = static_cast<uint8_t>(legacyLineSpacing + 1);
+    }
     if (++settingsRead >= fileSettingsCount) break;
     readAndValidate(inputFile, paragraphAlignment, PARAGRAPH_ALIGNMENT_COUNT);
     if (++settingsRead >= fileSettingsCount) break;
@@ -304,47 +311,7 @@ bool CrossPointSettings::loadFromBinaryFile() {
 }
 
 float CrossPointSettings::getReaderLineCompression() const {
-  if (strcmp(sdFontFamilyName, LEXEND_SD_FAMILY_NAME) == 0) {
-    switch (lineSpacing) {
-      case TIGHT:
-        return 0.90f;
-      case NORMAL:
-      default:
-        return 0.95f;
-      case WIDE:
-        return 1.0f;
-      case EXTRA_WIDE:
-        return 1.1f;
-    }
-  }
-
-  switch (fontFamily) {
-    case BOOKERLY:
-    default:
-      switch (lineSpacing) {
-        case TIGHT:
-          return 0.95f;
-        case NORMAL:
-        default:
-          return 1.0f;
-        case WIDE:
-          return 1.1f;
-        case EXTRA_WIDE:
-          return 1.2f;
-      }
-    case NOTOSANS:
-      switch (lineSpacing) {
-        case TIGHT:
-          return 0.90f;
-        case NORMAL:
-        default:
-          return 0.95f;
-        case WIDE:
-          return 1.0f;
-        case EXTRA_WIDE:
-          return 1.05f;
-      }
-  }
+  return LINE_SPACING_MULTIPLIERS[lineSpacing < LINE_COMPRESSION_COUNT ? lineSpacing : LINE_SPACING_120];
 }
 
 unsigned long CrossPointSettings::getSleepTimeoutMs() const {
@@ -385,7 +352,8 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
   spec.viewportHeight = viewportHeight;
   spec.hyphenationEnabled = hyphenationEnabled != 0;
   spec.embeddedStyle = embeddedStyle != 0;
-  spec.imageRendering = imageRendering;
+  // Same layout as Display, so switching between them keeps the section cache.
+  spec.imageRendering = imageRendering == IMAGES_DISPLAY_BW ? static_cast<uint8_t>(IMAGES_DISPLAY) : imageRendering;
   // Only NORMAL bionic reading changes the layout (bold prefixes are wider);
   // SUBTLE is a render-time effect and must not invalidate section caches.
   spec.focusReadingEnabled = bionicReading == BIONIC_READING_NORMAL;
@@ -537,9 +505,9 @@ int CrossPointSettings::getReaderFontId() const {
   // carried over from an SD family may not be one of them. ensureLoaded()
   // normally persists the snap; snap again here (without allocating - this runs
   // in the page render loop) so rendering is correct even before it has run.
+  const bool sans = fontFamily == NOTOSANS && builtinFontAvailable(NOTOSANS);
   const uint8_t pt =
       snapToNearestPointSize(BUILTIN_READER_POINT_SIZES, std::size(BUILTIN_READER_POINT_SIZES), fontPointSize);
-  const bool sans = (fontFamily == NOTOSANS);
   switch (pt) {
     case 10:
       return sans ? NOTOSANS_10_FONT_ID : BOOKERLY_10_FONT_ID;

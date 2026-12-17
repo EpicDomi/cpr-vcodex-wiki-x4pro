@@ -21,7 +21,7 @@ class BuiltinLanguageGlyphsTest(unittest.TestCase):
                  if "ALL" in builtins or data["_language_code"].upper() in builtins]
         self.assertGreaterEqual(len(names), 24)
         for font in ("ubuntu_10_regular", "ubuntu_10_bold", "ubuntu_12_regular",
-                     "ubuntu_12_bold", "notosans_8_regular"):
+                     "ubuntu_12_bold", "ubuntu_8_regular"):
             source = (ROOT / "lib/EpdFont/builtinFonts" / (font + ".h")).read_text(encoding="utf-8")
             table = source.split("Intervals[] = {", 1)[1].split("};", 1)[0]
             intervals = [(int(first, 16), int(last, 16)) for first, last in

@@ -11,7 +11,7 @@
 class EpubReaderMenuActivity final : public UiListActivity {
  public:
   // Menu actions available from the reader menu. Fork entries (quick settings,
-  // dictionary history/manager, highlights, page marks, mark-as-finished) plus
+  // dictionary history/manager, clippings, page marks, mark-as-finished) plus
   // upstream's in-place night mode / frontlight toggles.
   enum class MenuAction {
     READER_SETTINGS,
@@ -24,11 +24,13 @@ class EpubReaderMenuActivity final : public UiListActivity {
     SEARCH_WIKIPEDIA_WORD,
     SEARCH_WIKIPEDIA_AUTHOR,
     SEARCH_WIKIPEDIA_BOOK_TITLE,
-    VIEW_HIGHLIGHTS,
+    VIEW_PAGE_MARKS,
     SAVE_PAGE_MARK,
-    HIGHLIGHT_TEXT,
+    SAVE_CLIPPING,
+    VIEW_CLIPPINGS,
     NIGHT_MODE,
     FRONTLIGHT,
+    BLUETOOTH,
     GO_TO_PERCENT,
     AUTO_PAGE_TURN,
     ROTATE_SCREEN,
@@ -48,17 +50,24 @@ class EpubReaderMenuActivity final : public UiListActivity {
     const char* label() const { return staticLabel ? staticLabel : I18N.get(labelId); }
   };
 
+  // Bluetooth page turner on/off; shared with the toolbar reader menu's "More" panel.
+  static void toggleBluetooth();
   // Shared with the toolbar reader menu's "More" panel (EpubReaderActivity).
   static void buildMenuItems(std::vector<MenuItem>& items, bool hasFootnotes);
 
+  // selectedAction: the row to open on, updated on exit so the menu reopens where it was left.
   explicit EpubReaderMenuActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& title,
                                   const int currentPage, const int totalPages, const int bookProgressPercent,
-                                  const uint8_t currentOrientation, const bool hasFootnotes);
+                                  const uint8_t currentOrientation, const bool hasFootnotes,
+                                  MenuAction& selectedAction);
 
+  void onEnter() override;
+  void onExit() override;
   void render(RenderLock&&) override;
   bool handleHomeGesture() override;
   // Fork: keeps the reader-aware forced refresh / sleep handling while stacked over a book.
   bool isReaderActivity() const override { return true; }
+  bool acceptsRemoteInput() const override { return routingReady(); }
 
  private:
   // Row storage: menuItems is at most MAX_MENU_ITEMS, so a
@@ -84,6 +93,7 @@ class EpubReaderMenuActivity final : public UiListActivity {
 
   // Fixed menu layout
   std::vector<MenuItem> menuItems;
+  MenuAction& selectedAction;
 
   OptionPopup optionPopup;
   std::string title = "Reader Menu";

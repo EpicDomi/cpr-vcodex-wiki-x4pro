@@ -1,7 +1,10 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "KOReaderCustomHeaders.h"
 
 // Document matching method for KOReader sync
 enum class DocumentMatchMethod : uint8_t {
@@ -21,6 +24,8 @@ enum class KOReaderServerType : uint8_t {
   OTHER = 2,       // Compatible custom servers that accept CrossPoint-style extensions.
 };
 
+// Extra HTTP headers per profile (e.g. a Cloudflare Access service token).
+
 // One saved KoReader server credential set.
 struct KOReaderProfile {
   uint8_t serverType = 255;  // Legacy profiles infer protocol from the configured URL.
@@ -31,6 +36,9 @@ struct KOReaderProfile {
   DocumentMatchMethod matchMethod = DocumentMatchMethod::FILENAME;  // Default to filename for compatibility
   bool sendMetadata = false;
   KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::ASK_EVERY_TIME;
+  bool syncClippings = false;  // Opt-in crosspoint-sync extension
+  // Sent with every request to this profile's server; an empty name marks an unused slot.
+  std::array<HttpHeader, KOREADER_MAX_CUSTOM_HEADERS> customHeaders;
 };
 
 class KOReaderCredentialStore;
@@ -107,6 +115,13 @@ class KOReaderCredentialStore {
   bool getSendMetadata() const;
   void setSyncBehavior(KOReaderSyncBehavior behavior);
   KOReaderSyncBehavior getSyncBehavior() const;
+  void setSyncClippings(bool enabled);
+  bool getSyncClippings() const;
+
+  static constexpr size_t MAX_CUSTOM_HEADERS = KOREADER_MAX_CUSTOM_HEADERS;
+  // Custom headers of the active profile (index must be < MAX_CUSTOM_HEADERS).
+  void setCustomHeader(size_t index, const std::string& name, const std::string& value);
+  const std::array<HttpHeader, MAX_CUSTOM_HEADERS>& getCustomHeaders() const;
 
   // Whether API calls target the CrossPoint sync server that supports protocol
   // extensions (rich `position` payloads). Upstream parity; the fork default stays

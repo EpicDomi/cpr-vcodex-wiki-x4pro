@@ -158,6 +158,10 @@ bool HalGPIO::wasHomeKeyPressed() const { return inputMgr.wasHomeKeyPressed(); }
 
 bool HalGPIO::wasHomeKeyTapped() const { return inputMgr.wasHomeKeyTapped(); }
 
+bool HalGPIO::hasToggleSwitch() const { return inputMgr.hasToggleSwitch(); }
+
+bool HalGPIO::isToggleSwitchOn() const { return inputMgr.isToggleSwitchOn(); }
+
 bool HalGPIO::wasHomeKeyLongPressed() const { return inputMgr.wasHomeKeyLongPressed(); }
 
 bool HalGPIO::wasTouchTap(float& nx, float& ny) const { return inputMgr.wasTouchTap(nx, ny); }
@@ -202,11 +206,7 @@ bool HalGPIO::isXteinkDevice() const {
 }
 
 bool HalGPIO::verifyPowerButtonWakeup() {
-  // M5Paper v1.1: the classic ESP32's reset-to-setup() latency exceeds a normal
-  // wheel click, so a click wake is always released before this samples and
-  // verification would re-sleep on every wake. Its wheel has hard external
-  // pull-ups, so the ghost-wake debounce this implements is not needed.
-  if (BoardConfig::isPaperMono() || BoardConfig::isM5PaperV11() || BoardConfig::ACTIVE.input.power < 0) {
+  if (BoardConfig::ACTIVE.input.power < 0) {
     return true;
   }
 
@@ -230,8 +230,13 @@ bool HalGPIO::isUsbConnected() const {
   // divider): infer external power from charging state instead. BatteryMonitor
   // picks the board's best source — charger IC status, gauge Current() sign, or
   // a /STAT pin — and reports false on boards with no battery telemetry at all.
-  // Caveat: charge termination at 100% reads as "not connected".
+  // A charger IC that reports its input rail (BQ25896, SGM41562, M5 PMIC)
+  // answers directly; otherwise infer from charging state, where charge
+  // termination at 100% reads as "not connected".
   static const BatteryMonitor battery;
+  bool known = false;
+  const bool present = battery.isExternalPowerPresent(&known);
+  if (known) return present;
   return battery.isCharging();
 }
 
@@ -239,12 +244,8 @@ bool HalGPIO::coldBootImpliesPowerButton() const {
   // Xteink-style power topology: the power button energizes the rail until
   // firmware latches it, so a no-USB POWERON can only be a still-held button
   // boot, and plugging USB into an off device should charge-sleep, not boot.
-  // Everything else boots on any cold boot: boards with no USB detection at
-  // all (M5Paper v1.1, PaperColor, Murphy, de-link) would misread USB and
-  // post-flash boots as battery button boots, and STAT-only boards like the
-  // EEGO A4 misread them the same way once the charger terminates at 100%
-  // (STAT inactive reads as "no USB").
-  return isXteinkDevice() || BoardConfig::isPaperMono() || BoardConfig::isSticky();
+  // The S3 Xteink boards (X4 Pro, X4 Classic) boot on any cold boot.
+  return isXteinkDevice();
 }
 
 HalGPIO::WakeupReason HalGPIO::getWakeupReason() const {

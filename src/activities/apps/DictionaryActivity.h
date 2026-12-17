@@ -1,13 +1,13 @@
 #pragma once
 
-#include <string>
 #include <vector>
 
 #include "activities/UiListActivity.h"
+#include "util/DictionaryRegistry.h"
 
-// Dictionary manager: two setting rows (definition text size, clear history)
-// followed by one row per installed dictionary; activating a dictionary makes
-// it the active one.
+// Dictionary manager: a clear-history row followed by one row per installed
+// dictionary (/dictionaries/<name>/); activating a dictionary makes it the
+// active one (SETTINGS.dictionaryName) and builds its index.
 class DictionaryActivity final : public UiListActivity {
  public:
   explicit DictionaryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -17,12 +17,12 @@ class DictionaryActivity final : public UiListActivity {
   void onExit() override;
 
  private:
-  int entryCount = 0;
-  std::vector<std::string> rowValues;
+  std::vector<DictionaryEntry> entries;
   std::vector<freeink::ui::ListItem> rowItems;
 
   void rebuildRows();
   void selectIndex(int index);
+  void showMessage(const char* message, unsigned long ms);
 
   int listCount() const override { return static_cast<int>(rowItems.size()); }
   void buildScreen(UiScreen& screen) override;

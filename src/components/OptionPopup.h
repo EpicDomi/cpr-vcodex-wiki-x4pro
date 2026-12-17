@@ -51,6 +51,9 @@ class OptionPopup {
   }
 
   bool handleInput(MappedInputManager& input, const std::function<void()>& requestUpdate);
+  // Button navigation already decoded by the caller (previous/next move, confirm
+  // picks, back dismisses). True while the popup is active.
+  bool handleButtons(bool previous, bool next, bool confirm, bool back, const std::function<void()>& requestUpdate);
   bool processRender(GfxRenderer& renderer, const MappedInputManager& input) const;
   void render(const GfxRenderer& renderer) const;
   bool isActive() const { return active; }

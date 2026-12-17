@@ -1,6 +1,7 @@
 #include "JsonSettingsIO.h"
 
 #include <ArduinoJson.h>
+#include <BlePageTurnerJson.h>
 #include <CredentialIntegrity.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -28,9 +29,38 @@
 #include "fork/ReaderSideButtons.h"
 #include "util/BookIdentity.h"
 #include "util/CprVcodexLogs.h"
+#include "util/PluginLocations.h"
 #include "util/ShortcutRegistry.h"
 #include "util/TimeZoneRegistry.h"
 #include "util/Timezones.h"
+
+namespace {
+// vCodex's own dictionary kept its choice in /.crosspoint/dictionary_config.json
+// as the active .ifo path ("/dictionaries/<folder>/<stem>.ifo"). The folder
+// name is what the CrossPoint dictionary stores; read it once, then drop the file.
+bool migrateLegacyDictionary(char* out, const size_t outSize) {
+  constexpr const char* LEGACY_PATH = "/.crosspoint/dictionary_config.json";
+  if (!Storage.exists(LEGACY_PATH)) return false;
+  const String json = Storage.readFile(LEGACY_PATH);
+  JsonDocument doc;
+  std::string folder;
+  if (!json.isEmpty() && deserializeJson(doc, json) == DeserializationError::Ok) {
+    const std::string ifoPath = doc["activeIfoPath"] | std::string("");
+    for (const char* root : {"/dictionaries/", "/.dictionaries/"}) {
+      const size_t rootLen = strlen(root);
+      if (ifoPath.compare(0, rootLen, root) != 0) continue;
+      const size_t slash = ifoPath.find('/', rootLen);
+      if (slash != std::string::npos) folder = ifoPath.substr(rootLen, slash - rootLen);
+      break;
+    }
+  }
+  Storage.remove(LEGACY_PATH);
+  if (folder.empty() || folder.size() >= outSize) return false;
+  memcpy(out, folder.c_str(), folder.size() + 1);
+  LOG_INF("SET", "Dictionary carried over from vCodex settings: %s", out);
+  return true;
+}
+}  // namespace
 
 namespace {
 constexpr uint8_t FONT_FAMILY_SCHEMA_VERSION = 3;
@@ -551,7 +581,15 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
     }
   }
 
-  loadEnum("lineSpacing", s.lineSpacing, CrossPointSettings::LINE_COMPRESSION_COUNT);
+  // Line height as a percent of font size ("lineHeight"). Older "lineSpacing" saves held
+  // Tight/Normal/Wide/Extra Wide (0..3), which move up one slot to 1.1..1.45.
+  if (!doc["lineHeight"].isNull()) {
+    loadEnum("lineHeight", s.lineSpacing, CrossPointSettings::LINE_COMPRESSION_COUNT);
+  } else if (doc["lineSpacing"].is<uint8_t>()) {
+    const uint8_t legacy = doc["lineSpacing"].as<uint8_t>();
+    s.lineSpacing = legacy < 4 ? static_cast<uint8_t>(legacy + 1) : CrossPointSettings::LINE_SPACING_120;
+    if (needsResave) *needsResave = true;
+  }
   loadValue("wordSpacing", s.wordSpacing, CrossPointSettings::WORD_SPACING_MIN, CrossPointSettings::WORD_SPACING_MAX);
   loadValue("characterSpacing", s.characterSpacing, 0, 4);
   loadValue("screenMargin", s.screenMargin, CrossPointSettings::SCREEN_MARGIN_MIN,
@@ -567,6 +605,10 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
     if (needsResave) *needsResave = true;
   }
   loadString("dictionaryName", s.dictionaryName, sizeof(s.dictionaryName));
+  if (s.dictionaryName[0] == '\0' && migrateLegacyDictionary(s.dictionaryName, sizeof(s.dictionaryName)) &&
+      needsResave) {
+    *needsResave = true;
+  }
   loadEnum("orientation", s.orientation, CrossPointSettings::ORIENTATION_COUNT);
   loadToggle("extraParagraphSpacing", s.extraParagraphSpacing);
   loadToggle("forceParagraphIndents", s.forceParagraphIndents);
@@ -912,6 +954,17 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   s.wikiShortcutVisible =
       clamp(doc["wikiShortcutVisible"] | s.wikiShortcutVisible, static_cast<uint8_t>(2), s.wikiShortcutVisible);
 
+  // Plugins did not exist in older settings files: keep them on for users who already
+  // have SD plugins installed; clean installs default to off.
+  if (doc["pluginsEnabled"].isNull()) {
+    s.pluginsEnabled = PluginLocations::anyPluginInstalledOnDisk() ? 1 : 0;
+    if (needsResave) *needsResave = true;
+  } else {
+    loadToggle("pluginsEnabled", s.pluginsEnabled);
+  }
+  loadToggle("pluginHubPromptHidden", s.pluginHubPromptHidden);
+  if (!bleturner::readJson(s.ble, doc) && needsResave) *needsResave = true;
+
   migrateLegacyStatsShortcut(s, doc, needsResave);
   normalizeShortcutOrderSettings(s);
   CrossPointSettings::validateFrontButtonMapping(s);
@@ -926,14 +979,11 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
 bool JsonSettingsIO::saveState(const CrossPointState& s, const char* path) {
   JsonDocument doc;
   doc["openEpubPath"] = s.openEpubPath;
-  JsonArray recentArr = doc["recentSleepImages"].to<JsonArray>();
-  for (int i = 0; i < CrossPointState::SLEEP_RECENT_COUNT; i++) recentArr.add(s.recentSleepImages[i]);
-  doc["recentSleepPos"] = s.recentSleepPos;
-  doc["recentSleepFill"] = s.recentSleepFill;
-  JsonArray recentOverlayArr = doc["recentOverlaySleepImages"].to<JsonArray>();
-  for (int i = 0; i < CrossPointState::SLEEP_RECENT_COUNT; i++) recentOverlayArr.add(s.recentOverlaySleepImages[i]);
-  doc["recentOverlaySleepPos"] = s.recentOverlaySleepPos;
-  doc["recentOverlaySleepFill"] = s.recentOverlaySleepFill;
+  doc["sleepLcgCount"] = s.sleepLcgCount;
+  doc["sleepLcgState"] = s.sleepLcgState;
+  doc["sleepOverlayLcgCount"] = s.sleepOverlayLcgCount;
+  doc["sleepOverlayLcgState"] = s.sleepOverlayLcgState;
+  doc["lastSleepImageIndex"] = s.lastSleepImageIndex;
   doc["showBootScreen"] = s.showBootScreen;
   doc["readerActivityLoadCount"] = s.readerActivityLoadCount;
   doc["lastSleepFromReader"] = s.lastSleepFromReader;
@@ -986,38 +1036,26 @@ bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {
   }
 
   s.openEpubPath = doc["openEpubPath"] | std::string("");
-  memset(s.recentSleepImages, 0, sizeof(s.recentSleepImages));
-  JsonArrayConst recentArr = doc["recentSleepImages"];
-  const int actualCount = recentArr.isNull() ? 0
-                                             : std::min(static_cast<int>(recentArr.size()),
-                                                        static_cast<int>(CrossPointState::SLEEP_RECENT_COUNT));
-  for (int i = 0; i < actualCount; i++) s.recentSleepImages[i] = recentArr[i] | static_cast<uint16_t>(0);
-  s.recentSleepPos = doc["recentSleepPos"] | static_cast<uint8_t>(0);
-  if (s.recentSleepPos >= CrossPointState::SLEEP_RECENT_COUNT)
-    s.recentSleepPos = actualCount > 0 ? s.recentSleepPos % CrossPointState::SLEEP_RECENT_COUNT : 0;
-  s.recentSleepFill = doc["recentSleepFill"] | static_cast<uint8_t>(0);
-  s.recentSleepFill = static_cast<uint8_t>(std::min(static_cast<int>(s.recentSleepFill), actualCount));
-  if (s.recentSleepFill == 0 && !doc["lastSleepImage"].isNull()) {
-    const uint8_t legacy = doc["lastSleepImage"] | static_cast<uint8_t>(UINT8_MAX);
-    if (legacy != UINT8_MAX) s.pushRecentSleep(static_cast<uint16_t>(legacy));
+  s.sleepLcgCount = doc["sleepLcgCount"] | static_cast<uint32_t>(0);
+  s.sleepLcgState = doc["sleepLcgState"] | static_cast<uint32_t>(0);
+  s.sleepOverlayLcgCount = doc["sleepOverlayLcgCount"] | static_cast<uint32_t>(0);
+  s.sleepOverlayLcgState = doc["sleepOverlayLcgState"] | static_cast<uint32_t>(0);
+  if (!doc["lastSleepImageIndex"].isNull()) {
+    s.lastSleepImageIndex = doc["lastSleepImageIndex"] | static_cast<uint16_t>(UINT16_MAX);
+  } else {
+    // Older state files kept a ring of recent indices; the newest entry sits just before recentSleepPos.
+    s.lastSleepImageIndex = UINT16_MAX;
+    JsonArrayConst recentArr = doc["recentSleepImages"];
+    const uint8_t fill = doc["recentSleepFill"] | static_cast<uint8_t>(0);
+    const uint8_t pos = doc["recentSleepPos"] | static_cast<uint8_t>(0);
+    if (!recentArr.isNull() && fill > 0 && recentArr.size() > 0) {
+      const size_t size = recentArr.size();
+      s.lastSleepImageIndex = recentArr[(pos + size - 1) % size] | static_cast<uint16_t>(UINT16_MAX);
+    } else if (!doc["lastSleepImage"].isNull()) {
+      const uint8_t legacy = doc["lastSleepImage"] | static_cast<uint8_t>(UINT8_MAX);
+      if (legacy != UINT8_MAX) s.lastSleepImageIndex = legacy;
+    }
   }
-  memset(s.recentOverlaySleepImages, 0, sizeof(s.recentOverlaySleepImages));
-  JsonArrayConst recentOverlayArr = doc["recentOverlaySleepImages"];
-  const int actualOverlayCount =
-      recentOverlayArr.isNull()
-          ? 0
-          : std::min(static_cast<int>(recentOverlayArr.size()), static_cast<int>(CrossPointState::SLEEP_RECENT_COUNT));
-  for (int i = 0; i < actualOverlayCount; i++) {
-    s.recentOverlaySleepImages[i] = recentOverlayArr[i] | static_cast<uint16_t>(0);
-  }
-  s.recentOverlaySleepPos = doc["recentOverlaySleepPos"] | static_cast<uint8_t>(0);
-  if (s.recentOverlaySleepPos >= CrossPointState::SLEEP_RECENT_COUNT) {
-    s.recentOverlaySleepPos =
-        actualOverlayCount > 0 ? s.recentOverlaySleepPos % CrossPointState::SLEEP_RECENT_COUNT : 0;
-  }
-  s.recentOverlaySleepFill = doc["recentOverlaySleepFill"] | static_cast<uint8_t>(0);
-  s.recentOverlaySleepFill =
-      static_cast<uint8_t>(std::min(static_cast<int>(s.recentOverlaySleepFill), actualOverlayCount));
   s.readerActivityLoadCount = doc["readerActivityLoadCount"] | (uint8_t)0;
   s.lastSleepFromReader = doc["lastSleepFromReader"] | false;
   s.flashcardResumePath = doc["flashcardResumePath"] | std::string("");
@@ -1104,7 +1142,7 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   if (s.dictionaryName[0] != '\0') {
     doc["dictionaryName"] = s.dictionaryName;
   }
-  doc["lineSpacing"] = s.lineSpacing;
+  doc["lineHeight"] = s.lineSpacing;  // percent-of-font-size scale (ReaderLineSpacing.h)
   doc["screenMargin"] = s.screenMargin;
   doc["paragraphAlignment"] = s.paragraphAlignment;
   doc["embeddedStyle"] = s.embeddedStyle;
@@ -1279,6 +1317,9 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["sleepShortcutVisible"] = s.sleepShortcutVisible;
   doc["opdsBrowserShortcutVisible"] = s.opdsBrowserShortcutVisible;
   doc["wikiShortcutVisible"] = s.wikiShortcutVisible;
+  doc["pluginsEnabled"] = s.pluginsEnabled;
+  doc["pluginHubPromptHidden"] = s.pluginHubPromptHidden;
+  bleturner::writeJson(s.ble, doc);
 
   return saveJsonDocumentToFile("CPS", path, doc);
 }
@@ -1312,6 +1353,14 @@ bool JsonSettingsIO::saveKOReader(const KOReaderCredentialStore& store, const ch
     obj["sendMetadata"] = profile.sendMetadata;
     obj["serverType"] = profile.serverType;
     obj["syncBehavior"] = static_cast<uint8_t>(profile.syncBehavior);
+    obj["syncClippings"] = profile.syncClippings;
+    JsonArray headers = obj["headers"].to<JsonArray>();
+    for (const auto& header : profile.customHeaders) {
+      if (header.name.empty()) continue;
+      JsonObject headerObj = headers.add<JsonObject>();
+      headerObj["name"] = header.name;
+      headerObj["value_obf"] = obfuscation::obfuscateToBase64(header.value);
+    }
   }
   doc["activeIndex"] = store.activeIndex;
 
@@ -1354,6 +1403,14 @@ bool JsonSettingsIO::loadKOReader(KOReaderCredentialStore& store, const char* js
       profile.syncBehavior = behavior <= static_cast<uint8_t>(KOReaderSyncBehavior::SMART)
                                  ? static_cast<KOReaderSyncBehavior>(behavior)
                                  : KOReaderSyncBehavior::ASK_EVERY_TIME;
+      profile.syncClippings = obj["syncClippings"] | false;
+      size_t headerIndex = 0;
+      for (JsonObjectConst headerObj : obj["headers"].as<JsonArrayConst>()) {
+        if (headerIndex >= KOREADER_MAX_CUSTOM_HEADERS) break;
+        profile.customHeaders[headerIndex].name = headerObj["name"] | std::string("");
+        profile.customHeaders[headerIndex].value = obfuscation::deobfuscateFromBase64(headerObj["value_obf"] | "");
+        headerIndex++;
+      }
       store.profiles.push_back(std::move(profile));
     }
     const int active = doc["activeIndex"] | 0;

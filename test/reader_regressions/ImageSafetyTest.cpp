@@ -40,10 +40,12 @@ TEST(ImageSignatureRegression, DetectsPngIndependentOfExtension) {
 
 TEST(ImageSignatureRegression, RejectsTruncatedAndUnknownHeaders) {
   constexpr std::array<uint8_t, 3> truncatedPng = {0x89, 0x50, 0x4E};
-  constexpr std::array<uint8_t, 4> unknown = {0x47, 0x49, 0x46, 0x38};
+  constexpr std::array<uint8_t, 4> unknown = {0x42, 0x4D, 0x36, 0x00};  // BMP: not a book image format here
   EXPECT_EQ(detectImageFormatSignature(truncatedPng.data(), truncatedPng.size()), ImageFileFormat::Unknown);
   EXPECT_EQ(detectImageFormatSignature(unknown.data(), unknown.size()), ImageFileFormat::Unknown);
   EXPECT_EQ(detectImageFormatSignature(nullptr, 0), ImageFileFormat::Unknown);
+  constexpr std::array<uint8_t, 4> gif = {0x47, 0x49, 0x46, 0x38};  // CrossPoint 2.0 decodes GIF
+  EXPECT_EQ(detectImageFormatSignature(gif.data(), gif.size()), ImageFileFormat::Gif);
 }
 
 TEST(ImageDimensionRegression, StreamsPastLargeJpegMetadataWithoutDecoderAllocation) {
