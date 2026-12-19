@@ -443,10 +443,11 @@ void DictionaryWordSelectActivity::lookUp(const std::string& query) {
     return;
   }
 
-  auto outcome = dictionary.find(renderer, mappedInput, query, /*wantSuggestions=*/true, [this](const StrId message) {
-    RenderLock lock(*this);
-    GUI.drawPopup(renderer, I18N.get(message));
-  });
+  auto outcome =
+      dictionary.find(renderer, mappedInput, query, /*wantSuggestions=*/true, &vocabulary, [this](const StrId message) {
+        RenderLock lock(*this);
+        GUI.drawPopup(renderer, I18N.get(message));
+      });
   // A short Back from the definition (or the suggestions) returns here to pick
   // another word; a long Back returns to the book. A direct lookup hands either
   // answer to the screen that asked for it.

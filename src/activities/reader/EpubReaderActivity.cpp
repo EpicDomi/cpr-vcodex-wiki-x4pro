@@ -68,6 +68,7 @@
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "sync/SyncEngine.h"
 #include "util/AchievementPopupUtils.h"
 #include "util/BookIdentity.h"
 #include "util/ButtonNavigator.h"
@@ -438,6 +439,40 @@ void EpubReaderActivity::onExit() {
 
 void EpubReaderActivity::prepareForSleep() {
   if (epub) pluginSession.flush(epub->getPath());
+  if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
+  // Sync On Sleep (CrossPoint) runs after this activity is gone, so hand over the
+  // position now. ActivityManager already holds the render lock here.
+  CrossPointPosition position = getCurrentPosition();
+  if (isAtEndOfBook() && epub->getSpineItemsCount() > 0) {
+    // The finished screen sits one past the last chapter, which has no size or XPath.
+    // Hand over the end of the last chapter instead.
+    position = {epub->getSpineItemsCount() - 1, 1, 2};
+    position.hasResolvedSpineIndex = true;
+  }
+  syncEngine::noteSleepBook(epub->getPath(), position);
+}
+
+VocabularyContext EpubReaderActivity::vocabularyContext() {
+  VocabularyContext vocabulary;
+  if (!epub || !SETTINGS.vocabularyHistoryEnabled) return vocabulary;
+  vocabulary.title = epub->getTitle();
+  vocabulary.author = epub->getAuthor();
+  vocabulary.spine = static_cast<uint16_t>(currentSpineIndex);
+  if (section) {
+    vocabulary.page = static_cast<uint16_t>(section->currentPage + 1);
+    // TOC anchors are indexed by rendered page; several on one page cannot be told apart.
+    const int tocIndex = section->getTocIndexForPage(section->currentPage);
+    if (tocIndex >= 0) vocabulary.chapter = epub->getTocItem(tocIndex).title;
+  }
+  if (!vocabularyMetadata) {
+    auto metadata = makeUniqueNoThrow<Epub::SyncMetadata>();
+    if (metadata && epub->loadSyncMetadata(*metadata)) vocabularyMetadata = std::move(metadata);
+  }
+  if (vocabularyMetadata) {
+    vocabulary.series = vocabularyMetadata->series;
+    vocabulary.seriesIndex = vocabularyMetadata->seriesIndex;
+  }
+  return vocabulary;
 }
 
 ReaderRenderSpec EpubReaderActivity::makeRenderSpec(const uint16_t viewportWidth, const uint16_t viewportHeight) const {
@@ -700,7 +735,8 @@ void EpubReaderActivity::openDictionaryWordSelect(const bool isWiki) {
   READING_STATS.noteActivity();
   startActivityForResult(
       std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                     overlayMarginLeft, overlayMarginTop, isWiki),
+                                                     overlayMarginLeft, overlayMarginTop, isWiki, std::string{},
+                                                     isWiki ? VocabularyContext{} : vocabularyContext()),
       [this](const ActivityResult&) {
         READING_STATS.resumeSession();
         ReaderUtils::requestReaderUiTransitionRefresh(renderer);
@@ -832,7 +868,8 @@ void EpubReaderActivity::lookUpSelectedText(const std::string& text) {
     return;
   }
   auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                                overlayMarginLeft, overlayMarginTop, false, text);
+                                                                overlayMarginLeft, overlayMarginTop, false, text,
+                                                                vocabularyContext());
   if (!lookup) {
     LOG_ERR("CLIP", "OOM: dictionary lookup activity");
     requestUpdate();
@@ -3003,8 +3040,8 @@ int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int
       const char* text = block->wordText(i);
       if (!clippingText::hasVisibleText(text)) continue;
       const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
-      const int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), text, style,
-                                                 block->getBlockStyle().characterSpacing);
+      const int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), block->laidOutWord(i),
+                                                 style, block->getBlockStyle().characterSpacing);
       if (width <= 0) continue;
       const uint16_t index = wordIndex++;
       const Rect rect =
@@ -3021,17 +3058,17 @@ int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int
   return -1;
 }
 
-void EpubReaderActivity::drawClippingHighlights(const Page& page, const int fontId, const int orientedMarginTop,
+bool EpubReaderActivity::drawClippingHighlights(const Page& page, const int fontId, const int orientedMarginTop,
                                                 const int orientedMarginLeft) const {
   if (!section || !CLIPPINGS.hasClippings() || section->currentPage < 0 || section->currentPage >= section->pageCount) {
-    return;
+    return false;
   }
 
   size_t chapterClippings = 0;
   for (size_t i = 0; i < CLIPPINGS.clippingCount(); ++i) {
     if (CLIPPINGS.clippingAt(i)->spineIndex == currentSpineIndex) ++chapterClippings;
   }
-  if (!chapterClippings) return;
+  if (!chapterClippings) return false;
 
   const auto started = millis();
   size_t highlightedWords = 0;
@@ -3067,7 +3104,7 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
       const char* text = block->wordText(i);
       if (!clippingText::hasVisibleText(text)) continue;
       const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
-      int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), text, style,
+      int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), block->laidOutWord(i), style,
                                            block->getBlockStyle().characterSpacing);
       if (width <= 0) continue;
       const uint16_t wordIndex = pageWordIndex++;
@@ -3100,6 +3137,7 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
   }
   LOG_DBG("CLIP", "Highlight pass: chapter_clips=%u highlighted_words=%u time=%lums",
           static_cast<unsigned>(chapterClippings), static_cast<unsigned>(highlightedWords), millis() - started);
+  return highlightedWords != 0;
 }
 
 void EpubReaderActivity::renderStatusBar() const {

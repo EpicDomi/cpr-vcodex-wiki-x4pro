@@ -19,6 +19,8 @@ struct FileInfo {
   bool completed;
 };
 
+class GfxRenderer;
+
 class CrossPointWebServer {
  public:
   struct WsUploadStatus {
@@ -55,7 +57,7 @@ class CrossPointWebServer {
   ~CrossPointWebServer();
 
   // Start the web server (call after WiFi is connected)
-  void begin();
+  void begin(GfxRenderer& renderer);
 
   // Stop the web server
   void stop();

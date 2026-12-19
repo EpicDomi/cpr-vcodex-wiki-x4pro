@@ -150,6 +150,8 @@ void addDisplayRows(std::vector<SettingInfo>& v) {
   v.push_back(SettingInfo::Enum(StrId::STR_REFRESH_FREQ, &CrossPointSettings::refreshFrequency,
                                 {ReaderSettingLabels::refresh.begin(), ReaderSettingLabels::refresh.end()}));
   v.push_back(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme, buildUiThemeValues()));
+  // CrossPoint: an SD font family for the interface (needs 8/10/12 pt files).
+  v.push_back(SettingInfo::Action(StrId::STR_UI_FONT, SettingAction::UiFont));
   v.push_back(
       SettingInfo::Toggle(StrId::STR_ANTI_GHOSTING_EXPERIMENTAL, &CrossPointSettings::antiGhostingExperimental));
   // Dark mode = inverted output polarity everywhere (upstream's "night mode";
@@ -186,7 +188,8 @@ void addReaderRows(std::vector<SettingInfo>& v) {
                                 {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER, StrId::STR_IMAGES_SUPPRESS,
                                  StrId::STR_IMAGES_DISPLAY_BW}));
   // No dictionary row here: the dictionary picker lives in the Dictionary app
-  // (and in the web settings).
+  // (and in the web settings). Lookups can still be saved for export.
+  v.push_back(SettingInfo::Toggle(StrId::STR_SAVE_VOCABULARY_LOOKUPS, &CrossPointSettings::vocabularyHistoryEnabled));
   v.push_back(SettingInfo::Enum(StrId::STR_READER_MENU_STYLE, &CrossPointSettings::readerMenuStyle,
                                 {StrId::STR_MENU_STYLE_LIST, StrId::STR_MENU_STYLE_TOOLBAR}));
   v.push_back(SettingInfo::Action(StrId::STR_CUSTOMISE_STATUS_BAR, SettingAction::CustomiseStatusBar));
@@ -220,10 +223,8 @@ void addPowerButtonRows(std::vector<SettingInfo>& v) {
   if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FOOTNOTES) {
     v.push_back(SettingInfo::Toggle(StrId::STR_PWR_BTN_FOOTNOTE_BACK, &CrossPointSettings::pwrBtnFootnoteBack));
   }
-  // Fork: double-click the power button to toggle the light.
-  if (Frontlight.present() && BoardConfig::isX4Pro()) {
-    v.push_back(SettingInfo::Toggle(StrId::STR_DBL_CLICK_PWR_LIGHT, &CrossPointSettings::doubleClickPwrLight));
-  }
+  // What a power double-click does (CrossPoint); the X4 Pro defaults to the light.
+  if (CrossPointSettings::hasPowerDoubleClick()) v.push_back(buildDoublePowerButtonSetting());
 }
 
 void addControlsRows(std::vector<SettingInfo>& v) {
@@ -275,11 +276,13 @@ void addLibraryRows(std::vector<SettingInfo>& v) {
   v.push_back(SettingInfo::Enum(StrId::STR_HOME_BOOK_SOURCE, &CrossPointSettings::homeBookSource,
                                 {StrId::STR_RECENTS, StrId::STR_FAVORITES}));
   v.push_back(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata));
+  v.push_back(SettingInfo::Toggle(StrId::STR_LIBRARY_RECENT_OPENED_ONLY, &CrossPointSettings::libraryRecentOpenedOnly));
   v.push_back(
       SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents));
   v.push_back(SettingInfo::Toggle(StrId::STR_MOVE_COMPLETED_BOOKS, &CrossPointSettings::moveCompletedBooks));
   v.push_back(SettingInfo::Toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles));
   v.push_back(SettingInfo::Toggle(StrId::STR_HIDE_FILE_EXTENSION, &CrossPointSettings::hideFileExtension));
+  v.push_back(SettingInfo::Action(StrId::STR_LIBRARY_REBUILD, SettingAction::RefreshLibrary));
 }
 
 void addNetworkRows(std::vector<SettingInfo>& v) {
@@ -1015,6 +1018,61 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
                                requestUpdate(true);
                              });
       break;
+    case SettingAction::UiFont: {
+      // Discovery is deferred on boot; the list needs the card scanned.
+      sdFontSystem.refreshIfDirty();
+      const auto& families = sdFontSystem.registry().getFamilies();
+      std::vector<std::string> options;
+      options.reserve(families.size() + 1);
+      options.emplace_back(tr(STR_DEFAULT_VALUE));
+      int current = 0;
+      for (const auto& fam : families) {
+        if (!SdCardFontSystem::supportsUiFont(fam)) continue;
+        if (fam.name == sdFontSystem.activeUiFontName()) current = static_cast<int>(options.size());
+        options.push_back(fam.name);
+      }
+      optionPopup.show(StrId::STR_UI_FONT, std::move(options), current, [this](const int idx) {
+        const char* name = idx == 0 ? "" : optionPopup.optionLabel(idx);
+        bool applied;
+        {
+          RenderLock lock;
+          if (strcmp(name, sdFontSystem.activeUiFontName()) == 0 && strcmp(name, SETTINGS.uiFontFamilyName) == 0)
+            return;
+          char previous[sizeof(SETTINGS.uiFontFamilyName)];
+          snprintf(previous, sizeof(previous), "%s", sdFontSystem.activeUiFontName());
+          applied = sdFontSystem.applyUiFont(renderer, name);
+          if (!applied && previous[0] != '\0') sdFontSystem.applyUiFont(renderer, previous);
+          resetUi();
+          if (!applied) {
+            const char* const errorOptions[] = {tr(STR_OK_BUTTON)};
+            optionPopup.showMessage("", tr(STR_UI_FONT_LOAD_FAILED), errorOptions, 1, 0, nullptr);
+            redrawPopupBackground = true;
+          }
+        }
+        if (!applied) return;
+        if (strcmp(name, SETTINGS.uiFontFamilyName) != 0) {
+          snprintf(SETTINGS.uiFontFamilyName, sizeof(SETTINGS.uiFontFamilyName), "%s", name);
+          SETTINGS.saveToFile();
+        }
+        rebuildSettingsLists();
+        requestUpdate(true);
+      });
+      requestUpdate();
+      break;
+    }
+    case SettingAction::RefreshLibrary: {
+      // Blocking, like the Library screen's own rebuild: the walk needs the
+      // card to itself, so the render task stays locked out.
+      RenderLock lock;
+      GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
+      library::BuildStats stats;
+      const bool ok = library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0);
+      if (!ok) LOG_ERR("SET", "library index build failed");
+      GUI.drawPopup(renderer, ok ? tr(STR_LIBRARY_REBUILD_DONE) : tr(STR_LIBRARY_REBUILD_FAILED));
+      delay(1000);
+      requestUpdate();
+      break;
+    }
     case SettingAction::KeyboardLayouts:
       if (auto activity = makeUniqueNoThrow<KeyboardLayoutsActivity>(renderer, mappedInput)) {
         startActivityForResult(std::move(activity), nullptr);
@@ -1237,6 +1295,10 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) const
   if (setting.nameId == StrId::STR_FONT_FAMILY && SETTINGS.sdFontFamilyName[0] != '\0') {
     return SETTINGS.sdFontFamilyName;
   }
+  if (setting.action == SettingAction::UiFont) {
+    const char* name = sdFontSystem.activeUiFontName();
+    return name[0] == '\0' ? tr(STR_DEFAULT_VALUE) : name;
+  }
   if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
   if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
     return SETTINGS.*(setting.valuePtr) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
@@ -1355,6 +1417,11 @@ void SettingsActivity::drawFooter() {
 }
 
 void SettingsActivity::render(RenderLock&& lock) {
+  if (std::exchange(redrawPopupBackground, false) && optionPopup.isActive()) {
+    renderer.clearScreen();
+    drawChrome();
+    renderUi();
+  }
   if (optionPopup.processRender(renderer, mappedInput)) return;
   UiListActivity::render(std::move(lock));
 }

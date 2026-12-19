@@ -15,6 +15,7 @@ void indexBuildYield(void*) { vTaskDelay(1); }
 
 DictionaryLookup::Outcome DictionaryLookup::find(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                  const std::string& word, const bool wantSuggestions,
+                                                 const VocabularyContext* vocabulary,
                                                  const std::function<void(StrId)>& busy) {
   Outcome outcome;
   if (SETTINGS.dictionaryName[0] == '\0') {
@@ -70,6 +71,10 @@ DictionaryLookup::Outcome DictionaryLookup::find(GfxRenderer& renderer, MappedIn
   }
 
   DictionaryHistory::add(word);
+  if (vocabulary && SETTINGS.vocabularyHistoryEnabled &&
+      !VocabularyStore::append(*vocabulary, word, headword, definition, dict.definitionsAreHtml())) {
+    LOG_ERR("VOCAB", "Could not save successful dictionary lookup");
+  }
   outcome.definition = makeUniqueNoThrow<DictionaryDefinitionActivity>(
       renderer, mappedInput, std::move(headword), std::move(definition), dict.definitionsAreHtml());
   if (!outcome.definition || !outcome.definition->enableLookup(dict, std::string(word))) {

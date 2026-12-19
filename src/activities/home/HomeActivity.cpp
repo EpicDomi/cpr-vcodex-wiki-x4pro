@@ -51,6 +51,7 @@
 #include "components/UITheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
 #include "fontIds.h"
+#include "util/BookProgress.h"
 #include "util/HeaderDateUtils.h"
 #include "util/ShortcutRegistry.h"
 #include "util/ShortcutUiMetadata.h"
@@ -543,8 +544,20 @@ void HomeActivity::fillCoverGridFromLibrary() {
   }
 }
 
+// Books whose cover could not be made this boot; not tried again on every
+// return to Home.
+static std::vector<std::string> gridCoverFailures;
+
+static bool gridCoverFailed(const std::string& path) {
+  return std::find(gridCoverFailures.begin(), gridCoverFailures.end(), path) != gridCoverFailures.end();
+}
+
 void HomeActivity::resolveGridCoverPaths() {
   for (auto& book : recentBooks) {
+    if (gridCoverFailed(book.path)) {
+      book.coverBmpPath.clear();
+      continue;
+    }
     if (!book.coverBmpPath.empty()) continue;
     // Constructors only derive cache paths; no metadata parsing or image generation.
     // Keep these large objects off the task stack and release each before the next book.
@@ -567,8 +580,20 @@ void HomeActivity::resolveGridCoverPaths() {
 }
 
 void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect) {
+  if (gridCoverFailed(book.path)) {
+    book.coverBmpPath.clear();
+    return;
+  }
   if (!book.coverBmpPath.empty() && Storage.exists(UITheme::getCoverThumbPath(book.coverBmpPath, height).c_str()))
     return;
+
+  const auto showLoadingOnce = [&] {
+    if (showingLoading) return;
+    showingLoading = true;
+    popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+    GUI.fillPopupProgress(renderer, popupRect, 0);
+  };
+
   // Only one parser lives at a time; EPUB/XTC objects exceed the stack budget.
   if (FsHelpers::hasReflowableBookExtension(book.path)) {
     auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
@@ -577,13 +602,22 @@ void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoad
       return;
     }
     book.coverBmpPath = epub->getThumbBmpPath();
-    if (Storage.exists(epub->getThumbBmpPath(height).c_str())) return;
-    if (!showingLoading) {
-      showingLoading = true;
-      popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
-      GUI.fillPopupProgress(renderer, popupRect, 0);
+    const auto thumbPath = epub->getThumbBmpPath(height);
+    if (Storage.exists(thumbPath.c_str())) return;
+
+    const bool isTextBook = Txt::isTxtOrMd(book.path);
+    const auto companionCover = isTextBook ? Txt::findCompanionCoverImage(book.path) : std::string();
+    if (isTextBook && companionCover.empty()) {
+      gridCoverFailures.push_back(book.path);
+      book.coverBmpPath.clear();
+      return;
     }
-    if (epub->generateThumbBmpFromSource(height)) {
+
+    showLoadingOnce();
+    if (isTextBook) {
+      epub->setupCacheDir();
+      if (Txt::convertCoverImageToBmp(companionCover, thumbPath, height)) return;
+    } else if (epub->generateThumbBmpFromSource(height)) {
       return;
     }
   } else if (FsHelpers::hasXtcExtension(book.path)) {
@@ -594,20 +628,18 @@ void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoad
     }
     book.coverBmpPath = xtc->getThumbBmpPath();
     if (Storage.exists(xtc->getThumbBmpPath(height).c_str())) return;
-    if (!showingLoading) {
-      showingLoading = true;
-      popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
-      GUI.fillPopupProgress(renderer, popupRect, 0);
-    }
-    if (xtc->load() && xtc->generateThumbBmp(height)) {
-      return;
+    if (xtc->load()) {
+      showLoadingOnce();
+      if (xtc->generateThumbBmp(height)) return;
     }
   }
+  gridCoverFailures.push_back(book.path);
   book.coverBmpPath.clear();
 }
 
-void HomeActivity::loadRecentCovers(int coverHeight) {
+bool HomeActivity::loadRecentCovers(int coverHeight) {
   recentsLoading = true;
+  bool gridChanged = false;
   // The first home render can cache a placeholder while thumbnails are still missing.
   // Drop that cache before generating covers so the next render reads the fresh BMPs.
   coverRendered = false;
@@ -640,7 +672,9 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
     // would rescale the dithered thumb at draw time and alias badly.
     const int thumbHeight = coverGridUi ? coverGridUi->thumbHeightFor() : coverHeight;
     if (coverGridUi) {
+      const bool hadPath = !book.coverBmpPath.empty();
       loadGridCover(book, thumbHeight, showingLoading, popupRect);
+      gridChanged = gridChanged || showingLoading || hadPath != !book.coverBmpPath.empty();
       ++progress;
       if (showingLoading) GUI.fillPopupProgress(renderer, popupRect, progress * 100 / recentBooks.size());
       continue;
@@ -741,6 +775,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
     }
     requestUpdate();
   }
+  return gridChanged;
 }
 
 void HomeActivity::scheduleCarouselCoverLoadIfNeeded() {
@@ -786,7 +821,15 @@ void HomeActivity::onEnter() {
   if (coverGridUi) {
     fillCoverGridFromLibrary();
     resolveGridCoverPaths();
-    coverGridUi->begin(recentBooks, hasLibrarySlot(), hasContinueReading);
+    const HomeMenuItem slot = slotItem();
+    coverGridUi->begin(recentBooks,
+                       slot == HomeMenuItem::PLUGINS        ? CoverGridHomeUi::SlotTab::PLUGINS
+                       : slot == HomeMenuItem::OPDS_BROWSER ? CoverGridHomeUi::SlotTab::OPDS
+                                                            : CoverGridHomeUi::SlotTab::NONE,
+                       hasContinueReading);
+  } else if (hasContinueReading &&
+             (SETTINGS.uiTheme == CrossPointSettings::LYRA || SETTINGS.uiTheme == CrossPointSettings::COVER_GRID)) {
+    continueReadingProgress = loadBookProgress(recentBooks.front().path);
   }
 
   // Land on the shortcut the user came back from (ActivityManager::goHome).
@@ -858,6 +901,7 @@ bool HomeActivity::storeCoverBuffer() {
   }
   coverBufferSize = needed;
 
+  coverBufferInverted = display.isInverted();
   if (!renderer.copyRegionToBuffer(coverRectX, coverRectY, coverRectW, coverRectH, coverBuffer, coverBufferSize)) {
     free(coverBuffer);
     coverBuffer = nullptr;
@@ -1589,33 +1633,40 @@ void HomeActivity::render(RenderLock&&) {
     // still resident in the framebuffer when nothing changed; clearing first
     // would leave an empty outline until the selection moves. The remaining
     // themes clear in the !usedCarouselFrame branch.
-    renderer.clearScreen();
-    coverGridUi->setSelection(selectorIndex);
-    UITheme::getInstance().drawCoverGridHome(*coverGridUi);
-    // Front Left/Right walk the tabs, so their hints read Left/Right; the
-    // side page buttons (unhinted) walk the covers.
-    const auto labels = mappedInput.mapLabels(hasContinueReading ? tr(STR_RESUME) : "", tr(STR_SELECT),
-                                              tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH
-                                                                   : HalDisplay::FAST_REFRESH);
+    const auto drawGrid = [&] {
+      renderer.clearScreen();
+      coverGridUi->setSelection(selectorIndex);
+      UITheme::getInstance().drawCoverGridHome(*coverGridUi);
+      // Front Left/Right walk the tabs, so their hints read Left/Right; the
+      // side page buttons (unhinted) walk the covers.
+      const auto labels = mappedInput.mapLabels(hasContinueReading ? tr(STR_RESUME) : "", tr(STR_SELECT),
+                                                tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
+      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    };
+    drawGrid();
     // Slot heights are recorded during the draw above; a change (first layout
     // pass, orientation switch) means the paths must point at those sizes and
-    // any missing thumbs must be generated. Refreshing the paths right away
-    // lets the next pass draw already-cached thumbs before generation runs.
-    const bool coverSpecChanged = coverGridUi->takeThumbHeightChanged();
-    if (coverSpecChanged) {
+    // any missing thumbs must be generated. Resolve the covers before the
+    // panel is touched and redraw into the framebuffer, so Home paints once
+    // instead of three e-ink refreshes (placeholder, placeholder, covers).
+    const bool heightChanged = coverGridUi->takeThumbHeightChanged();
+    if (heightChanged) {
       coverGridUi->refreshCoverPaths();
       recentsLoaded = false;
     }
-    if (!firstRenderDone) {
-      firstRenderDone = true;
-      requestUpdate();
-    } else if (!recentsLoaded && !recentsLoading) {
-      loadRecentCovers(CoverGridHomeUi::THUMB_HEIGHT);
+    // Redraw only when the covers changed: the draw above already used them.
+    if (!recentsLoaded && !recentsLoading && (loadRecentCovers(CoverGridHomeUi::THUMB_HEIGHT) || heightChanged)) {
       coverGridUi->refreshCoverPaths();
-      requestUpdate();
+      drawGrid();
+      if (coverGridUi->takeThumbHeightChanged()) {
+        coverGridUi->refreshCoverPaths();
+        recentsLoaded = false;
+        requestUpdate();
+      }
     }
+    renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH
+                                                                   : HalDisplay::FAST_REFRESH);
+    firstRenderDone = true;
     return;
   }
   const int recentCount = static_cast<int>(recentBooks.size());
@@ -1661,6 +1712,13 @@ void HomeActivity::render(RenderLock&&) {
   if (!usedCarouselFrame) {
     invalidateResidentCarouselFrame();
     renderer.clearScreen();
+    // A cover snapshot from the other output polarity holds the other byte form (night mode keeps
+    // images pre-inverted so they stay positive): pasting it back after a theme switch showed the
+    // cover as a negative. Redraw it instead.
+    if (coverBufferStored && coverBufferInverted != display.isInverted()) {
+      freeCoverBuffer();
+      coverRendered = false;
+    }
     bool bufferRestored = coverBufferStored && restoreCoverBuffer();
 
     GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.homeTopPadding}, nullptr, nullptr);
@@ -1779,4 +1837,4 @@ void HomeActivity::onSyncDayOpen() {
 
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
 
-void HomeActivity::onPluginsOpen() { activityManager.goToPlugins(hasOpdsServers); }
+void HomeActivity::onPluginsOpen() { activityManager.goToPlugins(); }

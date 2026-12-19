@@ -20,6 +20,7 @@
 #include "RemoteReaderTarget.h"
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
+#include "vocabulary/VocabularyStore.h"
 
 class Page;
 
@@ -223,7 +224,7 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   void jumpToPosition(int spineIndex, int page, bool hasVisibleTextOffset, uint32_t visibleTextOffset);
   void anchorLegacyClippings(const Page& page);
   int clippingAtPoint(const Page& page, int x, int y) const;
-  void drawClippingHighlights(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
+  bool drawClippingHighlights(const Page& page, int fontId, int orientedMarginTop, int orientedMarginLeft) const;
   void renderStatusBar() const;
   void renderSectionLoadFailure(const char* message = nullptr);
   void renderEndOfBook();
@@ -251,6 +252,10 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   void toggleCurrentPageBookmark();
   void updateBookmarkFlag();
   void openDictionaryWordSelect(bool isWiki = false);
+  // Where a dictionary lookup came from, for the vocabulary list (CrossPoint).
+  // Empty unless Save Vocabulary Lookups is on.
+  VocabularyContext vocabularyContext();
+  std::unique_ptr<Epub::SyncMetadata> vocabularyMetadata;
   void openWikiSearch(const std::string& query);
   unsigned long confirmLongPressThreshold() const;
   bool runLongPressMenuFunction();

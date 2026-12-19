@@ -29,6 +29,7 @@ target_include_directories(reader_regressions_test BEFORE PRIVATE
   ${REPO_ROOT}/lib/Serialization
   ${REPO_ROOT}/lib/Utf8
   ${REPO_ROOT}/lib/MiniBidi
+  ${REPO_ROOT}/lib/EpdFont
 )
 
 target_link_libraries(reader_regressions_test PRIVATE

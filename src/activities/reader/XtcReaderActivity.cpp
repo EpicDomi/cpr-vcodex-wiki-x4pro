@@ -509,6 +509,7 @@ void XtcReaderActivity::renderPage() {
   const bool forceFullRefresh = pendingForceFullRefresh;
   pendingForceFullRefresh = false;
 
+  const ReaderUtils::ReaderRefreshScope readerRefresh;
   const uint16_t pageWidth = xtc->getPageWidth();
   const uint16_t pageHeight = xtc->getPageHeight();
   const uint8_t bitDepth = xtc->getBitDepth();

@@ -62,7 +62,7 @@ void DictionarySuggestionsActivity::onBackButton() {
 
 void DictionarySuggestionsActivity::activateIndex(const int index) {
   if (index < 0 || index >= listCount()) return;
-  auto outcome = dictionary.find(renderer, mappedInput, suggestions[index], /*wantSuggestions=*/false,
+  auto outcome = dictionary.find(renderer, mappedInput, suggestions[index], /*wantSuggestions=*/false, nullptr,
                                  [this](const StrId message) {
                                    RenderLock lock(*this);
                                    GUI.drawPopup(renderer, I18N.get(message));

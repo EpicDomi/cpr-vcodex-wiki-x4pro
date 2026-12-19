@@ -19,7 +19,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   ${REPO_ROOT}/src/SdCardFontSystem.cpp ${REPO_ROOT}/src/SdCardFontSystem.h)
 file(READ ${REPO_ROOT}/src/SdCardFontSystem.cpp font_system_source)
 string(FIND "${font_system_source}" "void SdCardFontSystem::begin(" font_begin_start)
-string(FIND "${font_system_source}" "void SdCardFontSystem::ensureLoaded(" font_begin_end)
+string(FIND "${font_system_source}" "void SdCardFontSystem::refreshRegistry(" font_begin_end)
 math(EXPR font_begin_length "${font_begin_end} - ${font_begin_start}")
 string(SUBSTRING "${font_system_source}" ${font_begin_start} ${font_begin_length} font_begin_method)
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/SdCardFontBegin.inc "${font_begin_method}")
