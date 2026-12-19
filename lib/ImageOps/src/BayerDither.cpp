@@ -5,7 +5,6 @@
 
 #include "ImageOps.h"
 
-
 namespace imageops {
 namespace {
 

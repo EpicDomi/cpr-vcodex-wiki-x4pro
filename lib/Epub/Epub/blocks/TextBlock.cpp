@@ -1,8 +1,8 @@
 #include "TextBlock.h"
 
 #include <BidiUtils.h>
-#include <FontCacheManager.h>
 #include <EpdFontData.h>
+#include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <Logging.h>
 #include <Memory.h>

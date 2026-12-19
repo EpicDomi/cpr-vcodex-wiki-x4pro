@@ -20,8 +20,8 @@
 #include <ResumableFetch.h>
 #include <SecureHttpClient.h>
 #include <Utf8.h>
-#include <VectorFontSupport.h>
 #include <Util.h>
+#include <VectorFontSupport.h>
 #include <WiFi.h>
 #include <WolfsslCrypto.h>
 #include <base64.h>
@@ -49,11 +49,11 @@
 #include "RecentBooksStore.h"
 #include "SdCardFontGlobals.h"
 #include "SdCardFontSystem.h"
-#include "activities/RenderLock.h"
 #include "SettingsList.h"
 #include "WebDAVHandler.h"
 #include "WifiCredentialStore.h"
 #include "WifiPowerSaveGuard.h"
+#include "activities/RenderLock.h"
 #include "html/FilesPageHtml.generated.h"
 #include "html/FontsPageHtml.generated.h"
 #include "html/HomePageHtml.generated.h"

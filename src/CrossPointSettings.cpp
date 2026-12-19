@@ -1,14 +1,14 @@
 #include "CrossPointSettings.h"
 
-#include <HalClock.h>
-#include <HalStorage.h>
-#include <JsonSettingsIO.h>
 #include <BlePageTurnerJson.h>
 #include <BoardConfig.h>
+#include <HalClock.h>
+#include <HalStorage.h>
 #include <I18n.h>
+#include <JsonSettingsIO.h>
 #include <Logging.h>
-#include <Serialization.h>
 #include <ObfuscationUtils.h>
+#include <Serialization.h>
 #include <VectorFontSupport.h>
 
 #include <algorithm>

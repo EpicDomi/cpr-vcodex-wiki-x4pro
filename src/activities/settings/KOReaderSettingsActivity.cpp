@@ -31,18 +31,26 @@ enum Row : int {
   ROW_AUTO_PULL_ON_OPEN,
   ROW_AUTO_PUSH_ON_CLOSE,
   ROW_SYNC_CLIPPINGS,  // CrossPoint: clippings via the crosspoint-sync extension (per profile)
-  ROW_SYNC_ON_SLEEP,  // CrossPoint: push progress when the device sleeps (per profile)
+  ROW_SYNC_ON_SLEEP,   // CrossPoint: push progress when the device sleeps (per profile)
   ROW_SIGN_UP,
   ROW_AUTHENTICATE,
 };
 static_assert(ROW_AUTHENTICATE + 1 == KOReaderSettingsActivity::MENU_ITEMS, "row table out of sync");
 
-const StrId menuNames[KOReaderSettingsActivity::MENU_ITEMS] = {
-    StrId::STR_KOREADER_PROFILES,     StrId::STR_USERNAME,      StrId::STR_PASSWORD,
-    StrId::STR_SYNC_SERVER_URL,       StrId::STR_SERVER_TYPE,   StrId::STR_DOCUMENT_MATCHING,
-    StrId::STR_SEND_METADATA,         StrId::STR_SYNC_BEHAVIOR, StrId::STR_KO_AUTO_PULL_ON_OPEN,
-    StrId::STR_KO_AUTO_PUSH_ON_CLOSE, StrId::STR_SYNC_CLIPPINGS, StrId::STR_SYNC_ON_SLEEP, StrId::STR_SIGN_UP,
-    StrId::STR_AUTHENTICATE};
+const StrId menuNames[KOReaderSettingsActivity::MENU_ITEMS] = {StrId::STR_KOREADER_PROFILES,
+                                                               StrId::STR_USERNAME,
+                                                               StrId::STR_PASSWORD,
+                                                               StrId::STR_SYNC_SERVER_URL,
+                                                               StrId::STR_SERVER_TYPE,
+                                                               StrId::STR_DOCUMENT_MATCHING,
+                                                               StrId::STR_SEND_METADATA,
+                                                               StrId::STR_SYNC_BEHAVIOR,
+                                                               StrId::STR_KO_AUTO_PULL_ON_OPEN,
+                                                               StrId::STR_KO_AUTO_PUSH_ON_CLOSE,
+                                                               StrId::STR_SYNC_CLIPPINGS,
+                                                               StrId::STR_SYNC_ON_SLEEP,
+                                                               StrId::STR_SIGN_UP,
+                                                               StrId::STR_AUTHENTICATE};
 }  // namespace
 
 KOReaderSettingsActivity::KOReaderSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Epub/converters/PixelCacheFormat.h"
-
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <Memory.h>
@@ -12,6 +10,7 @@
 
 #include "Epub/blocks/ImageBlock.h"
 #include "Epub/converters/ImageToFramebufferDecoder.h"
+#include "Epub/converters/PixelCacheFormat.h"
 
 class ImageTest : public ::testing::Test {
  protected:

@@ -82,4 +82,3 @@ bool I18n::loadSettings() {
   }
   return true;
 }
-

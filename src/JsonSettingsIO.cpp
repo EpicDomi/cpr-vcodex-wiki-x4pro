@@ -666,7 +666,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
     loadEnum("doublePwrBtn", s.doublePwrBtn, CrossPointSettings::SHORT_PWRBTN_COUNT);
   } else if (!doc["doubleClickPwrLight"].isNull()) {
     s.doublePwrBtn = (doc["doubleClickPwrLight"] | static_cast<uint8_t>(1)) != 0 ? CrossPointSettings::PWR_FRONTLIGHT
-                                                                              : CrossPointSettings::IGNORE;
+                                                                                 : CrossPointSettings::IGNORE;
   }
   loadToggle("readerEdgeLightSlide", s.readerEdgeLightSlide);
   loadToggle("pageSwipeVertical", s.pageSwipeVertical);
