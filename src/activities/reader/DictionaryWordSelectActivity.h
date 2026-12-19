@@ -10,6 +10,7 @@
 
 #include "DictionaryLookup.h"
 #include "activities/Activity.h"
+#include "vocabulary/VocabularyStore.h"
 
 // Word selection over the current reader page for the dictionary (or the
 // offline wiki). Buttons step through words/rows; on touch boards a touch-down
@@ -22,7 +23,7 @@ class DictionaryWordSelectActivity final : public Activity {
  public:
   DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::shared_ptr<Page> page,
                                int readerFontId, int marginLeft, int marginTop, bool isWikiLookup = false,
-                               std::string directQuery = {})
+                               std::string directQuery = {}, VocabularyContext vocabulary = {})
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         readerFontId(readerFontId),
@@ -30,7 +31,8 @@ class DictionaryWordSelectActivity final : public Activity {
         marginTop(marginTop),
         isWikiLookup_(isWikiLookup),
         directLookup(!directQuery.empty()),
-        directQuery(std::move(directQuery)) {}
+        directQuery(std::move(directQuery)),
+        vocabulary(std::move(vocabulary)) {}
 
   void onEnter() override;
   void onExit() override;
@@ -83,6 +85,8 @@ class DictionaryWordSelectActivity final : public Activity {
   bool isWikiLookup_ = false;
   bool directLookup = false;
   std::string directQuery;
+  // Where the lookup happened, for the vocabulary export (VocabularyStore).
+  VocabularyContext vocabulary;
   // Stays open while a definition screen this opened is up (lookups from inside it).
   DictionaryLookup dictionary;  // Offline Wikipedia: selected word opens the wiki search
   SelectionRegionCache selectionRegions[MAX_SELECTION_REGIONS];

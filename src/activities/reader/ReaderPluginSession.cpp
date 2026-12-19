@@ -11,7 +11,7 @@
 
 void ReaderPluginSession::rendered(const int progressBp) {
   progress = std::clamp(progressBp, 0, 10000);
-  session.onRenderComplete(millis(), trustedtime::trustedNow(), progress);
+  session.onRenderComplete(millis(), trustedtime::trustedNow(), false, progress);
   pageRendered.store(true, std::memory_order_release);
 }
 

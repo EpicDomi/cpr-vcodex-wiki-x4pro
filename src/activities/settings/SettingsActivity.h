@@ -1,5 +1,6 @@
 #pragma once
 #include <I18n.h>
+#include <VectorFontSupport.h>
 
 #include <functional>
 #include <span>
@@ -38,6 +39,7 @@ enum class SettingAction {
   Network,
   Bluetooth,
   ClearCache,
+  RefreshLibrary,
   CheckForUpdates,
   SdFirmwareUpdate,
   Language,
@@ -69,9 +71,13 @@ enum class SettingAction {
   ScreenClean,
   SleepApp,
   IfFound,
+  UiFont,
   HomeButton,
   SideButtons,  // Fork: src/fork/SideButtonSettingsActivity
   About,
+#if FREEINK_DEVICE_EEGO_A4
+  CalibrateDisplay,
+#endif
 };
 
 struct SettingInfo {
@@ -261,6 +267,7 @@ class SettingsActivity final : public UiTabListActivity {
   bool quickResumeTimeoutAutoEnabled = false;
 
   OptionPopup optionPopup;
+  bool redrawPopupBackground = false;
 
   // Row structure (label/actionValue) for *currentSettings, rebuilt only when
   // the active category or a category's setting list changes

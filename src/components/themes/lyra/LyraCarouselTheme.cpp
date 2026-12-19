@@ -171,7 +171,7 @@ int LyraCarouselTheme::getMenuRowHeight(const GfxRenderer&) const { return kMenu
 void LyraCarouselTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect,
                                             const std::vector<RecentBook>& recentBooks, const int selectorIndex,
                                             bool& coverRendered, bool& coverBufferStored, bool& bufferRestored,
-                                            std::function<bool()> storeCoverBuffer) const {
+                                            std::function<bool()> storeCoverBuffer, int) const {
   (void)bufferRestored;
   if (recentBooks.empty()) {
     drawEmptyRecents(renderer, rect);

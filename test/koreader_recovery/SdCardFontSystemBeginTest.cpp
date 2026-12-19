@@ -33,10 +33,13 @@ struct GfxRenderer {
   void setFontVariantProvider(const FontVariantProvider& provider) { variantProvider = provider; }
   FontVariantProvider variantProvider;
 };
+struct EpdFontFamily {};
+const EpdFontFamily smallFont, ui10Font, ui12Font;
 struct {
   int (*sdFontIdResolver)(void*, const char*, uint8_t) = nullptr;
   void* sdFontResolverCtx = nullptr;
   char sdFontFamilyName[64]{};
+  char uiFontFamilyName[64]{};
 } settings;
 #define SETTINGS settings
 #define LOG_DBG(...) ((void)0)
@@ -53,14 +56,20 @@ class SdCardFontSystem {
     lastPointSize = pointSize;
     return fontData && std::strcmp(family, SETTINGS.sdFontFamilyName) == 0 ? 1234 : 0;
   }
+  bool applyUiFont(GfxRenderer&, const char*) {
+    ++uiFontCalls;
+    return true;
+  }
   int resolveVariant(int fontId, float) { return fontId; }
   bool loadVariant(int) { return true; }
   unsigned loadCalls = 0;
+  unsigned uiFontCalls = 0;
   mutable unsigned resolveCalls = 0;
   mutable uint8_t lastPointSize = 0;
 
  private:
   GfxRenderer* renderer_ = nullptr;
+  const EpdFontFamily* builtinUiFonts_[3]{};
   std::unique_ptr<char[]> fontData;
 };
 #include "SdCardFontBegin.inc"
@@ -80,7 +89,7 @@ class SdCardFontSystemBegin : public testing::Test {
 
 TEST_F(SdCardFontSystemBegin, NetworkBootInstallsResolverWithoutAllocatingOrLoadingSelectedFont) {
   countAllocations = true;
-  system.begin(renderer, false);
+  system.begin(renderer, smallFont, ui10Font, ui12Font, false);
   countAllocations = false;
   EXPECT_EQ(allocations, 0u);
   EXPECT_EQ(system.loadCalls, 0u);
@@ -96,7 +105,7 @@ TEST_F(SdCardFontSystemBegin, NetworkBootInstallsResolverWithoutAllocatingOrLoad
 }
 
 TEST_F(SdCardFontSystemBegin, DefaultBeginStillLoadsSelectedFontAndRegistersResolver) {
-  system.begin(renderer);
+  system.begin(renderer, smallFont, ui10Font, ui12Font);
   EXPECT_EQ(system.loadCalls, 1u);
   ASSERT_NE(settings.sdFontIdResolver, nullptr);
   EXPECT_EQ(settings.sdFontResolverCtx, &system);
@@ -107,7 +116,7 @@ TEST_F(SdCardFontSystemBegin, DefaultBeginStillLoadsSelectedFontAndRegistersReso
 TEST_F(SdCardFontSystemBegin, BuiltinSelectionStillDefersDiscoveryAndInstallsResolver) {
   settings.sdFontFamilyName[0] = '\0';
   countAllocations = true;
-  system.begin(renderer);
+  system.begin(renderer, smallFont, ui10Font, ui12Font);
   countAllocations = false;
   EXPECT_EQ(allocations, 0u);
   EXPECT_EQ(system.loadCalls, 0u);
@@ -115,10 +124,18 @@ TEST_F(SdCardFontSystemBegin, BuiltinSelectionStillDefersDiscoveryAndInstallsRes
   EXPECT_NE(settings.sdFontIdResolver, nullptr);
 }
 
+TEST_F(SdCardFontSystemBegin, UiFontAloneLoadsFontsAtBoot) {
+  settings.sdFontFamilyName[0] = '\0';
+  std::strcpy(settings.uiFontFamilyName, "Selected UI Font");
+  system.begin(renderer, smallFont, ui10Font, ui12Font);
+  EXPECT_EQ(system.loadCalls, 1u);
+  EXPECT_EQ(system.uiFontCalls, 1u);
+}
+
 TEST_F(SdCardFontSystemBegin, DeferredBeginRebindsAnExistingResolverToTheCurrentSystem) {
   SdCardFontSystem previous;
-  previous.begin(renderer);
-  system.begin(renderer, false);
+  previous.begin(renderer, smallFont, ui10Font, ui12Font);
+  system.begin(renderer, smallFont, ui10Font, ui12Font, false);
   EXPECT_EQ(settings.sdFontResolverCtx, &system);
   EXPECT_EQ(system.loadCalls, 0u);
   ASSERT_NE(settings.sdFontIdResolver, nullptr);

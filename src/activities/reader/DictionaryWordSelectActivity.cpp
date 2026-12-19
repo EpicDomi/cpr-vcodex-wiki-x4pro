@@ -443,7 +443,7 @@ void DictionaryWordSelectActivity::lookUp(const std::string& query) {
     return;
   }
 
-  auto outcome = dictionary.find(renderer, mappedInput, query, /*wantSuggestions=*/true, [this](const StrId message) {
+  auto outcome = dictionary.find(renderer, mappedInput, query, /*wantSuggestions=*/true, &vocabulary, [this](const StrId message) {
     RenderLock lock(*this);
     GUI.drawPopup(renderer, I18N.get(message));
   });

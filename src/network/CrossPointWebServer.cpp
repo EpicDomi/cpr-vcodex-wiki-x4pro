@@ -20,6 +20,7 @@
 #include <ResumableFetch.h>
 #include <SecureHttpClient.h>
 #include <Utf8.h>
+#include <VectorFontSupport.h>
 #include <Util.h>
 #include <WiFi.h>
 #include <WolfsslCrypto.h>
@@ -48,6 +49,7 @@
 #include "RecentBooksStore.h"
 #include "SdCardFontGlobals.h"
 #include "SdCardFontSystem.h"
+#include "activities/RenderLock.h"
 #include "SettingsList.h"
 #include "WebDAVHandler.h"
 #include "WifiCredentialStore.h"
@@ -252,7 +254,7 @@ CrossPointWebServer::CrossPointWebServer() {}
 
 CrossPointWebServer::~CrossPointWebServer() { stop(); }
 
-void CrossPointWebServer::begin() {
+void CrossPointWebServer::begin(GfxRenderer& renderer) {
   if (running) {
     LOG_DBG("WEB", "Web server already running");
     return;
@@ -266,6 +268,12 @@ void CrossPointWebServer::begin() {
   if (!isStaConnected && !isInApMode) {
     LOG_DBG("WEB", "Cannot start webserver - no valid network (mode=%d, status=%d)", wifiMode, WiFi.status());
     return;
+  }
+
+  {
+    RenderLock lock;
+    // Any transfer route can replace or delete a file that a loaded font reads (CrossPoint).
+    sdFontSystem.releaseForStorage(renderer);
   }
 
   // Store AP mode flag for later use (e.g., in handleStatus)
@@ -694,6 +702,8 @@ void CrossPointWebServer::handleStatus() const {
     }
   }
   doc["serial"] = validSerial ? serialNumber : "Not found";
+  // Tells the EPUB optimizer to keep the book's TTF/OTF fonts (BookFontSystem).
+  doc["embeddedFonts"] = CROSSPOINT_VECTOR_FONTS != 0;
   // ?plugin=<name> adds a stable device ID for that plugin: sha256(secret ||
   // name). Not reversible to any hardware ID, and different per plugin.
   String plugin = server->arg("plugin");

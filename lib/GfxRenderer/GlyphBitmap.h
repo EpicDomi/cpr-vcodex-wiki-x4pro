@@ -99,9 +99,9 @@ __attribute__((always_inline)) inline
 //   both grays, LSB paints dark gray only. 1bpp glyphs paint ink with state on
 //   every plane.
 // Clipping happens before pixel decoding, so fully hidden glyphs cost nothing.
-template <bool dualPlane>
+template <bool paired>
 inline void drawImpl(const uint8_t* bitmap, int width, int height, bool twoBit, Plane plane, bool state,
-                     const Target& target, Clip clip, uint8_t textDarkness, uint8_t* msbBuffer) {
+                     const Target& target, Clip clip, uint8_t textDarkness, uint8_t* secondBuffer) {
   // Bit n of levels set means source value n is painted.
   uint8_t levels = 0x02;
   bool clearBits = state;
@@ -111,10 +111,12 @@ inline void drawImpl(const uint8_t* bitmap, int width, int height, bool twoBit, 
     if (plane == Plane::GrayLSB && textDarkness >= 2) levels = 0x06;
     if (plane != Plane::BW) clearBits = false;
   }
-  const uint8_t msbLevels = twoBit ? (textDarkness == 1 ? 0x02 : 0x06) : 0x02;
-  const auto paintPixel = [&](int destination, uint8_t ink) {
+  // The paired buffer is the MSB plane for overlay gray, or a copy of the B/W
+  // plane for absolute gray.
+  const uint8_t secondLevels = twoBit && plane != Plane::BW ? (textDarkness == 1 ? 0x02 : 0x06) : levels;
+  const auto paintPixel = [&](int destination, uint8_t ink) __attribute__((always_inline)) {
     paint(target.buffer, destination, ink, levels, clearBits);
-    if constexpr (dualPlane) paint(msbBuffer, destination, ink, msbLevels, clearBits);
+    if constexpr (paired) paint(secondBuffer, destination, ink, secondLevels, clearBits);
   };
 
   // Intersect with the glyph bounds, then with the panel width and the
@@ -180,4 +182,10 @@ inline void drawGrayscale(const uint8_t* bitmap, int width, int height, bool two
   drawImpl<true>(bitmap, width, height, twoBit, Plane::GrayLSB, state, lsbTarget, clip, textDarkness, msbBuffer);
 }
 
+// Identical geometry and clipping for both planes; decode each source pixel once.
+inline void drawGrayPair(const uint8_t* bitmap, int width, int height, bool twoBit, bool absolute, bool state,
+                         const Target& lsb, uint8_t* msb, Clip clip, uint8_t textDarkness = 0) {
+  drawImpl<true>(bitmap, width, height, twoBit, absolute ? Plane::BW : Plane::GrayLSB, state, lsb, clip, textDarkness,
+                 msb);
+}
 }  // namespace glyphBitmap

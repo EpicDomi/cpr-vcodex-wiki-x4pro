@@ -70,7 +70,7 @@ void DictionaryHistoryActivity::onBackButton() {
 void DictionaryHistoryActivity::activateIndex(const int index) {
   if (index < 0 || index >= listCount()) return;
   auto outcome =
-      dictionary.find(renderer, mappedInput, history[index], /*wantSuggestions=*/false, [this](const StrId message) {
+      dictionary.find(renderer, mappedInput, history[index], /*wantSuggestions=*/false, nullptr, [this](const StrId message) {
         RenderLock lock(*this);
         GUI.drawPopup(renderer, I18N.get(message));
       });

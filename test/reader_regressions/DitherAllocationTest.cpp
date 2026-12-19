@@ -45,7 +45,4 @@ TEST(DitherAllocation, SuccessfulBuffersRemainUsableAfterFailures) {
     oneBit.nextRow();
     floyd.nextRow();
   }
-  atkinson.reset();
-  oneBit.reset();
-  floyd.reset();
 }

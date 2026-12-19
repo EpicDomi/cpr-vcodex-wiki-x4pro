@@ -2,12 +2,25 @@
 #include <cstdint>
 
 #include "util/HomeButtonInput.h"
+#include "util/PowerButtonClickInput.h"
+#include "util/PowerButtonInput.h"
 
 inline unsigned long heldTestNowMs = 1000;
 inline unsigned long millis() { return heldTestNowMs; }
 @TOUCH_OVERRIDE_CONSTANT@
 
+namespace BoardConfig {
+enum class InputStyle { Standard, DigitalConfirmPowerHold };
+struct Profile {
+  InputStyle inputStyle = InputStyle::Standard;
+};
+inline constexpr Profile ACTIVE{};
+}  // namespace BoardConfig
+
 struct HalGPIO {
+  static constexpr uint8_t BTN_CONFIRM = 1;
+  static constexpr uint8_t BTN_DOWN = 5;
+  static constexpr uint8_t BTN_POWER = 6;
   uint8_t heldButton = 0;
   bool pendingHeld = false, held = false, pressed = false, released = false;
   unsigned long pressStarted = 0, releaseDuration = 0, pendingReleaseDuration = 0;
@@ -29,12 +42,29 @@ struct HalGPIO {
   bool wasHomeKeyTapped() const { return false; }
   bool wasHomeKeyLongPressed() const { return false; }
   bool wasHomeKeyPressed() const { return false; }
+  unsigned long getPowerButtonHeldTime() const { return getHeldTime(); }
+  bool isPowerButtonPhysicallyPressed() const { return false; }
 };
 struct CrossPointSettings {
   enum { VIBRATION_OFF, VIBRATION_TOUCH_PAGE };
-  enum { PWR_IGNORE, PWR_BOOKMARK, PWR_SYNC, PWR_READER_MENU };
+  enum {
+    SLEEP,
+    IGNORE,
+    PAGE_TURN,
+    FORCE_REFRESH,
+    FOOTNOTES,
+    PWR_CONFIRM,
+    CREATE_CLIPPING,
+    PWR_BOOKMARK,
+    PWR_SYNC,
+    PWR_READER_MENU,
+    PWR_FRONTLIGHT
+  };
   int vibration = VIBRATION_OFF;
-  uint8_t shortPwrBtn = PWR_IGNORE;
+  uint8_t shortPwrBtn = IGNORE;
+  uint8_t doublePwrBtn = IGNORE;
+  static bool hasPowerDoubleClick() { return false; }
+  unsigned long getPowerButtonDuration() const { return PowerButtonInput::LONG_PRESS_MS; }
   uint8_t hapticIntensity = 0;
   uint8_t homeButtonTapAction = 0, homeButtonDoubleTapAction = 0, homeButtonLongPressAction = 0;
 };
@@ -58,6 +88,14 @@ struct MappedInputManager {
   mutable unsigned long touchHeldOverrideMs = 0, touchHeldOverrideAt = 0;
   @MAPPED_HELD_FIELD@
   mutable uint16_t longPressFiredButtons = 0, suppressedReleaseButtons = 0;
+  mutable PowerButtonInput powerButtonInput;
+  mutable PowerButtonClickInput powerButtonClickInput;
+  mutable bool powerSingleClickFrame = false, powerSleepFrame = false, deferredPowerSleepFrame = false;
+  bool isPowerHeld() const { return gpio.isPressed(HalGPIO::BTN_POWER); }
+  bool wasShortPowerReleased() const {
+    return gpio.wasReleased(HalGPIO::BTN_POWER) && powerButtonInput.wasShortReleased();
+  }
+  bool wasPowerReleaseConsumed() const { return powerButtonInput.wasReleaseConsumed(); }
   // Bluetooth remote clicks: none in these tests.
   struct {
     void reset() const {}

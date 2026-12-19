@@ -5,6 +5,7 @@
 #include <MD5Builder.h>
 #include <ObfuscationUtils.h>
 #include <Serialization.h>
+#include <base64.h>
 
 #include <string>
 #include <utility>
@@ -323,6 +324,20 @@ void KOReaderCredentialStore::setSyncClippings(const bool enabled) {
 
 bool KOReaderCredentialStore::getSyncClippings() const {
   return activeIndex >= 0 && profiles[static_cast<size_t>(activeIndex)].syncClippings;
+}
+
+void KOReaderCredentialStore::setSyncOnSleep(const bool enabled) {
+  if (activeIndex < 0) return;
+  profiles[static_cast<size_t>(activeIndex)].syncOnSleep = enabled;
+}
+
+bool KOReaderCredentialStore::getSyncOnSleep() const {
+  return activeIndex >= 0 && profiles[static_cast<size_t>(activeIndex)].syncOnSleep;
+}
+
+std::string KOReaderCredentialStore::getBasicAuthorization() const {
+  const std::string credentials = getUsername() + ":" + getPassword();
+  return std::string("Basic ") + base64::encode(credentials.c_str()).c_str();
 }
 
 void KOReaderCredentialStore::setCustomHeader(const size_t index, const std::string& name, const std::string& value) {

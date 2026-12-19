@@ -660,7 +660,14 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
     }
   }
   s.touchReaderControls = s.touchReaderControls != 0;
-  loadToggle("doubleClickPwrLight", s.doubleClickPwrLight);
+  // CrossPoint's power double-click action; the fork's X4 Pro toggle
+  // ("doubleClickPwrLight", 1 = toggle the light) carries over.
+  if (!doc["doublePwrBtn"].isNull()) {
+    loadEnum("doublePwrBtn", s.doublePwrBtn, CrossPointSettings::SHORT_PWRBTN_COUNT);
+  } else if (!doc["doubleClickPwrLight"].isNull()) {
+    s.doublePwrBtn = (doc["doubleClickPwrLight"] | static_cast<uint8_t>(1)) != 0 ? CrossPointSettings::PWR_FRONTLIGHT
+                                                                              : CrossPointSettings::IGNORE;
+  }
   loadToggle("readerEdgeLightSlide", s.readerEdgeLightSlide);
   loadToggle("pageSwipeVertical", s.pageSwipeVertical);
   loadToggle("wikiPageSwipeVertical", s.wikiPageSwipeVertical);
@@ -1165,7 +1172,7 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["wordSpacing"] = s.wordSpacing;
   doc["characterSpacing"] = s.characterSpacing;
   doc["paragraphIndentSpaces"] = s.paragraphIndentSpaces;
-  doc["doubleClickPwrLight"] = s.doubleClickPwrLight;
+  doc["doublePwrBtn"] = s.doublePwrBtn;
   doc["readerEdgeLightSlide"] = s.readerEdgeLightSlide;
   doc["pageSwipeVertical"] = s.pageSwipeVertical;
   doc["wikiPageSwipeVertical"] = s.wikiPageSwipeVertical;
@@ -1354,6 +1361,7 @@ bool JsonSettingsIO::saveKOReader(const KOReaderCredentialStore& store, const ch
     obj["serverType"] = profile.serverType;
     obj["syncBehavior"] = static_cast<uint8_t>(profile.syncBehavior);
     obj["syncClippings"] = profile.syncClippings;
+    obj["syncOnSleep"] = profile.syncOnSleep;
     JsonArray headers = obj["headers"].to<JsonArray>();
     for (const auto& header : profile.customHeaders) {
       if (header.name.empty()) continue;
@@ -1404,6 +1412,7 @@ bool JsonSettingsIO::loadKOReader(KOReaderCredentialStore& store, const char* js
                                  ? static_cast<KOReaderSyncBehavior>(behavior)
                                  : KOReaderSyncBehavior::ASK_EVERY_TIME;
       profile.syncClippings = obj["syncClippings"] | false;
+      profile.syncOnSleep = obj["syncOnSleep"] | false;
       size_t headerIndex = 0;
       for (JsonObjectConst headerObj : obj["headers"].as<JsonArrayConst>()) {
         if (headerIndex >= KOREADER_MAX_CUSTOM_HEADERS) break;

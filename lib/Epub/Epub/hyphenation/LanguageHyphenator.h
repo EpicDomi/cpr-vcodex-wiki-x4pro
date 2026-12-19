@@ -6,9 +6,14 @@
 class LanguageHyphenator {
  public:
   LanguageHyphenator(const SerializedHyphenationPatterns& patterns, bool (*isLetterFn)(uint32_t),
+                     size_t minPrefix = LiangWordConfig::kDefaultMinPrefix,
+                     size_t minSuffix = LiangWordConfig::kDefaultMinSuffix)
+      : patterns_(patterns), config_(isLetterFn, minPrefix, minSuffix) {}
+  // A language whose lowercasing differs from utf8ToLower (Turkish).
+  LanguageHyphenator(const SerializedHyphenationPatterns& patterns, bool (*isLetterFn)(uint32_t),
                      uint32_t (*toLowerFn)(uint32_t), size_t minPrefix = LiangWordConfig::kDefaultMinPrefix,
                      size_t minSuffix = LiangWordConfig::kDefaultMinSuffix)
-      : patterns_(patterns), config_(isLetterFn, toLowerFn, minPrefix, minSuffix) {}
+      : patterns_(patterns), config_(isLetterFn, minPrefix, minSuffix, toLowerFn) {}
 
   std::vector<size_t> breakIndexes(const std::vector<CodepointInfo>& cps) const {
     return liangBreakIndexes(cps, patterns_, config_);

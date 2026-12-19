@@ -136,6 +136,7 @@ struct Renderer {
 struct Settings {
   bool touchReaderControls = true;
   int getReaderFontId() const { return 0; }
+  float getReaderLineCompression() const { return 1.0f; }
 } SETTINGS;
 struct MappedInputManager {
   enum class Button { Back };
@@ -220,6 +221,7 @@ struct DictionaryDefinitionActivity {
   BodyArea bodyArea() const { return {0, 0, 12, 20}; }
   void requestUpdate() {}
   void requestUpdateAndWait() {}
+  bool prepareFont(std::string&, int) { return true; }  // SD-font glyph preparation
   void finish() { finished = true; }
   void setResult(ActivityResult&& next) { result = std::move(next); }
   void openDictionaryWordSelect() { selectionOpened = true; }
@@ -519,6 +521,11 @@ class Dictionary {
   unsigned searches = 0;
   std::unique_ptr<DictEntryList> entryList = std::make_unique<DictEntryList>();
   bool isOpen() const { return true; }
+  static std::string lowerCased(const std::string& word) {
+    std::string out = word;
+    for (auto& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+  }
   bool openSession(LookupSession&) { return true; }
   void locateAll(LookupSession&, const char*, DictEntryList&, bool* readError) {
     ++searches;
