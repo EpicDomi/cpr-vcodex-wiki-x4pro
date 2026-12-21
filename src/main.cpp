@@ -83,9 +83,7 @@
 #include "util/ButtonNavigator.h"
 #include "util/CprVcodexLogs.h"
 #include "util/NetworkMemory.h"
-#include "util/PluginEvents.h"
 #include "util/ScreenshotUtil.h"
-#include "util/SlideSwitch.h"
 #include "util/TaskWatchdog.h"
 #include "util/TimeUtils.h"
 #include "util/Timezones.h"
@@ -280,11 +278,8 @@ static unsigned long lastInputTime = 0;
 
 // Screens that block auto-sleep can hold one static image for as long as they
 // run. Once input stops, power the panel down as sleep does; the next paint wakes it.
-// The EEGO A4 does this on every screen, as its stock firmware does: its panel
-// fuzzes and shows earlier screens when left powered. Its driver times the
-// power-off itself, 500 ms after the last refresh, whatever the input does.
 static void idleDisplayWhileAwake() {
-  if (!BoardConfig::isEegoA4() && (!activityManager.preventAutoSleep() || millis() - lastInputTime < 30000)) return;
+  if (!activityManager.preventAutoSleep() || millis() - lastInputTime < 30000) return;
   RenderLock lock(RenderLock::Mode::Try);
   if (lock.ownsLock()) display.controllerIdle();
 }
@@ -422,41 +417,6 @@ void toggleFrontlight() {
   SETTINGS.frontlightOn = lightOn ? 1 : 0;
   SETTINGS.saveToFile();
   LOG_INF("LIGHT", "Frontlight toggled %s", lightOn ? "on" : "off");
-}
-
-// Applies the slide switch's position to the bound function at boot, on each
-// change, and when its binding changes; the physical position stays the source
-// of truth, as on stock.
-void handleSlideSwitch() {
-  static int appliedAction = -1;
-  static int appliedOn = -1;
-  if (!gpio.hasToggleSwitch()) return;
-  // Compare the position, not the change edge: transfer loops poll input and
-  // clear the edge before this runs.
-  const bool on = gpio.isToggleSwitchOn();
-  if (appliedAction == SETTINGS.slideSwitchAction && appliedOn == static_cast<int>(on)) return;
-  appliedAction = SETTINGS.slideSwitchAction;
-  appliedOn = on;
-  switch (SETTINGS.slideSwitchAction) {
-    case CrossPointSettings::SLIDE_SWITCH_NIGHT_MODE:
-      if ((SETTINGS.screenInverted != 0) == on) return;
-      SETTINGS.screenInverted = on ? 1 : 0;
-      break;
-    case CrossPointSettings::SLIDE_SWITCH_TOUCH_CONTROLS:
-      if ((SETTINGS.touchReaderControls != CrossPointSettings::TOUCH_READER_OFF) == on) return;
-      SETTINGS.touchReaderControls = on ? CrossPointSettings::TOUCH_READER_ON : CrossPointSettings::TOUCH_READER_OFF;
-      break;
-    default:
-      // Also compare the saved state: setup() lit the light from the switch
-      // without updating it.
-      if (!Frontlight.present() || (Frontlight.isOn() == on && (SETTINGS.frontlightOn != 0) == on)) return;
-      Frontlight.setOn(on);
-      SETTINGS.frontlightOn = on ? 1 : 0;
-      break;
-  }
-  SETTINGS.saveToFile();
-  activityManager.requestUpdate();
-  LOG_INF("SWITCH", "Slide switch %s", on ? "on" : "off");
 }
 
 // Bluetooth page turner (lib/BlePageTurner): what the module may ask of this firmware. The module
@@ -597,7 +557,7 @@ static std::vector<WifiCredential> pickSleepNetworks() {
 // for not connecting is logged, because sleep itself never reports a failure.
 static bool joinWifiForSleep(const bool showPopup) {
   if (WiFi.status() == WL_CONNECTED) return true;
-  // Plugin delivery and book sync both call this; a failed join is not repeated in the same sleep.
+  // A failed join is not repeated in the same sleep.
   if (sleepJoinFailed) return false;
   sleepJoinFailed = true;
   // A failed reading is not a low battery: only a known low level skips the join.
@@ -645,58 +605,6 @@ static bool joinWifiForSleep(const bool showPopup) {
   return true;
 }
 
-constexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};
-
-// Plugin-event delivery on the way into deep sleep. sleep.enter is delivered
-// now — over the live connection, or by bringing WiFi up when a plugin
-// subscribes (e.g. fetching a fresh /sleep.bmp so THIS sleep shows it — the
-// drain runs before goToSleep() renders the sleep screen). The connect path
-// is skipped on low battery. After joining, the drain runs within
-// SLEEP_DRAIN_LIMITS; blocking SDK DNS/TCP connect can exceed its deadline.
-// A failed join or delivery keeps the previous image, and queued events retry
-// on the next drain (at-least-once). The caller's WiFi shutdown tears the
-// radio down either way. Deferrable events already queued (reader.exit) ride
-// along in the same drain.
-static void deliverSleepPluginEvents(const bool allowNetwork) {
-  // Activity-owned state must be queued before sleep.enter and before this
-  // same-sleep drain. The hook is idempotent with ordinary activity teardown.
-  activityManager.prepareForSleep();
-
-  // Sleeping straight out of a book is the common flow, but the reader's own
-  // reader.exit only fires later, inside goToSleep() — after this drain. Carry
-  // the book and progress on sleep.enter itself so a sync handler bound to it
-  // pushes current progress on THIS connection, not the next one.
-  pluginevents::Var vars[3];
-  size_t varCount = 0;
-  char percent[8];
-  char endPercent[8];
-  const ScreenshotInfo info = activityManager.getScreenshotInfo();
-  if (info.readerType != ScreenshotInfo::ReaderType::None && !APP_STATE.openEpubPath.empty()) {
-    snprintf(percent, sizeof(percent), "%d", info.progressPercent);
-    snprintf(endPercent, sizeof(endPercent), "%d", info.endProgressPercent);
-    vars[varCount++] = {"book", APP_STATE.openEpubPath.c_str()};
-    vars[varCount++] = {"percent", percent};
-    vars[varCount++] = {"end_percent", endPercent};
-  }
-  pluginevents::emit(pluginevents::Event::SleepEnter, vars, varCount);
-  if (!allowNetwork) {
-    LOG_INF("SLP", "Sleep events not delivered: network not allowed");
-    return;
-  }
-  if (WiFi.status() == WL_CONNECTED) {
-    pluginevents::drain(&renderer, 4, SLEEP_DRAIN_LIMITS);
-    return;
-  }
-  // Any connect-flagged queued event justifies the join, not only
-  // sleep.enter: reader.session is queued while reading and delivered on this
-  // same sleep, and a progress-sync plugin usually subscribes to it alone.
-  if (!pluginevents::wantsConnectAny()) {
-    LOG_INF("SLP", "Sleep events not delivered: no queued event asks for a connection");
-    return;
-  }
-  if (joinWifiForSleep(true)) pluginevents::drain(&renderer, 4, SLEEP_DRAIN_LIMITS);
-}
-
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
 // screen is up, so the reader's memory is free and nothing is drawn afterwards.
 static void syncBookOnSleep(const bool allowNetwork) {
@@ -705,13 +613,6 @@ static void syncBookOnSleep(const bool allowNetwork) {
     LOG_INF("SLP", "Sync on sleep skipped: network not allowed");
     return;
   }
-#if FREEINK_DEVICE_PICCO
-  // The USB charge strip redraws from the framebuffer, which the sync borrows.
-  if (gpio.isUsbConnected()) {
-    LOG_INF("SLP", "Sync on sleep skipped on USB power");
-    return;
-  }
-#endif
   if (!joinWifiForSleep(false)) return;
   {
     RenderLock lock;
@@ -732,20 +633,22 @@ void enterDeepSleep(bool fromTimeout = false) {
   APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
   APP_STATE.flashcardResumePath.clear();
 
-  // Light off first: plugin delivery and Sync On Sleep below can hold the device
-  // awake for a long time. SETTINGS.frontlightOn keeps the preference for wake.
+  // Light off first: Sync On Sleep below can hold the device awake for a
+  // long time. SETTINGS.frontlightOn keeps the preference for wake.
   Frontlight.setOn(false);
 
   // Sleep may end in a power-off (battery death, latch); persist the clock
   // floor now so a later cold boot resumes from it.
   trustedtime::note();
 
-  // Stop Bluetooth before plugin delivery can start WiFi; a timeout defers delivery.
+  // Stop Bluetooth before Sync On Sleep can start WiFi; a timeout skips the sync.
   deepSleepInProgress = true;
   const bool bluetoothStopped = bleturner::beforeSleep(2000);
-  if (!bluetoothStopped) LOG_ERR("SLP", "Bluetooth did not stop; deferring sleep-event delivery");
+  if (!bluetoothStopped) LOG_ERR("SLP", "Bluetooth did not stop; skipping network work on sleep");
   sleepJoinFailed = false;
-  deliverSleepPluginEvents(bluetoothStopped);
+  // Activity-owned state (the reader's Sync On Sleep position) is handed over
+  // before goToSleep() tears the activity down.
+  activityManager.prepareForSleep();
 
   const bool isQuickResumeSleep =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
@@ -1014,10 +917,9 @@ void setup() {
   BootRecovery::enterStage(BootRecovery::BootStage::UiTheme);
   UITheme::getInstance().reload();
   ButtonNavigator::setMappedInputManager(mappedInputManager);
-  pluginevents::refreshSubscriptions();
   // Seed the system clock from the battery-backed RTC: on RTC boards it is the
-  // only real clock across power-off, and time() is what plugin event
-  // timestamps, TLS and file dates read. Placed before trustedtime::init(),
+  // only real clock across power-off, and time() is what TLS and file
+  // dates read. Placed before trustedtime::init(),
   // whose floor restore vetoes a lagging RTC and restores the floor instead.
   struct tm rtcLocal;
   if (halClock.localTime(rtcLocal)) {
@@ -1115,21 +1017,14 @@ void setup() {
   // Brightness and warmth are always restored. A normal wake starts with the
   // light off unless Restore Light on Wake is enabled; silent maintenance
   // reboots replay the live state captured at restart, so they neither go dark
-  // nor light up against the user's wake preference. A slide switch bound to
-  // the light decides it from its position instead.
-  const bool restoreLightOn = isSilentReboot ? silentRebootLightOn
-                              : slideSwitchOwnsLight()
-                                  ? gpio.isToggleSwitchOn()
-                                  : (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0);
+  // nor light up against the user's wake preference.
+  const bool restoreLightOn =
+      isSilentReboot ? silentRebootLightOn : (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0);
   Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn);
   // No light to toggle: drop the action so single clicks do not wait for a double click.
   if (!Frontlight.present() && SETTINGS.doublePwrBtn == CrossPointSettings::PWR_FRONTLIGHT) {
     SETTINGS.doublePwrBtn = CrossPointSettings::IGNORE;
   }
-
-  // Apply a switch moved during sleep before the first paint, so the wake
-  // screen does not draw in the old night mode and then repaint.
-  handleSlideSwitch();
 
   // Resolve the single boot-presentation decision. Skipping the splash also
   // skips the panel-clearing pass and the X3 initial-full-sync arming (see
@@ -1405,8 +1300,6 @@ void loop() {
     return;
   }
 
-  // After the exclusive-storage return: it saves settings to the SD card.
-  handleSlideSwitch();
   halTiltSensor.update(SETTINGS.tiltPageTurn, SETTINGS.orientation, activityManager.isReaderActivity());
 
   // Under the render lock, so a step never overlaps the themes' gauge reads.

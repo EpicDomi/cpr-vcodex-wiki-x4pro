@@ -25,7 +25,6 @@
 #include "activities/home/RecentBooksActivity.h"
 #include "activities/library/LibraryListActivity.h"
 #include "activities/network/CrossPointWebServerActivity.h"
-#include "activities/plugins/PluginCatalogActivity.h"
 #include "activities/settings/ClockSyncActivity.h"
 #include "activities/settings/OpdsServerListActivity.h"
 #include "activities/settings/SettingsActivity.h"
@@ -223,9 +222,6 @@ void AppsActivity::openApp(const int index) {
       break;
     case ShortcutId::Library:
       activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
-      break;
-    case ShortcutId::Plugins:
-      activity = std::make_unique<PluginCatalogActivity>(renderer, mappedInput, OPDS_STORE.hasServers());
       break;
     case ShortcutId::Wiki:
       activity = std::make_unique<WikiActivity>(renderer, mappedInput);

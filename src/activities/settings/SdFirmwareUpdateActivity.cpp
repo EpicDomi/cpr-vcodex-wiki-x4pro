@@ -218,8 +218,7 @@ void SdFirmwareUpdateActivity::render(RenderLock&&) {
   const auto top = (pageHeight - lineHeight) / 2;
   const int barY = top + lineHeight + metrics.verticalSpacing;
   const int warningY = barY + metrics.progressBarHeight + lineHeight + 2 * metrics.verticalSpacing;
-  const bool a4 = BoardConfig::isEegoA4();
-  const unsigned step = a4 ? 10 : 1;
+  constexpr unsigned step = 1;
   const bool progressOnly = state == State::UPDATING && lastRenderedPercent <= 100;
   if (state == State::UPDATING) {
     const unsigned int pct =
@@ -270,9 +269,5 @@ void SdFirmwareUpdateActivity::render(RenderLock&&) {
     }
   }
 
-  // Clean once when the result replaces a progress bar that advanced on A4.
-  const bool clean = a4 && (state == State::SUCCESS || state == State::FAILED) && lastRenderedPercent >= step &&
-                     lastRenderedPercent <= 100;
-  if (clean) lastRenderedPercent = 101;
-  renderer.displayBuffer(clean ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

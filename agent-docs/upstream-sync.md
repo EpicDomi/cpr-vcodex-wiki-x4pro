@@ -35,6 +35,39 @@ Xteink firmware.
 - `lib/Epub/` (parser, layout, page cache format).
 - `platformio.ini`, `test/`, `lib/I18n/translations/`.
 
+## 2026-12 Merge Of CrossPoint `develop` (Phase 3, step 2, PR #6)
+
+Merged `develop` `36156d4a` (182 commits past `42d58daa`) with the SDK pin
+`f588436f`. Decisions:
+
+- Kept ours: `EpubReaderActivity`/`ReaderActivity` (CrossPoint's reader base
+  class not taken), `SleepActivity`, `HomeActivity` (vCodex shortcuts),
+  `SettingsActivity` tabs, `CrossPointWebServer` (no route table),
+  `KOReaderSyncActivity` (multi-profile), `OtaUpdater` (our version format).
+- Ported in: power click classifier with `doublePwrBtn` (old
+  `doubleClickPwrLight` migrates; long-press reading stats kept on top), UI
+  font from SD (deferred discovery kept), Sync On Sleep and Sync Clippings
+  (per profile; `syncEngine::syncExtensions` runs before progress), vocabulary
+  lookups (`vocabularyContext()`), publisher fonts, library rebuild, shared
+  built-in font tables, cover-grid single paint, night-mode cover snapshot.
+- Not taken: bookmark sync (our `BookmarkStore` has no XPaths), CrossPoint's
+  sleep-screen pipeline, the web route table, reading-session logging from the
+  reader (the upload path exists but nothing appends yet).
+- Accelerated images (S3): `imageops::ditherBayer4LevelSpan` uses our
+  calibrated `applyBayerDither4Level` formula, scalar, so the X4 Pro and X4
+  draw and cache identical pixels; the S3 vector kernel is unused.
+- Tests adapted to our design: 8-byte `.pxc` header, calibrated dither, no
+  Paper Mono startup guard, no side-button migration; fakes for new APIs.
+- The simulator needed upstream's newer stubs (local checkout updated).
+
+Cleanup in the same PR: non-Xteink device code that develop brought back
+(EEGO A4, Paper Mono, Picco slide switch, OnePage), Paper Mono's combined
+grayscale base and CrossPoint's PSRAM gray-pair path (only their reader used
+it), and the whole plugin system (on-device catalogs and hub, plugin events,
+reader plugin session, web Plugins page and APIs incl. relay/crypto/fetch/
+book-key, settings, Home slot, shortcut, strings). Books whose keys are already
+on the card still open. X4 Pro flash 86.2% -> 81.2%.
+
 ## 2026-12 Merge Of CrossPoint 2.0.0 (Phase 3, step 1)
 
 Merged `42d58daa` (merge base `28971493`). Decisions:

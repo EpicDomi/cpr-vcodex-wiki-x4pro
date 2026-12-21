@@ -407,7 +407,6 @@ void EpubReaderActivity::onEnter() {
 
 void EpubReaderActivity::onExit() {
   Activity::onExit();
-  if (epub) pluginSession.exit(epub->getPath());
 
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
 
@@ -438,7 +437,6 @@ void EpubReaderActivity::onExit() {
 }
 
 void EpubReaderActivity::prepareForSleep() {
-  if (epub) pluginSession.flush(epub->getPath());
   if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
   // Sync On Sleep (CrossPoint) runs after this activity is gone, so hand over the
   // position now. ActivityManager already holds the render lock here.
@@ -1098,7 +1096,6 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
 }
 
 void EpubReaderActivity::loop() {
-  if (epub) pluginSession.openOnceRendered(epub->getPath());
   if (!epub) {
     // Should never happen
     finish();
@@ -2107,7 +2104,6 @@ std::string EpubReaderActivity::moveCompletedBookIfEnabled() {
   const std::string coverBmpPath = epub->getCoverBmpPath();
   {
     RenderLock lock(*this);
-    pluginSession.exit(sourcePath);
     section.reset();
     ImageBlock::setExtractor(nullptr, nullptr);
     epub.reset();
@@ -2180,10 +2176,6 @@ bool EpubReaderActivity::pageTurn(bool isForwardTurn) {
     }
   }
   const int newPage = section ? section->currentPage : nextPageNumber;
-  {
-    RenderLock lock(*this);
-    pluginSession.noteTurn(isForwardTurn, currentSpineIndex != oldSpineIndex || newPage != oldPage);
-  }
   if (currentSpineIndex != oldSpineIndex || newPage != oldPage) {
     sessionProgressTouched = true;
   }
@@ -2302,7 +2294,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   if (currentSpineIndex == epub->getSpineItemsCount()) {
     discardOverlayPage();
     renderEndOfBook();
-    pluginSession.rendered(10000);
     return;
   }
 
@@ -2635,7 +2626,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     }
     lastRenderCompleteMs = millis();
-    pluginSession.rendered(getProgressBasisPoints());
   }
   // Menus, screenshots and overlays can request a render without moving the
   // reader. Avoid several FAT operations for the same position file.
@@ -2760,12 +2750,6 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
   HalDisplay::RefreshMode configuredRefreshMode = HalDisplay::FAST_REFRESH;
   const bool hasConfiguredRefreshMode = ReaderUtils::getConfiguredReaderRefreshMode(configuredRefreshMode);
   const bool tiledGrayscale = needsAnyGrayscale && grayscale.stripUploads;
-  // Paper Mono only (no other panel combines): defer the B/W base activation so
-  // the gray planes join it in a single waveform. Displaying the base
-  // separately makes the gray pass re-drive the whole text body — a visible
-  // flash on every AA page.
-  const bool combinedGrayscaleBase = tiledGrayscale && !pageHasImages && !hasConfiguredRefreshMode &&
-                                     grayscale.base == HalDisplay::GrayscaleBase::Combined;
   const bool overlapRefresh =
       tiledGrayscale && grayscale.asyncBase && !pageHasImages && !hasConfiguredRefreshMode && !manualRefreshPending;
   auto renderGrayscalePass = [&]() {
@@ -2811,10 +2795,6 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
                            : cleanImageBasePending    ? HalDisplay::HALF_REFRESH
                                                       : HalDisplay::FAST_REFRESH);
     pagesUntilFullRefresh = 1;
-  } else if (combinedGrayscaleBase) {
-    // Stash the base without activating; displayGrayBuffer() below commits
-    // base + grays as one waveform.
-    ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh, manualRefreshPending);
   } else if (needsAnyGrayscale) {
     if (manualRefreshPending || hasConfiguredRefreshMode) {
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, manualRefreshPending);
@@ -2929,13 +2909,11 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
       const auto tGrayStart = millis();
       if (!scratch) {
         LOG_ERR("ERS", "OOM: grayscale strip scratch (%d bytes); skipping AA this page", gwBytes * STRIP_ROWS);
-        if (overlapRefresh || combinedGrayscaleBase) {
+        if (overlapRefresh) {
           // The BW refresh ran the shadow-free async path, so controller RAM's
           // differential baseline was never rebuilt. Even with AA skipped it must
           // be re-synced from the intact BW framebuffer, or the next differential
-          // update diffs against stale contents. On the combined-base path the
-          // base activation is still deferred; this cleanup commits it so the
-          // page reaches the panel even without its grays.
+          // update diffs against stale contents.
           renderer.cleanupGrayscaleWithFrameBuffer();
         }
       } else {
@@ -4261,7 +4239,6 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode) {
     discardOverlayPage();
     section.reset();
     ImageBlock::setExtractor(nullptr, nullptr);
-    pluginSession.exit(epub->getPath());
     epub.reset();
   }
   LOG_DBG("KOSync", "EPUB reader state released before sync (heap after: %u)",

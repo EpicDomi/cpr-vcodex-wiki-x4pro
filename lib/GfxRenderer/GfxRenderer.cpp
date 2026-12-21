@@ -702,13 +702,6 @@ void GfxRenderer::drawGlyphBitmap(const uint8_t* bitmap, const int width, const 
     glyphBitmap::drawGrayscale(bitmap, width, height, twoBit, inkState, target, _stripMsbBuf, clip, textDarkness);
     return;
   }
-#ifdef BOARD_HAS_PSRAM
-  if (_grayPairMsb) {
-    glyphBitmap::drawGrayPair(bitmap, width, height, twoBit, absoluteGrayPlanes, inkState, target, _grayPairMsb, clip,
-                              textDarkness);
-    return;
-  }
-#endif
   glyphBitmap::draw(bitmap, width, height, twoBit, plane, inkState, target, clip, textDarkness);
 }
 
@@ -740,16 +733,6 @@ void GfxRenderer::drawPixelRaw(const int x, const int y, const bool state) const
     rowY = static_cast<uint32_t>(phyY - _stripY0);
   }
 
-#ifdef BOARD_HAS_PSRAM
-  if (_grayPairMsb) {
-    const uint32_t byteIndex = rowY * panelWidthBytes + phyX / 8;
-    const uint8_t mask = 0x80u >> (phyX & 7);
-    if (state)
-      _grayPairMsb[byteIndex] &= static_cast<uint8_t>(~mask);
-    else
-      _grayPairMsb[byteIndex] |= mask;
-  }
-#endif
   // Calculate byte position and bit position
   const uint32_t byteIndex = rowY * panelWidthBytes + (phyX / 8);
   const uint8_t bitPosition = 7 - (phyX % 8);  // MSB first
@@ -1266,19 +1249,6 @@ void GfxRenderer::fillRectDither(const int x, const int y, const int width, cons
 template <Color color>
 void GfxRenderer::fillRectImpl(const int x, const int y, const int width, const int height,
                                const DitherMode mode) const {
-#ifdef BOARD_HAS_PSRAM
-  if (_grayPairMsb) {
-    uint8_t* lsb = _stripBuf;
-    uint8_t* msb = _grayPairMsb;
-    _grayPairMsb = nullptr;
-    fillRectImpl<color>(x, y, width, height, mode);
-    _stripBuf = msb;
-    fillRectImpl<color>(x, y, width, height, mode);
-    _stripBuf = lsb;
-    _grayPairMsb = msb;
-    return;
-  }
-#endif
   if constexpr (color == Color::Clear) return;
   if (width <= 0 || height <= 0) return;
   if (fontCacheManager_ && fontCacheManager_->isScanning()) return;
@@ -1814,9 +1784,6 @@ bool GfxRenderer::drawBitmap(const Bitmap& bitmap, const int x, const int y, con
 
 #if CROSSPOINT_ACCELERATED_IMAGES
   bool canPack = !isScaled;
-#ifdef BOARD_HAS_PSRAM
-  canPack = canPack && !_grayPairMsb;
-#endif
   auto packed = makeImagePackedWriter(*this, bitmap.getWidth(), x - cropPixX, cropPixX, bitmap.getWidth() - cropPixX,
                                       false, whiteAsTransparent, canPack);
 #endif
@@ -1918,9 +1885,6 @@ bool GfxRenderer::drawBitmap1Bit(const Bitmap& bitmap, const int x, const int y,
 
 #if CROSSPOINT_ACCELERATED_IMAGES
   bool canPack = !isScaled;
-#ifdef BOARD_HAS_PSRAM
-  canPack = canPack && !_grayPairMsb;
-#endif
   auto packed = makeImagePackedWriter(*this, bitmap.getWidth(), x, 0, bitmap.getWidth(), true, true, canPack);
 #endif
   for (int bmpY = 0; bmpY < bitmap.getHeight(); bmpY++) {
@@ -2084,9 +2048,6 @@ void GfxRenderer::clearScreen(const uint8_t color) const {
     // Clear only the active band's scratch, not the shared framebuffer.
     memset(_stripBuf, effectiveColor, static_cast<size_t>(panelWidthBytes) * _stripRows);
     if (_stripMsbBuf) memset(_stripMsbBuf, effectiveColor, static_cast<size_t>(panelWidthBytes) * _stripRows);
-#ifdef BOARD_HAS_PSRAM
-    if (_grayPairMsb) memset(_grayPairMsb, effectiveColor, static_cast<size_t>(panelWidthBytes) * _stripRows);
-#endif
     return;
   }
   display.clearScreen(effectiveColor);
@@ -2110,18 +2071,7 @@ void GfxRenderer::beginTextGrayscaleStripTargets(uint8_t* lsb, uint8_t* msb, int
   _stripMsbBuf = msb;
 }
 
-#ifdef BOARD_HAS_PSRAM
-void GfxRenderer::beginGrayPairTarget(uint8_t* lsb, uint8_t* msb, int rows) const {
-  assert(msb != nullptr && msb != lsb && renderMode == GRAYSCALE_LSB);
-  beginStripTarget(lsb, 0, rows);
-  _grayPairMsb = msb;
-}
-#endif
-
 void GfxRenderer::endStripTarget() const {
-#ifdef BOARD_HAS_PSRAM
-  _grayPairMsb = nullptr;
-#endif
   _stripActive = false;
   _stripBuf = nullptr;
   _stripMsbBuf = nullptr;

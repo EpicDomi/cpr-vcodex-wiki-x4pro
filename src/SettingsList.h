@@ -22,7 +22,6 @@
 #include "activities/settings/SettingsActivity.h"
 #include "components/UITheme.h"
 #include "util/DictionaryRegistry.h"
-#include "util/SlideSwitch.h"
 
 // Build the font family setting dynamically. When registry is non-null, SD card fonts
 // are appended after the built-in fonts. Otherwise only built-in fonts are listed.
@@ -222,9 +221,8 @@ inline std::vector<ShortPowerButtonOption> shortPowerButtonOptions() {
   } else {
     options.push_back({StrId::STR_SAVE_CLIPPING, CrossPointSettings::CREATE_CLIPPING});
   }
-  // Touch boards without a home key have no button for these shortcuts; the
-  // EEGO A4 offers them on the power button as well.
-  if (BoardConfig::hasTouch() && (!BoardConfig::hasHomeKey() || BoardConfig::isEegoA4())) {
+  // Touch boards without a home key have no button for these shortcuts.
+  if (BoardConfig::hasTouch() && !BoardConfig::hasHomeKey()) {
     options.push_back({StrId::STR_BOOKMARK_OPTION, CrossPointSettings::PWR_BOOKMARK});
     options.push_back({StrId::STR_KOSYNC, CrossPointSettings::PWR_SYNC});
     options.push_back({StrId::STR_READER_MENU, CrossPointSettings::PWR_READER_MENU});
@@ -309,20 +307,14 @@ size_t countBaseSettings();
 // run at load time, so the base list keeps these keys persisted.
 inline bool isHiddenOnDevice(const SettingInfo& s) {
   switch (s.nameId) {
-    // Frontlit and lightless variants of a board share one binary (EEGO A4);
-    // presence is the I2C probe result from Frontlight.begin(). The slide
-    // switch's position owns its bound function (the light at boot too).
+    // Light presence is the probe result from Frontlight.begin().
     case StrId::STR_RESTORE_LIGHT_ON_WAKE:
-      return !Frontlight.present() || slideSwitchOwnsLight();
+      return !Frontlight.present();
     case StrId::STR_BRIGHTNESS:
     case StrId::STR_FRONTLIGHT:
       return !Frontlight.present();
     case StrId::STR_WARMTH:
       return !Frontlight.present() || !Frontlight.hasColorTemperature();
-    case StrId::STR_NIGHT_MODE:
-      return slideSwitchOwns(CrossPointSettings::SLIDE_SWITCH_NIGHT_MODE);
-    case StrId::STR_TOUCH_READER_CONTROLS:
-      return slideSwitchOwns(CrossPointSettings::SLIDE_SWITCH_TOUCH_CONTROLS);
     // Tilt page turn needs an IMU with a gyroscope. A failed probe on one boot
     // must not drop the saved value.
     case StrId::STR_TILT_PAGE_TURN:

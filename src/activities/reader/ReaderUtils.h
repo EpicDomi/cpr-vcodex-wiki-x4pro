@@ -315,26 +315,6 @@ inline void displayWithRefreshCycle(const GfxRenderer& renderer, int& pagesUntil
   advanceRefreshCycle(pagesUntilFullRefresh);
 }
 
-// Display the B/W base of a page whose grayscale pass follows. Panels that
-// combine the base (Paper Mono) defer the activation so base + gray planes go
-// out as one waveform — displaying the base separately makes the gray pass
-// re-drive the whole text body (a visible flash). Other panels display
-// normally. Same refresh-cadence bookkeeping as displayWithRefreshCycle.
-inline void displayBaseWithRefreshCycle(const GfxRenderer& renderer, int& pagesUntilFullRefresh,
-                                        const bool forceFullRefresh = false) {
-  if (renderer.grayscaleCapabilities().base != HalDisplay::GrayscaleBase::Combined) {
-    displayWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);
-    return;
-  }
-  if (forceFullRefresh) {
-    renderer.displayGrayscaleBase(HalDisplay::FULL_REFRESH);
-    pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
-    return;
-  }
-  renderer.displayGrayscaleBase(nextPageRefreshMode(renderer, pagesUntilFullRefresh));
-  advanceRefreshCycle(pagesUntilFullRefresh);
-}
-
 inline void requestReaderUiTransitionRefresh(GfxRenderer& renderer) {
   if (SETTINGS.darkMode || renderer.isDarkMode()) {
     return;
@@ -414,13 +394,7 @@ bool renderTiledGrayscale(GfxRenderer& renderer, const char* tag, RenderFn&& ren
 // and the full BW-snapshot path is the fallback.
 template <typename RenderFn>
 void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
-  if (renderer.isDarkMode()) {
-    // A combined-base panel may still hold a deferred B/W activation; flush it
-    // so the page reaches the panel even without its grays.
-    if (renderer.grayscaleCapabilities().base == HalDisplay::GrayscaleBase::Combined)
-      renderer.cleanupGrayscaleWithFrameBuffer();
-    return;
-  }
+  if (renderer.isDarkMode()) return;
 
   if (renderTiledGrayscale(renderer, "READER", renderFn)) {
     return;
@@ -428,8 +402,6 @@ void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
 
   if (!renderer.storeBwBuffer()) {
     LOG_ERR("READER", "Failed to store BW buffer for anti-aliasing");
-    if (renderer.grayscaleCapabilities().base == HalDisplay::GrayscaleBase::Combined)
-      renderer.cleanupGrayscaleWithFrameBuffer();
     return;
   }
 

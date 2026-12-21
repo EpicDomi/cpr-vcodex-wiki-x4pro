@@ -156,7 +156,6 @@ enum UIIcon {
   Transfer,
   Library,
   Trophy,
-  Plugins,
   Wifi,
   Hotspot,
   Heart,

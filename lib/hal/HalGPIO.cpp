@@ -212,10 +212,6 @@ bool HalGPIO::wasHomeKeyPressed() const { return inputMgr.wasHomeKeyPressed(); }
 
 bool HalGPIO::wasHomeKeyTapped() const { return inputMgr.wasHomeKeyTapped(); }
 
-bool HalGPIO::hasToggleSwitch() const { return inputMgr.hasToggleSwitch(); }
-
-bool HalGPIO::isToggleSwitchOn() const { return inputMgr.isToggleSwitchOn(); }
-
 bool HalGPIO::wasHomeKeyLongPressed() const { return inputMgr.wasHomeKeyLongPressed(); }
 
 bool HalGPIO::wasTouchTap(float& nx, float& ny) const {

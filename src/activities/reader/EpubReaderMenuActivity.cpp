@@ -11,7 +11,6 @@
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "components/UITheme.h"
-#include "util/SlideSwitch.h"
 
 namespace fui = freeink::ui;
 

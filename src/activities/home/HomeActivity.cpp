@@ -44,7 +44,6 @@
 #include "activities/apps/ScreenCleanActivity.h"
 #include "activities/apps/SleepAppActivity.h"
 #include "activities/apps/SyncDayActivity.h"
-#include "activities/plugins/PluginCatalogActivity.h"  // anyPluginInstalled()
 #include "activities/settings/ClockSyncActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/wiki/WikiActivity.h"
@@ -795,10 +794,6 @@ void HomeActivity::onEnter() {
   Activity::onEnter();
 
   hasOpdsServers = OPDS_STORE.hasServers();
-  // Plugin System is the global opt-in. Once enabled, expose the Plugins entry
-  // even when no SD plugins are installed yet so Plugin Hub can be installed
-  // from inside the Plugins screen (or users can sideload plugins manually).
-  hasPlugins = SETTINGS.pluginsEnabled != 0;
 
   selectorIndex = 0;
   firstRenderDone = false;
@@ -822,11 +817,10 @@ void HomeActivity::onEnter() {
     fillCoverGridFromLibrary();
     resolveGridCoverPaths();
     const HomeMenuItem slot = slotItem();
-    coverGridUi->begin(recentBooks,
-                       slot == HomeMenuItem::PLUGINS        ? CoverGridHomeUi::SlotTab::PLUGINS
-                       : slot == HomeMenuItem::OPDS_BROWSER ? CoverGridHomeUi::SlotTab::OPDS
-                                                            : CoverGridHomeUi::SlotTab::NONE,
-                       hasContinueReading);
+    coverGridUi->begin(
+        recentBooks,
+        slot == HomeMenuItem::OPDS_BROWSER ? CoverGridHomeUi::SlotTab::OPDS : CoverGridHomeUi::SlotTab::NONE,
+        hasContinueReading);
   } else if (hasContinueReading &&
              (SETTINGS.uiTheme == CrossPointSettings::LYRA || SETTINGS.uiTheme == CrossPointSettings::COVER_GRID)) {
     continueReadingProgress = loadBookProgress(recentBooks.front().path);
@@ -849,7 +843,7 @@ int HomeActivity::indexForMenuItem(const HomeMenuItem item) const {
   }
   if (coverGridUi) {
     const int base = static_cast<int>(recentBooks.size());
-    const int plugins = hasLibrarySlot() ? 1 : 0;
+    const int slot = hasLibrarySlot() ? 1 : 0;
     switch (item) {
       case HomeMenuItem::FILE_BROWSER:
         return base;
@@ -858,9 +852,9 @@ int HomeActivity::indexForMenuItem(const HomeMenuItem item) const {
       case HomeMenuItem::OPDS_BROWSER:
         return hasLibrarySlot() ? base + 2 : base + 3;
       case HomeMenuItem::FILE_TRANSFER:
-        return base + 2 + plugins;
+        return base + 2 + slot;
       case HomeMenuItem::SETTINGS_MENU:
-        return base + 4 + plugins;
+        return base + 4 + slot;
       default:
         return 0;
     }
@@ -1511,7 +1505,7 @@ void HomeActivity::activateSelection() {
         onLibraryOpen();
         break;
       case 2:
-        onPluginsOpen();
+        onOpdsBrowserOpen();
         break;
       case 3:
         activityManager.goToFileTransfer();
@@ -1607,9 +1601,6 @@ void HomeActivity::activateSelection() {
         break;
       case ShortcutId::Library:
         onLibraryOpen();
-        break;
-      case ShortcutId::Plugins:
-        onPluginsOpen();
         break;
       case ShortcutId::Wiki:
         freeCoverBuffer();
@@ -1836,5 +1827,3 @@ void HomeActivity::onSyncDayOpen() {
 }
 
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
-
-void HomeActivity::onPluginsOpen() { activityManager.goToPlugins(); }

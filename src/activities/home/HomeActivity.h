@@ -22,16 +22,10 @@ class HomeActivity final : public Activity {
   bool recentsLoaded = false;
   bool firstRenderDone = false;
   bool hasOpdsServers = false;
-  bool hasPlugins = false;
-  // The home "library" slot (index 2) shows Plugins while the plugin system is
-  // enabled, otherwise OPDS when a server is configured. NONE hides the slot.
-  // NetworkModeSelectionActivity lists OPDS in exactly the other cases.
-  // Plugins or OPDS occupies the library slot (vCodex index converters).
-  bool hasLibrarySlot() const { return hasPlugins || hasOpdsServers; }
-  HomeMenuItem slotItem() const {
-    if (hasPlugins) return HomeMenuItem::PLUGINS;
-    return hasOpdsServers ? HomeMenuItem::OPDS_BROWSER : HomeMenuItem::NONE;
-  }
+  // The home "library" slot (index 2) shows OPDS when a server is configured;
+  // NONE hides the slot.
+  bool hasLibrarySlot() const { return hasOpdsServers; }
+  HomeMenuItem slotItem() const { return hasOpdsServers ? HomeMenuItem::OPDS_BROWSER : HomeMenuItem::NONE; }
   bool hasContinueReading = false;
   int continueReadingProgress = -1;
   bool coverRendered = false;      // Track if cover has been rendered once
@@ -74,7 +68,6 @@ class HomeActivity final : public Activity {
   void onSettingsOpen();
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
-  void onPluginsOpen();
 
   int getMenuItemCount() const;
   bool storeCoverBuffer();    // Store frame buffer for cover image

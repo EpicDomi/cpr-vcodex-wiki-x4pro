@@ -181,11 +181,4 @@ inline void drawGrayscale(const uint8_t* bitmap, int width, int height, bool two
                           const Target& lsbTarget, uint8_t* msbBuffer, Clip clip, uint8_t textDarkness = 0) {
   drawImpl<true>(bitmap, width, height, twoBit, Plane::GrayLSB, state, lsbTarget, clip, textDarkness, msbBuffer);
 }
-
-// Identical geometry and clipping for both planes; decode each source pixel once.
-inline void drawGrayPair(const uint8_t* bitmap, int width, int height, bool twoBit, bool absolute, bool state,
-                         const Target& lsb, uint8_t* msb, Clip clip, uint8_t textDarkness = 0) {
-  drawImpl<true>(bitmap, width, height, twoBit, absolute ? Plane::BW : Plane::GrayLSB, state, lsb, clip, textDarkness,
-                 msb);
-}
 }  // namespace glyphBitmap

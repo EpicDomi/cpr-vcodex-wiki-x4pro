@@ -21,7 +21,6 @@
 #include "ReaderLineSpacing.h"
 #include "fontIds.h"
 #include "util/ParagraphIndentMigration.h"
-#include "util/PluginLocations.h"
 
 // Initialize the static instance
 CrossPointSettings CrossPointSettings::instance;

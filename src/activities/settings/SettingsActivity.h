@@ -45,7 +45,6 @@ enum class SettingAction {
   Language,
   DownloadFonts,
   TextSettings,
-  Plugins,
   KeyboardLayouts,
   // Fork: Apps tab
   SyncDay,
@@ -75,9 +74,6 @@ enum class SettingAction {
   HomeButton,
   SideButtons,  // Fork: src/fork/SideButtonSettingsActivity
   About,
-#if FREEINK_DEVICE_EEGO_A4
-  CalibrateDisplay,
-#endif
 };
 
 struct SettingInfo {

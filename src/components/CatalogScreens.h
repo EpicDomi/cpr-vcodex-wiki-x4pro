@@ -6,7 +6,7 @@
 class GfxRenderer;
 
 // Shared FreeInkUI screen builders for the network catalog activities (the
-// OPDS book browser and the SD-plugin catalogs). Both are UiAppHost state
+// OPDS book browser). Both are UiAppHost state
 // machines whose states share the same themed chrome: a header band over the
 // button hints, centered status/message blocks, a download-progress screen,
 // and centered status messages.

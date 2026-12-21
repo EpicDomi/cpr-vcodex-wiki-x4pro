@@ -15,7 +15,7 @@ mapping += source[source.index("MappedInputManager::Labels MappedInputManager::m
 
 panel = (ROOT / "src/activities/util/FrontlightPanelActivity.cpp").read_text()
 preview_setup = panel[panel.index("    static constexpr fui::Rotation rotations[]"):panel.index("    const fui::Rect row = screen.takeTop(kQuickControlSize)")]
-preview_draw = panel[panel.index("      screen.target().bitmap(iconRect"):panel.index("      // A tile whose function")]
+preview_draw = panel[panel.index("      screen.target().bitmap(iconRect"):panel.index("      screen.frame().hit(slot, ACTION_TILE")]
 reader = (ROOT / "src/activities/reader/ReaderUtils.h").read_text()
 detect_turn = reader[reader.index("struct FrontPageTurnButtons"):reader.index("struct TouchPageTurn")]
 
@@ -150,13 +150,6 @@ int main() {
           const auto labels = input.mapLabels("back", "confirm", previous, next);
           assert(labels.btn3 == (swapNav ? next : previous));
           assert(labels.btn4 == (swapNav ? previous : next));
-          BoardConfig::onePage = true;
-          const auto onePageLabels = input.mapLabels("back", "confirm", previous, next);
-          assert(onePageLabels.btn1 == labels.btn1);
-          assert(onePageLabels.btn2 == labels.btn3);
-          assert(onePageLabels.btn3 == labels.btn4);
-          assert(onePageLabels.btn4 == labels.btn2);
-          BoardConfig::onePage = false;
           for (uint8_t layout = 0; layout < 5; ++layout) {
             SETTINGS.sideButtonLayout = layout;
             for (int physical = 0; physical < 7; ++physical) {

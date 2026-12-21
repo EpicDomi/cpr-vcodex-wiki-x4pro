@@ -15,7 +15,6 @@
 #include "EpubReaderMenuActivity.h"
 #include "LinkNoteTitle.h"
 #include "ProgressMapper.h"
-#include "ReaderPluginSession.h"
 #include "ReaderToolbarUi.h"
 #include "RemoteReaderTarget.h"
 #include "activities/Activity.h"
@@ -25,7 +24,6 @@
 class Page;
 
 class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
-  ReaderPluginSession pluginSession;
   int getProgressBasisPoints() const;
   std::shared_ptr<Epub> epub;
   std::unique_ptr<Section> section = nullptr;

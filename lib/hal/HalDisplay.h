@@ -84,12 +84,6 @@ class HalDisplay {
   void deepSleep();
   // How light the panel's four image gray levels look (black, dark, light, white; 0-255).
   void imageGrayLevels(uint8_t levels[4]) const { einkDisplay.imageGrayLevels(levels); }
-  // Measures and records VCOM_DC where the panel supports it (EEGO A4). Takes
-  // several seconds and disturbs the image on screen: redraw afterwards.
-  void refreshVcom() { einkDisplay.refreshVcom(); }
-#if FREEINK_DEVICE_EEGO_A4
-  uint8_t calibrateVcom() { return einkDisplay.calibrateVcom(); }
-#endif
   // Power the panel down between frames, keeping its image; the next paint wakes it.
   void controllerIdle();
 

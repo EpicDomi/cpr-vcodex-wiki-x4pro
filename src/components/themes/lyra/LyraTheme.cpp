@@ -166,7 +166,6 @@ const uint8_t* iconForName(UIIcon icon, int size) {
         return WikipediaIcon;
       case UIIcon::Library:
         return LibraryIcon;
-      case UIIcon::Plugins:
       case UIIcon::Blocks:
         return BlocksIcon;
       case UIIcon::Text:

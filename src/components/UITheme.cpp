@@ -238,11 +238,8 @@ int UITheme::getProgressBarHeight() {
   return sb.showsProgressBar() ? (sb.progressBarHeightPx + metrics.progressBarMarginTop) : 0;
 }
 
-// Height the reader's status bar takes above the bottom inset. The EEGO A4 draws
-// its progress bar inside the inset (BaseTheme::drawStatusBar), so the bar takes none.
-int UITheme::getReaderStatusBarHeight() {
-  return getStatusBarHeight() - (BoardConfig::isEegoA4() ? getProgressBarHeight() : 0);
-}
+// Height the reader's status bar takes above the bottom inset.
+int UITheme::getReaderStatusBarHeight() { return getStatusBarHeight(); }
 
 int UITheme::getStatusBarOffsetY(const GfxRenderer& renderer) {
   const int drop = BoardConfig::ACTIVE.statusBarOffsetY;

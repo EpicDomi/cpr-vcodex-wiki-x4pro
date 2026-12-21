@@ -29,7 +29,6 @@
 #include "fork/ReaderSideButtons.h"
 #include "util/BookIdentity.h"
 #include "util/CprVcodexLogs.h"
-#include "util/PluginLocations.h"
 #include "util/ShortcutRegistry.h"
 #include "util/TimeZoneRegistry.h"
 #include "util/Timezones.h"
@@ -913,10 +912,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
                                      s.opdsBrowserShortcutOrder);
   loadEnum("libraryShortcut", s.libraryShortcut, shortcutLocationCount);
   loadEnum("libraryShortcutOrder", s.libraryShortcutOrder, shortcutOrderCount);
-  loadEnum("pluginsShortcut", s.pluginsShortcut, shortcutLocationCount);
-  loadEnum("pluginsShortcutOrder", s.pluginsShortcutOrder, shortcutOrderCount);
   loadEnum("libraryShortcutVisible", s.libraryShortcutVisible, 2);
-  loadEnum("pluginsShortcutVisible", s.pluginsShortcutVisible, 2);
   loadEnum("wikiShortcut", s.wikiShortcut, shortcutLocationCount);
   loadEnum("wikiShortcutOrder", s.wikiShortcutOrder, shortcutOrderCount);
 
@@ -961,15 +957,6 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   s.wikiShortcutVisible =
       clamp(doc["wikiShortcutVisible"] | s.wikiShortcutVisible, static_cast<uint8_t>(2), s.wikiShortcutVisible);
 
-  // Plugins did not exist in older settings files: keep them on for users who already
-  // have SD plugins installed; clean installs default to off.
-  if (doc["pluginsEnabled"].isNull()) {
-    s.pluginsEnabled = PluginLocations::anyPluginInstalledOnDisk() ? 1 : 0;
-    if (needsResave) *needsResave = true;
-  } else {
-    loadToggle("pluginsEnabled", s.pluginsEnabled);
-  }
-  loadToggle("pluginHubPromptHidden", s.pluginHubPromptHidden);
   if (!bleturner::readJson(s.ble, doc) && needsResave) *needsResave = true;
 
   migrateLegacyStatsShortcut(s, doc, needsResave);
@@ -1300,9 +1287,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["libraryShortcut"] = s.libraryShortcut;
   doc["libraryShortcutOrder"] = s.libraryShortcutOrder;
   doc["libraryShortcutVisible"] = s.libraryShortcutVisible;
-  doc["pluginsShortcut"] = s.pluginsShortcut;
-  doc["pluginsShortcutOrder"] = s.pluginsShortcutOrder;
-  doc["pluginsShortcutVisible"] = s.pluginsShortcutVisible;
   doc["wikiShortcut"] = s.wikiShortcut;
   doc["wikiShortcutOrder"] = s.wikiShortcutOrder;
   doc["browseFilesShortcutVisible"] = s.browseFilesShortcutVisible;
@@ -1324,8 +1308,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["sleepShortcutVisible"] = s.sleepShortcutVisible;
   doc["opdsBrowserShortcutVisible"] = s.opdsBrowserShortcutVisible;
   doc["wikiShortcutVisible"] = s.wikiShortcutVisible;
-  doc["pluginsEnabled"] = s.pluginsEnabled;
-  doc["pluginHubPromptHidden"] = s.pluginHubPromptHidden;
   bleturner::writeJson(s.ble, doc);
 
   return saveJsonDocumentToFile("CPS", path, doc);

@@ -328,7 +328,6 @@ void TxtReaderActivity::onEnter() {
 
 void TxtReaderActivity::onExit() {
   Activity::onExit();
-  if (txt) pluginSession.exit(txt->getPath());
 
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
 
@@ -422,7 +421,6 @@ bool TxtReaderActivity::handleBackNavigation() {
 }
 
 void TxtReaderActivity::loop() {
-  if (txt) pluginSession.openOnceRendered(txt->getPath());
   READING_STATS.tickActiveSession();
   const unsigned long nowMs = millis();
 
@@ -492,11 +490,6 @@ void TxtReaderActivity::loop() {
       requestUpdate();
     }
   }
-  pluginSession.noteTurn(!skip && !prevTriggered, previousPage != currentPage);
-}
-
-void TxtReaderActivity::prepareForSleep() {
-  if (txt) pluginSession.flush(txt->getPath());
 }
 
 bool TxtReaderActivity::skipPages(const int amount) {
@@ -548,7 +541,6 @@ std::string TxtReaderActivity::moveCompletedBookIfEnabled() {
   const std::string coverBmpPath = txt->getCoverBmpPath();
   {
     RenderLock lock(*this);
-    pluginSession.exit(sourcePath);
     txt.reset();
   }
 
@@ -839,7 +831,6 @@ void TxtReaderActivity::render(RenderLock&&) {
   if (isAtEndOfBook()) {
     READING_STATS.updateProgress(100, true, "", 100);
     renderEndOfBook();
-    pluginSession.rendered(10000);
     return;
   }
 
@@ -851,7 +842,6 @@ void TxtReaderActivity::render(RenderLock&&) {
 
   renderer.clearScreen();
   renderPage();
-  pluginSession.rendered(totalPages > 0 ? static_cast<int>(static_cast<int64_t>(currentPage) * 10000 / totalPages) : 0);
 
   // Save progress
   saveProgress();
@@ -937,9 +927,7 @@ void TxtReaderActivity::renderPage() {
   pendingForceFullRefresh = false;
 
   if (SETTINGS.textAntiAliasing && !renderer.isDarkMode()) {
-    // Panels that combine the B/W base with the gray planes (Paper Mono) defer
-    // the base activation; everyone else displays normally here.
-    ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);
+    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);
     ReaderUtils::renderAntiAliased(renderer, [&renderLines]() { renderLines(); });
   } else {
     ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);

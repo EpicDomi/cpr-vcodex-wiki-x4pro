@@ -613,8 +613,6 @@ class CrossPointSettings {
   uint8_t opdsBrowserShortcutOrder = 19;
   uint8_t libraryShortcut = SHORTCUT_APPS;
   uint8_t libraryShortcutOrder = 20;
-  uint8_t pluginsShortcut = SHORTCUT_APPS;
-  uint8_t pluginsShortcutOrder = 21;
   uint8_t wikiShortcut = SHORTCUT_HOME;
   uint8_t wikiShortcutOrder = 22;
   uint8_t browseFilesShortcutVisible = 1;
@@ -638,7 +636,6 @@ class CrossPointSettings {
   uint8_t sleepShortcutVisible = 1;
   uint8_t opdsBrowserShortcutVisible = 1;
   uint8_t libraryShortcutVisible = 1;
-  uint8_t pluginsShortcutVisible = 1;
   uint8_t wikiShortcutVisible = 1;
   // Sunlight fading compensation
   uint8_t fadingFix = 0;
@@ -661,12 +658,6 @@ class CrossPointSettings {
   char uiFontFamilyName[SdCardFontRegistry::FAMILY_NAME_CAPACITY] = "";
   // Save successful dictionary lookups to vocabulary history (default off).
   uint8_t vocabularyHistoryEnabled = 0;
-  // Master switch for all SD-card plugin discovery/execution. New installs keep
-  // this disabled; settings migration enables it when pre-existing plugin files
-  // are found so a firmware update never silently disables an existing setup.
-  uint8_t pluginsEnabled = 0;
-  // User hid the Plugin Hub install row; cleared when plugins are turned back on.
-  uint8_t pluginHubPromptHidden = 0;
   // Show hidden files/directories (starting with '.') in the file browser (0 = hidden, 1 = show)
   uint8_t showHiddenFiles = 0;
   // Hide the file-browser extension value so long titles get more row width.
@@ -698,14 +689,6 @@ class CrossPointSettings {
   // Restore the saved on/off state after a normal boot or wake. Brightness and
   // warmth are always remembered even when this is disabled.
   uint8_t frontlightRestoreOnWake = 1;
-  // What the slide switch controls (boards with one): frontlight on/off or
-  // night mode. The switch's position is applied at boot and on each change.
-  enum SLIDE_SWITCH_ACTION : uint8_t {
-    SLIDE_SWITCH_FRONTLIGHT = 0,
-    SLIDE_SWITCH_NIGHT_MODE = 1,
-    SLIDE_SWITCH_TOUCH_CONTROLS = 2,
-  };
-  uint8_t slideSwitchAction = SLIDE_SWITCH_FRONTLIGHT;
   // Runtime enum index, persisted as an ISO code. Unset until boot migrates
   // language.bin; do not serialize an English default before that migration.
   uint8_t language = UINT8_MAX;
@@ -742,9 +725,7 @@ class CrossPointSettings {
   }
   // Frontlight toggle where it shipped enabled; off elsewhere, so a single
   // click has no double-click wait unless the user picks an action.
-  static uint8_t defaultDoublePwrBtn() {
-    return (BoardConfig::isX4Pro() || BoardConfig::isEegoA4()) ? PWR_FRONTLIGHT : IGNORE;
-  }
+  static uint8_t defaultDoublePwrBtn() { return BoardConfig::isX4Pro() ? PWR_FRONTLIGHT : IGNORE; }
   uint16_t getPowerButtonDuration() const {
     if (shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP && longPwrBtn == LONG_PWR_SLEEP) return 10;
     return PowerButtonInput::LONG_PRESS_MS;

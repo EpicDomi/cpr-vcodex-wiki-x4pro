@@ -666,9 +666,6 @@ MappedInputManager::Labels MappedInputManager::mapFrontLabels(const char* back, 
 }
 
 std::array<uint8_t, 4> MappedInputManager::frontButtonsInPhysicalOrder() {
-  if (BoardConfig::isOnePage()) {
-    return {HalGPIO::BTN_BACK, HalGPIO::BTN_LEFT, HalGPIO::BTN_RIGHT, HalGPIO::BTN_CONFIRM};
-  }
   return {HalGPIO::BTN_BACK, HalGPIO::BTN_CONFIRM, HalGPIO::BTN_LEFT, HalGPIO::BTN_RIGHT};
 }
 

@@ -98,9 +98,6 @@ class GfxRenderer {
   // const. See beginStripTarget()/endStripTarget().
   mutable uint8_t* _stripBuf = nullptr;
   mutable uint8_t* _stripMsbBuf = nullptr;  // Optional second plane for overlay text only
-#ifdef BOARD_HAS_PSRAM
-  mutable uint8_t* _grayPairMsb = nullptr;
-#endif
   mutable int _stripY0 = 0;
   mutable int _stripRows = 0;
   mutable bool _stripActive = false;
@@ -288,7 +285,6 @@ class GfxRenderer {
   // When checking stripUploads, pass the grayscale mode used for the planes.
   HalDisplay::GrayscaleCapabilities grayscaleCapabilities(
       HalDisplay::GrayscaleMode mode = HalDisplay::GrayscaleMode::Overlay) const;
-  // Compatibility queries for Overlay mode.
   // Only pixels inside this screen rectangle may have changed since the last display
   // (aligned outward to 8-pixel physical boundaries).
   void displayWindow(int x, int y, int width, int height) const;
@@ -308,10 +304,6 @@ class GfxRenderer {
   // Requires GRAYSCALE_LSB and overlay encoding. Glyphs decode into both
   // planes; monochrome primitives paint both. Image/raw writers are unsupported.
   void beginTextGrayscaleStripTargets(uint8_t* lsb, uint8_t* msb, int stripY0, int stripRows) const;
-#ifdef BOARD_HAS_PSRAM
-  // Caller owns both equally sized targets until endStripTarget(). Text-only passes.
-  void beginGrayPairTarget(uint8_t* lsb, uint8_t* msb, int rows) const;
-#endif
   void endStripTarget() const;
 
   // Band culling for tiled grayscale. Takes a glyph bounding box in logical

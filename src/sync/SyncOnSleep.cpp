@@ -66,8 +66,8 @@ KOReaderProgress syncEngine::localProgress(const std::string& documentHash, cons
     } else {
       LOG_ERR("SYNC", "Epub unavailable for metadata; sending filename only");
     }
-    // Plugin sidecar fields ("<book>.meta.json", written at download time via
-    // the catalog sidecar mechanism or /api/plugin-fs) ride along so a custom
+    // Sidecar fields ("<book>.meta.json", written at download time by
+    // a catalog) ride along so a custom
     // sync server can route progress by a service book id.
     // A missing sidecar (the common case) leaves extraJson empty.
     Storage.readFileToString("SYNC", bookPath + ".meta.json", 2 * 1024, meta.extraJson);

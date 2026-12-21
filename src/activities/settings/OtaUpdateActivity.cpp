@@ -154,8 +154,7 @@ void OtaUpdateActivity::render(RenderLock&&) {
   const auto height = renderer.getLineHeight(UI_10_FONT_ID);
   const auto top = (pageHeight - height) / 2;
   const int barY = top + height + metrics.verticalSpacing;
-  const bool a4 = BoardConfig::isEegoA4();
-  const unsigned step = a4 ? 10 : 2;
+  constexpr unsigned step = 2;
   const bool progressOnly = state == UPDATE_IN_PROGRESS && lastUpdaterPercentage != UNINITIALIZED_PERCENTAGE;
   if (state == UPDATE_IN_PROGRESS) {
     const auto total = updater.getTotalSize();
@@ -244,11 +243,7 @@ void OtaUpdateActivity::render(RenderLock&&) {
                                      EpdFontFamily::REGULAR, UITheme::TextVerticalAlignment::TOP);
   }
 
-  // Clean once when the result replaces a progress bar that advanced on A4.
-  const bool clean =
-      a4 && (state == FINISHED || state == FAILED) && lastUpdaterPercentage >= step && lastUpdaterPercentage <= 100;
-  if (clean) lastUpdaterPercentage = UNINITIALIZED_PERCENTAGE;
-  renderer.displayBuffer(clean ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void OtaUpdateActivity::runUpdateInstall() {

@@ -18,7 +18,6 @@
 #include "components/icons/customListIcons.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/readerToolbarIcons.h"
-#include "util/SlideSwitch.h"
 
 namespace fui = freeink::ui;
 
@@ -113,7 +112,7 @@ void FrontlightPanelActivity::onBrightnessEvent(const fui::ActionEvent& event, v
   if (event.dragPermille < 0) return;
   self->brightness = std::max(MIN_BRIGHTNESS, percentFromPermille(event.dragPermille));
   Frontlight.setBrightness(self->brightness);
-  if (!self->lightOn && !slideSwitchOwnsLight()) {
+  if (!self->lightOn) {
     self->lightOn = true;
     self->lightOnChanged = true;
     Frontlight.setOn(true);
@@ -202,7 +201,7 @@ void FrontlightPanelActivity::adjustBrightness(const int delta) {
   if (next == brightness) return;
   brightness = static_cast<uint8_t>(next);
   Frontlight.setBrightness(brightness);
-  if (!lightOn && !slideSwitchOwnsLight()) {
+  if (!lightOn) {
     lightOn = true;
     lightOnChanged = true;
     Frontlight.setOn(true);
@@ -273,7 +272,7 @@ void FrontlightPanelActivity::loop() {
   }
   if (!Frontlight.present()) return;
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    if (!slideSwitchOwnsLight()) toggleLight();
+    toggleLight();
     return;
   }
 
@@ -378,7 +377,7 @@ void FrontlightPanelActivity::buildPanelScreen(UiScreen& screen) {
 
   if (Frontlight.present()) {
     addSliderRow(screen, tr(STR_BRIGHTNESS), brightness, ACTION_BRIGHTNESS, ACTION_BRIGHTNESS_STEP,
-                 /*showToggle=*/!slideSwitchOwnsLight());
+                 /*showToggle=*/true);
     if (Frontlight.hasColorTemperature()) {
       addSliderRow(screen, tr(STR_WARMTH), warmth, ACTION_WARMTH, ACTION_WARMTH_STEP, /*showToggle=*/false);
     }
@@ -427,10 +426,7 @@ void FrontlightPanelActivity::buildPanelScreen(UiScreen& screen) {
                                        static_cast<int16_t>(iconRect.y + line.y), line.width, line.height},
                              ink);
       }
-      // A tile whose function the slide switch owns shows its state but takes no tap.
-      const bool switchOwned = (id == 0 && slideSwitchOwns(CrossPointSettings::SLIDE_SWITCH_NIGHT_MODE)) ||
-                               (id == 3 && slideSwitchOwns(CrossPointSettings::SLIDE_SWITCH_TOUCH_CONTROLS));
-      if (!switchOwned) screen.frame().hit(slot, ACTION_TILE, static_cast<int16_t>(id), fui::InputTouch);
+      screen.frame().hit(slot, ACTION_TILE, static_cast<int16_t>(id), fui::InputTouch);
     }
   }
 }

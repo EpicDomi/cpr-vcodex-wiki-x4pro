@@ -63,7 +63,6 @@
 #include "activities/apps/SleepAppActivity.h"
 #include "activities/apps/SyncDayActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
-#include "activities/plugins/PluginCatalogActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
 #include "components/UITheme.h"
@@ -72,7 +71,6 @@
 #include "fontIds.h"
 #include "fork/SideButtonSettingsActivity.h"
 #include "util/HeaderDateUtils.h"
-#include "util/PluginEvents.h"
 #include "util/ShortcutRegistry.h"
 #include "util/ShortcutUiMetadata.h"
 #include "util/TimeUtils.h"
@@ -292,7 +290,6 @@ void addNetworkRows(std::vector<SettingInfo>& v) {
   }
   v.push_back(SettingInfo::Action(StrId::STR_KOREADER_SYNC, SettingAction::KOReaderSync));
   v.push_back(SettingInfo::Action(StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser));
-  v.push_back(SettingInfo::Action(StrId::STR_PLUGINS, SettingAction::Plugins));
 }
 
 void addSystemRows(std::vector<SettingInfo>& v) {
@@ -1098,23 +1095,6 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
     case SettingAction::SideButtons:  // Fork
       startActivityForResult(std::make_unique<SideButtonSettingsActivity>(renderer, mappedInput), rebuildingHandler);
       break;
-    case SettingAction::Plugins: {
-      // Master switch for SD-card plugin discovery and execution; the plugins
-      // themselves open from the Plugins shortcut.
-      static constexpr StrId OPTIONS[] = {StrId::STR_ENABLED, StrId::STR_DISABLED, StrId::STR_CANCEL};
-      optionPopup.show(StrId::STR_PLUGINS, OPTIONS, 3, SETTINGS.pluginsEnabled ? 0 : 1, [this](const int idx) {
-        if (idx == 2) return;
-        SETTINGS.pluginsEnabled = idx == 0 ? 1 : 0;
-        // Turning plugins on brings back a dismissed Plugin Hub install row.
-        if (SETTINGS.pluginsEnabled) SETTINGS.pluginHubPromptHidden = 0;
-        SETTINGS.saveToFile();
-        // Applies to event delivery now, not after a reboot.
-        pluginevents::refreshSubscriptions();
-        requestUpdate();
-      });
-      requestUpdate();
-      break;
-    }
     case SettingAction::Bluetooth:
       if (auto activity = makeUniqueNoThrow<BleSettingsActivity>(renderer, mappedInput)) {
         startActivityForResult(std::move(activity), resultHandler);
@@ -1299,7 +1279,6 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) const
     const char* name = sdFontSystem.activeUiFontName();
     return name[0] == '\0' ? tr(STR_DEFAULT_VALUE) : name;
   }
-  if (setting.action == SettingAction::Plugins) return SETTINGS.pluginsEnabled ? tr(STR_ENABLED) : tr(STR_DISABLED);
   if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
     return SETTINGS.*(setting.valuePtr) ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
   }

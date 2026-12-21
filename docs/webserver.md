@@ -138,12 +138,6 @@ Copy them into `/fonts/` or `/.fonts/` on the SD card. The Fonts page and
 To remove a loose direct font, delete its file from the SD card. The Fonts page
 can delete a family stored in a subfolder.
 
-### Plugins
-
-The Plugins page shows the web settings cards of installed SD-card plugins.
-Its navigation link appears only while **Settings > Connectivity > Plugins** is
-enabled on the device. See [SD-card plugins](./sd-plugins.md).
-
 ## Command Line Use
 
 Power users can use `curl`, WebDAV clients, or WebSocket clients while the web

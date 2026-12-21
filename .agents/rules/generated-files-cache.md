@@ -94,7 +94,5 @@ completed and partial caches after a format change.
 - `/.crosspoint/library.idx` has independent format/fold versions, freshness,
   and rebuild rules: see the CLX1 section of [file-formats.md](../../docs/file-formats.md)
   and `lib/LibraryIndex/`.
-- Plugin manifests, outboxes, metadata sidecars, and per-book keys follow
-  [sd-plugins.md](../../docs/sd-plugins.md) and
-  [plugin-events.md](../../docs/plugin-events.md). Preserve isolation and
-  existing rename/state handling.
+- Per-book keys and `<book>.meta.json` sidecars from the removed plugin system
+  may still be on cards: keep the existing read and rename handling.

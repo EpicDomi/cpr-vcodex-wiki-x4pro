@@ -907,7 +907,6 @@
   </div>
 </div>
 
-<div id="plugin-container"></div>
 
 </main>
 <!--#include file="shared/Footer.html.inc" -->
@@ -1210,7 +1209,6 @@
   </div>
 </dialog>
 
-<script src="/js/plugin-host.js"></script>
 <script>
   // get current path from query parameter
   const currentPath = decodeURIComponent(new URLSearchParams(window.location.search).get('path') || '/');
@@ -1314,11 +1312,6 @@
   async function hydrate() {
     // Fetch CrossPoint version
     ensureDeviceStatus();
-
-    // Load any SD-hosted plugins that mount on the File Manager page.
-    // File Manager plugins may use the page's JSZip (docs/sd-plugins.md).
-    // The host is a separate request; if it failed, the file list still loads.
-    if (typeof loadPlugins === 'function') loadPlugins('files', ensureJszip);
 
     // Keep upload cleanup rules when a dialog is cancelled or its backdrop is clicked.
     const closeModal = {
@@ -3266,7 +3259,7 @@ function loadScript(src) {
   });
 }
 
-// Shared by the EPUB tools and File Manager plugins so JSZip downloads once.
+// Shared by the EPUB tools so JSZip downloads once.
 function ensureJszip() {
   if (typeof JSZip !== 'undefined') return Promise.resolve();
   if (!jszipPromise) {

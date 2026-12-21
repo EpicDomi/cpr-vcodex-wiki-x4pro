@@ -231,11 +231,6 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          StrId::STR_CAT_CONTROLS)
            .withWebHidden(!halTiltSensor.isAvailable()));
 
-  // Persisted here; set from the System -> Plugins popup.
-  emit(SettingInfo::Toggle(StrId::STR_PLUGINS, &CrossPointSettings::pluginsEnabled, "pluginsEnabled").withWebHidden());
-  emit(SettingInfo::Toggle(StrId::STR_PLUGIN_HUB, &CrossPointSettings::pluginHubPromptHidden, "pluginHubPromptHidden")
-           .withWebHidden());
-
   // --- System ---
   emit(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata,
                            "libraryUseMetadata", StrId::STR_CAT_SYSTEM));
@@ -374,8 +369,6 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          {StrId::STR_HOME_LOCATION, StrId::STR_APPS}, "sleepShortcut", StrId::STR_SHORTCUTS_SECTION));
   emit(SettingInfo::Enum(StrId::STR_LIBRARY, &CrossPointSettings::libraryShortcut,
                          {StrId::STR_HOME_LOCATION, StrId::STR_APPS}, "libraryShortcut", StrId::STR_SHORTCUTS_SECTION));
-  emit(SettingInfo::Enum(StrId::STR_PLUGINS, &CrossPointSettings::pluginsShortcut,
-                         {StrId::STR_HOME_LOCATION, StrId::STR_APPS}, "pluginsShortcut", StrId::STR_SHORTCUTS_SECTION));
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   emit(SettingInfo::DynamicString(
