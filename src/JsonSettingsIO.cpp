@@ -29,7 +29,6 @@
 #include "fork/ReaderSideButtons.h"
 #include "util/BookIdentity.h"
 #include "util/CprVcodexLogs.h"
-#include "util/PluginLocations.h"
 #include "util/ShortcutRegistry.h"
 #include "util/TimeZoneRegistry.h"
 #include "util/Timezones.h"
@@ -660,7 +659,14 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
     }
   }
   s.touchReaderControls = s.touchReaderControls != 0;
-  loadToggle("doubleClickPwrLight", s.doubleClickPwrLight);
+  // CrossPoint's power double-click action; the fork's X4 Pro toggle
+  // ("doubleClickPwrLight", 1 = toggle the light) carries over.
+  if (!doc["doublePwrBtn"].isNull()) {
+    loadEnum("doublePwrBtn", s.doublePwrBtn, CrossPointSettings::SHORT_PWRBTN_COUNT);
+  } else if (!doc["doubleClickPwrLight"].isNull()) {
+    s.doublePwrBtn = (doc["doubleClickPwrLight"] | static_cast<uint8_t>(1)) != 0 ? CrossPointSettings::PWR_FRONTLIGHT
+                                                                                 : CrossPointSettings::IGNORE;
+  }
   loadToggle("readerEdgeLightSlide", s.readerEdgeLightSlide);
   loadToggle("pageSwipeVertical", s.pageSwipeVertical);
   loadToggle("wikiPageSwipeVertical", s.wikiPageSwipeVertical);
@@ -906,10 +912,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
                                      s.opdsBrowserShortcutOrder);
   loadEnum("libraryShortcut", s.libraryShortcut, shortcutLocationCount);
   loadEnum("libraryShortcutOrder", s.libraryShortcutOrder, shortcutOrderCount);
-  loadEnum("pluginsShortcut", s.pluginsShortcut, shortcutLocationCount);
-  loadEnum("pluginsShortcutOrder", s.pluginsShortcutOrder, shortcutOrderCount);
   loadEnum("libraryShortcutVisible", s.libraryShortcutVisible, 2);
-  loadEnum("pluginsShortcutVisible", s.pluginsShortcutVisible, 2);
   loadEnum("wikiShortcut", s.wikiShortcut, shortcutLocationCount);
   loadEnum("wikiShortcutOrder", s.wikiShortcutOrder, shortcutOrderCount);
 
@@ -954,15 +957,6 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   s.wikiShortcutVisible =
       clamp(doc["wikiShortcutVisible"] | s.wikiShortcutVisible, static_cast<uint8_t>(2), s.wikiShortcutVisible);
 
-  // Plugins did not exist in older settings files: keep them on for users who already
-  // have SD plugins installed; clean installs default to off.
-  if (doc["pluginsEnabled"].isNull()) {
-    s.pluginsEnabled = PluginLocations::anyPluginInstalledOnDisk() ? 1 : 0;
-    if (needsResave) *needsResave = true;
-  } else {
-    loadToggle("pluginsEnabled", s.pluginsEnabled);
-  }
-  loadToggle("pluginHubPromptHidden", s.pluginHubPromptHidden);
   if (!bleturner::readJson(s.ble, doc) && needsResave) *needsResave = true;
 
   migrateLegacyStatsShortcut(s, doc, needsResave);
@@ -1165,7 +1159,7 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["wordSpacing"] = s.wordSpacing;
   doc["characterSpacing"] = s.characterSpacing;
   doc["paragraphIndentSpaces"] = s.paragraphIndentSpaces;
-  doc["doubleClickPwrLight"] = s.doubleClickPwrLight;
+  doc["doublePwrBtn"] = s.doublePwrBtn;
   doc["readerEdgeLightSlide"] = s.readerEdgeLightSlide;
   doc["pageSwipeVertical"] = s.pageSwipeVertical;
   doc["wikiPageSwipeVertical"] = s.wikiPageSwipeVertical;
@@ -1293,9 +1287,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["libraryShortcut"] = s.libraryShortcut;
   doc["libraryShortcutOrder"] = s.libraryShortcutOrder;
   doc["libraryShortcutVisible"] = s.libraryShortcutVisible;
-  doc["pluginsShortcut"] = s.pluginsShortcut;
-  doc["pluginsShortcutOrder"] = s.pluginsShortcutOrder;
-  doc["pluginsShortcutVisible"] = s.pluginsShortcutVisible;
   doc["wikiShortcut"] = s.wikiShortcut;
   doc["wikiShortcutOrder"] = s.wikiShortcutOrder;
   doc["browseFilesShortcutVisible"] = s.browseFilesShortcutVisible;
@@ -1317,8 +1308,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["sleepShortcutVisible"] = s.sleepShortcutVisible;
   doc["opdsBrowserShortcutVisible"] = s.opdsBrowserShortcutVisible;
   doc["wikiShortcutVisible"] = s.wikiShortcutVisible;
-  doc["pluginsEnabled"] = s.pluginsEnabled;
-  doc["pluginHubPromptHidden"] = s.pluginHubPromptHidden;
   bleturner::writeJson(s.ble, doc);
 
   return saveJsonDocumentToFile("CPS", path, doc);
@@ -1354,6 +1343,7 @@ bool JsonSettingsIO::saveKOReader(const KOReaderCredentialStore& store, const ch
     obj["serverType"] = profile.serverType;
     obj["syncBehavior"] = static_cast<uint8_t>(profile.syncBehavior);
     obj["syncClippings"] = profile.syncClippings;
+    obj["syncOnSleep"] = profile.syncOnSleep;
     JsonArray headers = obj["headers"].to<JsonArray>();
     for (const auto& header : profile.customHeaders) {
       if (header.name.empty()) continue;
@@ -1404,6 +1394,7 @@ bool JsonSettingsIO::loadKOReader(KOReaderCredentialStore& store, const char* js
                                  ? static_cast<KOReaderSyncBehavior>(behavior)
                                  : KOReaderSyncBehavior::ASK_EVERY_TIME;
       profile.syncClippings = obj["syncClippings"] | false;
+      profile.syncOnSleep = obj["syncOnSleep"] | false;
       size_t headerIndex = 0;
       for (JsonObjectConst headerObj : obj["headers"].as<JsonArrayConst>()) {
         if (headerIndex >= KOREADER_MAX_CUSTOM_HEADERS) break;

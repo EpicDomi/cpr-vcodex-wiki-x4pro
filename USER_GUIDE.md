@@ -82,6 +82,8 @@ Gestures that work on every screen:
 * **Home:** Swipe up from the bottom edge, or press the **Home** key. Holding the **Home** key runs the function selected by **Long-press Menu** in **[Controls Settings](#363-controls)**.
 * **Menu:** Swipe down from the top edge. In Reading Mode this opens the **[Reader Menu](#5-reader-menu)**; on most screens it opens the frontlight panel (see below).
 * **Lists:** Tap an item to select it and swipe up or down to scroll. Long-press an item where a long button press would apply (for example delete in Browse Files).
+* **Headings (Settings, Library):** Tap a heading, or swipe left or right along the headings, to change section. **‹** and **›** mark further headings.
+* **Text in a book:** Long-press a word, then tap or drag to add more words. The buttons offer **Look Up** (with a dictionary installed), **Wiki** (with a wiki archive on the card), **Clip** and **Bookmark**. Going back from a wiki article opened this way returns to the page.
 
 While reading, page turns depend on **Touch Reader Controls** in **[Controls Settings](#363-controls)**:
 

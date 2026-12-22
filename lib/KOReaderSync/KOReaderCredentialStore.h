@@ -37,6 +37,7 @@ struct KOReaderProfile {
   bool sendMetadata = false;
   KOReaderSyncBehavior syncBehavior = KOReaderSyncBehavior::ASK_EVERY_TIME;
   bool syncClippings = false;  // Opt-in crosspoint-sync extension
+  bool syncOnSleep = false;    // Sync the open book when the device sleeps (CrossPoint)
   // Sent with every request to this profile's server; an empty name marks an unused slot.
   std::array<HttpHeader, KOREADER_MAX_CUSTOM_HEADERS> customHeaders;
 };
@@ -117,6 +118,10 @@ class KOReaderCredentialStore {
   KOReaderSyncBehavior getSyncBehavior() const;
   void setSyncClippings(bool enabled);
   bool getSyncClippings() const;
+  void setSyncOnSleep(bool enabled);
+  bool getSyncOnSleep() const;
+  // HTTP Basic Authorization header value for servers that check Basic auth.
+  std::string getBasicAuthorization() const;
 
   static constexpr size_t MAX_CUSTOM_HEADERS = KOREADER_MAX_CUSTOM_HEADERS;
   // Custom headers of the active profile (index must be < MAX_CUSTOM_HEADERS).

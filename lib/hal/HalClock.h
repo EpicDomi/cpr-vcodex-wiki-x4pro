@@ -17,6 +17,7 @@ class HalClock {
   mutable tm _cachedUtcTm{};
   mutable bool _hasCachedTime = false;
   mutable unsigned long _lastPollMs = 0;
+  mutable unsigned long _lastReadMs = 0;  // millis() of the last successful chip read
 
   static constexpr unsigned long CLOCK_POLL_MS = 10000;  // 10 seconds
 
@@ -36,6 +37,14 @@ class HalClock {
 
   // Read UTC epoch seconds from the RTC.
   bool readUtcEpoch(uint32_t& epochSeconds, bool forceRefresh = false) const;
+
+  // Current UTC epoch from the RTC (CrossPoint's reading-session log).
+  bool utcNow(time_t& out) const {
+    uint32_t epoch = 0;
+    if (!readUtcEpoch(epoch)) return false;
+    out = static_cast<time_t>(epoch);
+    return true;
+  }
 
   // Write UTC calendar time to the RTC.
   bool writeUtcTm(const struct tm& utc);

@@ -81,9 +81,13 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                            "antiGhostingExperimental", StrId::STR_CAT_DISPLAY));
   // Night mode / dark mode: one persisted flag ("darkMode"); upstream reads it as screenInverted.
   emit(SettingInfo::Toggle(StrId::STR_DARK_MODE, &CrossPointSettings::darkMode, "darkMode", StrId::STR_CAT_DISPLAY));
-  if (!BoardConfig::hasTouch())
-    emit(SettingInfo::Toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix",
-                             StrId::STR_CAT_DISPLAY));
+  if (!BoardConfig::hasTouch()) {
+    auto fadingFix = SettingInfo::Toggle(StrId::STR_SUNLIGHT_FADING_FIX, &CrossPointSettings::fadingFix, "fadingFix",
+                                         StrId::STR_CAT_DISPLAY);
+    // Keep it persisted, but do not offer it where the renderer ignores it.
+    if (!CrossPointSettings::fadingFixSupported()) fadingFix.withWebHidden();
+    emit(fadingFix);
+  }
 #if FREEINK_CAP_FRONTLIGHT
   emit(SettingInfo::Toggle(StrId::STR_RESTORE_LIGHT_ON_WAKE, &CrossPointSettings::frontlightRestoreOnWake,
                            "frontlightRestoreOnWake", StrId::STR_CAT_DISPLAY));
@@ -129,6 +133,12 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle, "embeddedStyle",
                            StrId::STR_CAT_READER)
            .withTextSettings());
+#if CROSSPOINT_VECTOR_FONTS
+  emit(SettingInfo::Enum(StrId::STR_PUBLISHER_FONTS, &CrossPointSettings::publisherFonts,
+                         {StrId::STR_STATE_OFF, StrId::STR_PUBLISHER_FONTS_ACCENTS, StrId::STR_PUBLISHER_FONTS_ALL},
+                         "publisherFonts", StrId::STR_CAT_READER)
+           .withTextSettings());
+#endif
   emit(SettingInfo::Toggle(StrId::STR_HYPHENATION, &CrossPointSettings::hyphenationEnabled, "hyphenationEnabled",
                            StrId::STR_CAT_READER)
            .withTextSettings());
@@ -164,7 +174,8 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Enum(StrId::STR_READER_MENU_STYLE, &CrossPointSettings::readerMenuStyle,
                          {StrId::STR_MENU_STYLE_LIST, StrId::STR_MENU_STYLE_TOOLBAR}, "readerMenuStyle",
                          StrId::STR_CAT_READER));
-
+  emit(SettingInfo::Toggle(StrId::STR_SAVE_VOCABULARY_LOOKUPS, &CrossPointSettings::vocabularyHistoryEnabled,
+                           "vocabularyHistoryEnabled", StrId::STR_CAT_READER));
   // --- Controls ---
   emit(SettingInfo::Enum(
       StrId::STR_SIDE_BTN_LAYOUT, &CrossPointSettings::sideButtonLayout,
@@ -199,11 +210,14 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   if (!BoardConfig::hasTouch())
     emit(SettingInfo::Toggle(StrId::STR_FRONT_BTN_FOLLOW_ORIENTATION, &CrossPointSettings::frontButtonFollowOrientation,
                              "frontButtonFollowOrientation", StrId::STR_CAT_CONTROLS));
+  emit(SettingInfo::Toggle(StrId::STR_SIDE_BTN_FOLLOW_ORIENTATION, &CrossPointSettings::sideButtonFollowOrientation,
+                           "sideButtonFollowOrientation", StrId::STR_CAT_CONTROLS));
   emit(SettingInfo::Enum(StrId::STR_LONG_PRESS_BEHAVIOR, &CrossPointSettings::longPressButtonBehavior,
                          {StrId::STR_LONG_PRESS_BEHAVIOR_OFF, StrId::STR_LONG_PRESS_BEHAVIOR_SKIP,
                           StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION},
                          "longPressButtonBehavior", StrId::STR_CAT_CONTROLS));
   emit(buildLongPressMenuSetting());
+  if (CrossPointSettings::hasPowerDoubleClick()) emit(buildDoublePowerButtonSetting());
   emit(buildShortPowerButtonSetting());
   emit(SettingInfo::Enum(StrId::STR_LONG_PWR_BTN, &CrossPointSettings::longPwrBtn,
                          {StrId::STR_SLEEP, StrId::STR_READING_STATS}, "longPwrBtn", StrId::STR_CAT_CONTROLS));
@@ -217,11 +231,6 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          StrId::STR_CAT_CONTROLS)
            .withWebHidden(!halTiltSensor.isAvailable()));
 
-  // Persisted here; set from the System -> Plugins popup.
-  emit(SettingInfo::Toggle(StrId::STR_PLUGINS, &CrossPointSettings::pluginsEnabled, "pluginsEnabled").withWebHidden());
-  emit(SettingInfo::Toggle(StrId::STR_PLUGIN_HUB, &CrossPointSettings::pluginHubPromptHidden, "pluginHubPromptHidden")
-           .withWebHidden());
-
   // --- System ---
   emit(SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata,
                            "libraryUseMetadata", StrId::STR_CAT_SYSTEM));
@@ -233,27 +242,30 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                            StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_HIDE_FILE_EXTENSION, &CrossPointSettings::hideFileExtension, "hideFileExtension",
                            StrId::STR_CAT_SYSTEM));
+  emit(SettingInfo::Toggle(StrId::STR_LIBRARY_RECENT_OPENED_ONLY, &CrossPointSettings::libraryRecentOpenedOnly,
+                           "libraryRecentOpenedOnly", StrId::STR_CAT_SYSTEM));
   emit(SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
                            "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM));
 
-  // OPDS download folder: persisted + web-exposed, but category-less so it
-  // is hidden from the on-device Settings screen (edited via OPDS UI).
+  // OPDS download options: category-less, so neither the device Settings
+  // screen nor the web settings cards list them; both OPDS server screens do.
   emit(SettingInfo::String(StrId::STR_OPDS_DOWNLOAD_FOLDER, &SETTINGS.opdsDownloadFolder[0],
                            sizeof(SETTINGS.opdsDownloadFolder), "opdsDownloadFolder"));
-  // OPDS download filename format: persisted + web-exposed, category-less so it
-  // is hidden from the on-device Settings screen (cycled from the OPDS UI).
-  emit(SettingInfo::Enum(StrId::STR_OPDS_FILENAME_FORMAT, &CrossPointSettings::opdsFilenameFormat,
-                         {StrId::STR_FMT_AUTHOR_TITLE, StrId::STR_FMT_TITLE_AUTHOR, StrId::STR_FMT_TITLE},
-                         "opdsFilenameFormat"));
+  emit(SettingInfo::Enum(
+      StrId::STR_OPDS_FILENAME_FORMAT, &CrossPointSettings::opdsFilenameFormat,
+      {StrId::STR_FMT_AUTHOR_TITLE, StrId::STR_FMT_TITLE_AUTHOR, StrId::STR_FMT_TITLE, StrId::STR_FMT_SERVER_FILENAME},
+      "opdsFilenameFormat"));
 
-  // Frontlight quick-panel state: persisted and web-exposed, but hidden
-  // from the on-device Settings screen because the swipe panel owns it.
+  // Frontlight quick-panel state: the swipe panel owns it on the device, and
+  // its category is a web group only, so the device Settings screen leaves it out.
   emit(SettingInfo::Value(StrId::STR_BRIGHTNESS, &CrossPointSettings::frontlightBrightness, {0, 100, 5},
-                          "frontlightBrightness"));
+                          "frontlightBrightness", StrId::STR_FRONTLIGHT));
 #if FREEINK_CAP_WARMLIGHT
-  emit(SettingInfo::Value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth"));
+  emit(SettingInfo::Value(StrId::STR_WARMTH, &CrossPointSettings::frontlightWarmth, {0, 100, 5}, "frontlightWarmth",
+                          StrId::STR_FRONTLIGHT));
 #endif
-  emit(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn"));
+  emit(SettingInfo::Toggle(StrId::STR_FRONTLIGHT, &CrossPointSettings::frontlightOn, "frontlightOn",
+                           StrId::STR_FRONTLIGHT));
 
   // --- Apps ---
   // With a hardware clock the day comes from it; these two only apply without one.
@@ -357,8 +369,6 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                          {StrId::STR_HOME_LOCATION, StrId::STR_APPS}, "sleepShortcut", StrId::STR_SHORTCUTS_SECTION));
   emit(SettingInfo::Enum(StrId::STR_LIBRARY, &CrossPointSettings::libraryShortcut,
                          {StrId::STR_HOME_LOCATION, StrId::STR_APPS}, "libraryShortcut", StrId::STR_SHORTCUTS_SECTION));
-  emit(SettingInfo::Enum(StrId::STR_PLUGINS, &CrossPointSettings::pluginsShortcut,
-                         {StrId::STR_HOME_LOCATION, StrId::STR_APPS}, "pluginsShortcut", StrId::STR_SHORTCUTS_SECTION));
 
   // --- KOReader Sync (web-only, uses KOReaderCredentialStore) ---
   emit(SettingInfo::DynamicString(
@@ -458,6 +468,15 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
                            "koSyncAutoPullOnOpen", StrId::STR_KOREADER_SYNC));
   emit(SettingInfo::Toggle(StrId::STR_KO_AUTO_PUSH_ON_CLOSE, &CrossPointSettings::koSyncAutoPushOnClose,
                            "koSyncAutoPushOnClose", StrId::STR_KOREADER_SYNC));
+  emit(SettingInfo::DynamicEnum(
+      StrId::STR_SYNC_ON_SLEEP, {StrId::STR_STATE_OFF, StrId::STR_STATE_ON},
+      [] { return static_cast<uint8_t>(KOREADER_STORE.getSyncOnSleep()); },
+      [](uint8_t v) {
+        if (KOREADER_STORE.getSyncOnSleep() == (v != 0)) return;
+        KOREADER_STORE.setSyncOnSleep(v != 0);
+        KOREADER_STORE.saveToFile();
+      },
+      "koSyncOnSleep", StrId::STR_KOREADER_SYNC));
   // --- Status Bar Settings (web-only, uses StatusBarSettingsActivity) ---
   emit(SettingInfo::Toggle(StrId::STR_STABLE_PAGE_NUMBERS, &CrossPointSettings::stablePageNumbers, "stablePageNumbers",
                            StrId::STR_CUSTOMISE_STATUS_BAR));
@@ -517,8 +536,6 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
     }
   }
   if (BoardConfig::isX4Pro()) {
-    emit(SettingInfo::Toggle(StrId::STR_DBL_CLICK_PWR_LIGHT, &CrossPointSettings::doubleClickPwrLight,
-                             "doubleClickPwrLight", StrId::STR_CAT_CONTROLS));
     // Fork: reader light controls (src/fork/ReaderLightControls).
     emit(SettingInfo::Toggle(StrId::STR_EDGE_SLIDE_LIGHT, &CrossPointSettings::readerEdgeLightSlide,
                              "readerEdgeLightSlide", StrId::STR_CAT_CONTROLS));
@@ -532,16 +549,8 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   emit(SettingInfo::Toggle(StrId::STR_TIMING_LOG, &CrossPointSettings::timingLog, "timingLog", StrId::STR_CAT_SYSTEM));
 }
 
-std::vector<SettingInfo> getBaseSettingsList(const size_t extraCapacity) {
-  // Count first so the one contiguous block is sized exactly.
+size_t countBaseSettings() {
   size_t count = 0;
   forEachBaseSetting([](void* context, SettingInfo&) { ++*static_cast<size_t*>(context); }, &count);
-  std::vector<SettingInfo> v;
-  v.reserve(count + extraCapacity);
-  forEachBaseSetting(
-      [](void* context, SettingInfo& info) {
-        static_cast<std::vector<SettingInfo>*>(context)->push_back(std::move(info));
-      },
-      &v);
-  return v;
+  return count;
 }

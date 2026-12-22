@@ -33,6 +33,7 @@
 #include "fontIds.h"
 #include "network/KOReaderSyncRecovery.h"
 #include "network/WifiPowerSaveGuard.h"
+#include "sync/SyncEngine.h"
 #include "util/AchievementPopupUtils.h"
 #include "util/CompletedBookMover.h"
 #include "util/NetworkMemory.h"
@@ -243,11 +244,20 @@ void KOReaderSyncActivity::performSync() {
   const bool smartSync =
       KOREADER_STORE.getSyncBehavior() == KOReaderSyncBehavior::SMART && syncIntent == KOReaderSyncIntentState::COMPARE;
   documentHash = calculateDocumentHashForMethod(epubPath, primaryMethod);
-  if (documentHash.empty()) {
+  if (!documentHash.empty() && KOREADER_STORE.getSyncClippings()) {
+    {
+      RenderLock lock(*this);
+      statusMessage = tr(STR_SYNCING_CLIPPINGS);
+    }
+    requestUpdateAndWait();
+  }
+  // CrossPoint extensions (clippings, reading sessions) before progress, as upstream does.
+  const bool extensionsSynced = !documentHash.empty() && syncEngine::syncExtensions(epubPath, documentHash);
+  if (documentHash.empty() || !extensionsSynced) {
     {
       RenderLock lock(*this);
       state = SYNC_FAILED;
-      statusMessage = tr(STR_HASH_FAILED);
+      statusMessage = documentHash.empty() ? tr(STR_HASH_FAILED) : tr(STR_CLIPPING_SYNC_FAILED);
     }
     requestUpdate(true);
     return;
@@ -573,8 +583,8 @@ void KOReaderSyncActivity::performUpload() {
     } else {
       LOG_ERR("KOSync", "Epub unavailable for metadata; sending filename only");
     }
-    // Plugin sidecar fields ("<book>.metadata.json", written at download time via
-    // the catalog sidecar mechanism or /api/plugin-fs) ride along so a custom
+    // Sidecar fields ("<book>.metadata.json", written at download time by
+    // a catalog) ride along so a custom
     // sync server can route progress by a service book id.
     // A missing sidecar (the common case) leaves extraJson empty.
     Storage.readFileToString("KOSync", epubPath + ".metadata.json", 2 * 1024, metadata.extraJson);
@@ -584,7 +594,7 @@ void KOReaderSyncActivity::performUpload() {
   KOReaderSyncClient::Error result;
   {
     WifiPowerSaveGuard psGuard;
-    result = KOReaderSyncClient::updateProgress(progress);
+    result = syncEngine::push(progress);
   }
   if (result != KOReaderSyncClient::OK && recoverFromLowMemory(KOReaderSyncIntentState::PUSH_LOCAL)) {
     return;

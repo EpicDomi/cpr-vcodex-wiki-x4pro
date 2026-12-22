@@ -22,15 +22,21 @@ class HomeActivity final : public Activity {
   bool recentsLoaded = false;
   bool firstRenderDone = false;
   bool hasOpdsServers = false;
-  bool hasPlugins = false;
-  // The home "library" slot (index 2) shows Plugins when any plugin is
-  // installed, otherwise OPDS. The index converters gate on its presence.
-  bool hasLibrarySlot() const { return hasPlugins || hasOpdsServers; }
+  // The home "library" slot (index 2) shows OPDS when a server is configured;
+  // NONE hides the slot.
+  bool hasLibrarySlot() const { return hasOpdsServers; }
+  HomeMenuItem slotItem() const { return hasOpdsServers ? HomeMenuItem::OPDS_BROWSER : HomeMenuItem::NONE; }
   bool hasContinueReading = false;
+  int continueReadingProgress = -1;
   bool coverRendered = false;      // Track if cover has been rendered once
   bool coverBufferStored = false;  // Track if cover buffer is stored
   uint8_t* coverBuffer = nullptr;  // HomeActivity's own buffer for cover image
-  size_t coverBufferSize = 0;
+  size_t coverBufferSize = 0;      // Bytes allocated to coverBuffer
+  // Output polarity the snapshot was taken in (night mode stores images pre-inverted).
+  bool coverBufferInverted = false;
+  // Logical rect last passed to drawRecentBookCover. The cover snapshot only
+  // needs to cover this region, not the entire framebuffer, so we cache the
+  // tile instead of all 48 KB. Set in render() before the call.
   int coverRectX = 0;
   int coverRectY = 0;
   int coverRectW = 0;
@@ -62,7 +68,6 @@ class HomeActivity final : public Activity {
   void onSettingsOpen();
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
-  void onPluginsOpen();
 
   int getMenuItemCount() const;
   bool storeCoverBuffer();    // Store frame buffer for cover image
@@ -87,7 +92,8 @@ class HomeActivity final : public Activity {
   // Touch handling for the cover tile(s) and the shortcut rows/icons.
   // Returns true when the pass was consumed.
   bool handleTouch();
-  void loadRecentCovers(int coverHeight);
+  // Returns whether a cover-grid book's cover changed (made, or found missing).
+  bool loadRecentCovers(int coverHeight);
   bool needsRecentCoverLoad(int coverHeight) const;
   void fillCoverGridFromLibrary();
   void resolveGridCoverPaths();

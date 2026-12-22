@@ -201,6 +201,8 @@ std::vector<std::string> listArchives() {
   return out;
 }
 
+bool anyArchive() { return !lastArchive().empty() || !listArchives().empty(); }
+
 std::string lastArchive() {
   std::string path;
   if (!Storage.readFileToString(TAG, LAST_ARCHIVE_FILE, 512, path)) return {};

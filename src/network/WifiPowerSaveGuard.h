@@ -3,7 +3,7 @@
 #include <Logging.h>
 #include <esp_wifi.h>
 
-// Network transfers can run for minutes (OPDS crawls, plugin API calls, OTA
+// Network transfers can run for minutes (OPDS crawls, KOReader sync, OTA
 // streams). Modem sleep powers the radio down between DTIM beacons, which adds
 // multi-second latency to TLS handshakes and can stall packets mid-transfer,
 // so disable WiFi power-save for the duration of the exchange. The previous

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <BoardConfig.h>
 #include <CrossPointSettings.h>
 #include <Epub/blocks/TextBlock.h>
 #include <GfxRenderer.h>
@@ -81,6 +82,17 @@ inline void applyOrientation(GfxRenderer& renderer, const uint8_t orientation) {
   }
 }
 
+struct FrontPageTurnButtons {
+  MappedInputManager::Button previous;
+  MappedInputManager::Button next;
+};
+
+inline FrontPageTurnButtons getFrontPageTurnButtons(const MappedInputManager& input) {
+  const bool swapped = input.isNavDirectionSwapped();
+  return {swapped ? MappedInputManager::Button::Right : MappedInputManager::Button::Left,
+          swapped ? MappedInputManager::Button::Left : MappedInputManager::Button::Right};
+}
+
 struct PageTurnResult {
   bool prev;
   bool next;
@@ -95,9 +107,7 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
   const bool usePress = SETTINGS.longPressButtonBehavior == CrossPointSettings::LONG_PRESS_OFF;
   const bool tiltNext = SETTINGS.tiltPageTurn != CrossPointSettings::TILT_OFF && halTiltSensor.wasTiltedForward();
   const bool tiltPrev = SETTINGS.tiltPageTurn != CrossPointSettings::TILT_OFF && halTiltSensor.wasTiltedBack();
-  const bool swapFront = input.isNavDirectionSwapped();
-  const auto prevButton = swapFront ? MappedInputManager::Button::Right : MappedInputManager::Button::Left;
-  const auto nextButton = swapFront ? MappedInputManager::Button::Left : MappedInputManager::Button::Right;
+  const auto frontButtons = getFrontPageTurnButtons(input);
   const auto pageButtonTriggered = [&](const MappedInputManager::Button button) {
     if (usePress) return input.wasPressed(button);
     return input.wasLongPressed(button, SKIP_HOLD_MS) || input.wasReleased(button);
@@ -113,11 +123,11 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
     sidePrev = pageButtonTriggered(MappedInputManager::Button::PageBack);
     sideNext = pageButtonTriggered(MappedInputManager::Button::PageForward);
   }
-  const bool prev = tiltPrev || sidePrev || pageButtonTriggered(prevButton);
-  const bool powerTurn = SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN &&
-                         input.wasReleased(MappedInputManager::Button::Power);
+  const bool prev = tiltPrev || sidePrev || pageButtonTriggered(frontButtons.previous);
+  const bool powerTurn =
+      SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && input.wasPowerSingleClick();
   const bool next = input.homeButtonAction() == HomeButtonAction::NextPage || tiltNext || sideNext || powerTurn ||
-                    pageButtonTriggered(nextButton);
+                    pageButtonTriggered(frontButtons.next);
   return {prev, next, tiltPrev || tiltNext};
 }
 
@@ -130,7 +140,8 @@ struct TouchPageTurn {
 // `verticalSwipes`: -1 follows the books' Page Turn Swipe setting; 0 or 1
 // sets it (the wiki has its own setting).
 inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const MappedInputManager& input,
-                                         const bool rtlBook = false, const int verticalSwipes = -1) {
+                                         const bool rtlBook = false, const int verticalSwipes = -1,
+                                         const bool reserveReaderMenuTap = true) {
   TouchPageTurn result{false, false, 0};
   if (!SETTINGS.touchReaderControls || !input.hasTouch()) {
     return result;
@@ -164,10 +175,9 @@ inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const Mapp
 
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
-  // The centered reader-menu tap target (isTouchMenuTap below) keeps priority
-  // over the page-turn zones.
-  if (SETTINGS.showReaderMenu == CrossPointSettings::READER_MENU_TAP && x >= width / 3 && x < width - width / 3 &&
-      y >= height / 3 && y < height - height / 3) {
+  // Reserve the centered reader-menu tap target when this view has a menu.
+  if (reserveReaderMenuTap && SETTINGS.showReaderMenu == CrossPointSettings::READER_MENU_TAP && x >= width / 3 &&
+      x < width - width / 3 && y >= height / 3 && y < height - height / 3) {
     return result;
   }
 
@@ -184,12 +194,15 @@ inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const Mapp
 }
 
 // Tap in the center third of the screen: the tap path into the reader menu on
-// every touch board. detectTouchPageTurn() excludes this centered rectangle,
-// so it remains free in tap mode. The Off/Swipe Up
+// every touch board. Reader pages reserve this rectangle for the menu,
+// so it stays free in tap mode. The Off/Swipe Up
 // alternatives are only surfaced on home-key boards (SettingsList), where the
 // menu stays reachable through the key's long-press function.
+// Touch off disables the tap like other page taps. The menu then needs Confirm
+// or a power-button shortcut; the control center can turn touch back on.
 inline bool isTouchMenuTap(const GfxRenderer& renderer, const MappedInputManager& input) {
   if (!input.hasTouch()) return false;
+  if (!SETTINGS.touchReaderControls) return false;
   if (SETTINGS.showReaderMenu != CrossPointSettings::READER_MENU_TAP) return false;
   int x = 0;
   int y = 0;
@@ -203,8 +216,8 @@ inline bool isTouchMenuTap(const GfxRenderer& renderer, const MappedInputManager
 
 // Reader menu opens on the menu edge-swipe or a center-third tap. Home-key
 // actions are configured separately from screen gestures.
-// Menu gestures honor showReaderMenu independently of touchReaderControls,
-// which only gates page-turn touch zones in detectTouchPageTurn().
+// ActivityManager takes the top-edge swipe for the control center first.
+// Swipe Up still opens the menu with touch off; the center tap does not.
 inline bool isTouchMenuGesture(const GfxRenderer& renderer, const MappedInputManager& input) {
   if (!input.hasTouch()) return false;
   if (input.wasMenuGesture()) return true;
@@ -230,8 +243,7 @@ inline bool hasNonConfirmNavigationInput(const MappedInputManager& input) {
 }
 
 inline bool shouldToggleStatusBar(const MappedInputManager& input) {
-  return SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::TOGGLE_STATUS_BAR &&
-         input.wasReleased(MappedInputManager::Button::Power);
+  return SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::TOGGLE_STATUS_BAR && input.wasPowerSingleClick();
 }
 
 inline bool registerConfirmDoubleClick(bool& waitingForSecondClick, unsigned long& firstClickMs,
@@ -303,26 +315,6 @@ inline void displayWithRefreshCycle(const GfxRenderer& renderer, int& pagesUntil
   advanceRefreshCycle(pagesUntilFullRefresh);
 }
 
-// Display the B/W base of a page whose grayscale pass follows. Panels that
-// combine the base (Paper Mono) defer the activation so base + gray planes go
-// out as one waveform — displaying the base separately makes the gray pass
-// re-drive the whole text body (a visible flash). Other panels display
-// normally. Same refresh-cadence bookkeeping as displayWithRefreshCycle.
-inline void displayBaseWithRefreshCycle(const GfxRenderer& renderer, int& pagesUntilFullRefresh,
-                                        const bool forceFullRefresh = false) {
-  if (renderer.grayscaleCapabilities().base != HalDisplay::GrayscaleBase::Combined) {
-    displayWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);
-    return;
-  }
-  if (forceFullRefresh) {
-    renderer.displayGrayscaleBase(HalDisplay::FULL_REFRESH);
-    pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
-    return;
-  }
-  renderer.displayGrayscaleBase(nextPageRefreshMode(renderer, pagesUntilFullRefresh));
-  advanceRefreshCycle(pagesUntilFullRefresh);
-}
-
 inline void requestReaderUiTransitionRefresh(GfxRenderer& renderer) {
   if (SETTINGS.darkMode || renderer.isDarkMode()) {
     return;
@@ -338,7 +330,7 @@ inline void requestReaderUiTransitionRefresh(GfxRenderer& renderer) {
 template <typename RenderFn>
 bool renderTiledGrayscale(GfxRenderer& renderer, const char* tag, RenderFn&& renderFn,
                           TiledGrayscaleTimings* timings = nullptr) {
-  if (!renderer.supportsStripGrayscale()) {
+  if (!renderer.grayscaleCapabilities().stripUploads) {
     return false;
   }
 
@@ -402,13 +394,7 @@ bool renderTiledGrayscale(GfxRenderer& renderer, const char* tag, RenderFn&& ren
 // and the full BW-snapshot path is the fallback.
 template <typename RenderFn>
 void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
-  if (renderer.isDarkMode()) {
-    // A combined-base panel may still hold a deferred B/W activation; flush it
-    // so the page reaches the panel even without its grays.
-    if (renderer.grayscaleCapabilities().base == HalDisplay::GrayscaleBase::Combined)
-      renderer.cleanupGrayscaleWithFrameBuffer();
-    return;
-  }
+  if (renderer.isDarkMode()) return;
 
   if (renderTiledGrayscale(renderer, "READER", renderFn)) {
     return;
@@ -416,8 +402,6 @@ void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
 
   if (!renderer.storeBwBuffer()) {
     LOG_ERR("READER", "Failed to store BW buffer for anti-aliasing");
-    if (renderer.grayscaleCapabilities().base == HalDisplay::GrayscaleBase::Combined)
-      renderer.cleanupGrayscaleWithFrameBuffer();
     return;
   }
 
@@ -436,6 +420,13 @@ void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
 
   renderer.restoreBwBuffer();
 }
+// Book page presentation: lets the panel use its reading waveform.
+struct ReaderRefreshScope {
+  ReaderRefreshScope() { display.setReaderRefresh(true); }
+  ~ReaderRefreshScope() { display.setReaderRefresh(false); }
+  ReaderRefreshScope(const ReaderRefreshScope&) = delete;
+  ReaderRefreshScope& operator=(const ReaderRefreshScope&) = delete;
+};
 
 struct BackNavCallback {
   void* ctx;
@@ -451,6 +442,11 @@ struct BackNavCallback {
 // - with backShortToFileBrowser: go to file browser.
 inline bool handleBackNavigation(const MappedInputManager& mappedInput, ActivityManager& activityManager,
                                  const char* filePath, BackNavCallback goHome) {
+  if (mappedInput.homeButtonAction() == HomeButtonAction::FileBrowser) {
+    activityManager.goToFileBrowser(filePath);
+    return true;
+  }
+
   // The reading surface deliberately has no left-edge swipe-to-exit path: in
   // swipe page-turn mode a right swipe must page back instead. Home remains
   // available through the board's dedicated Home gesture/key. Back swipes stay
@@ -461,8 +457,12 @@ inline bool handleBackNavigation(const MappedInputManager& mappedInput, Activity
     return false;
   }
 
-  const bool backTriggered = mappedInput.wasLongPressed(MappedInputManager::Button::Back, GO_BACK_OR_HOME_MS) ||
-                             mappedInput.wasReleased(MappedInputManager::Button::Back);
+  const bool isBackSharedWithPower = (BoardConfig::ACTIVE.input.back == BoardConfig::ACTIVE.input.power &&
+                                      BoardConfig::ACTIVE.input.back != BoardConfig::PIN_UNASSIGNED);
+  const bool backTriggered =
+      (!isBackSharedWithPower && mappedInput.wasLongPressed(MappedInputManager::Button::Back, GO_BACK_OR_HOME_MS)) ||
+      (mappedInput.wasReleased(MappedInputManager::Button::Back) &&
+       (!isBackSharedWithPower || mappedInput.getHeldTime() < GO_BACK_OR_HOME_MS));
   if (!backTriggered) return false;
 
   const bool longPress = mappedInput.getHeldTime() >= GO_BACK_OR_HOME_MS;

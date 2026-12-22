@@ -432,6 +432,7 @@ void WikiReaderActivity::openMenu() {
                                break;
                              }
                              case ACT_HOME:
+                               setResult(WikiHomeResult{});
                                finish();
                                break;
                              case ACT_TABLES:
@@ -1051,7 +1052,7 @@ void WikiReaderActivity::render(RenderLock&&) {
     if (pageHasPictures() && !renderer.isDarkMode()) {
       displayPicturePage(full);
     } else if (SETTINGS.textAntiAliasing && !renderer.isDarkMode()) {
-      ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_, full);
+      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, full);
       ReaderUtils::renderAntiAliased(renderer, [this]() { drawPage(); });
     } else {
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, full);

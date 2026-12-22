@@ -1,5 +1,7 @@
 #include "LanguageRegistry.h"
 
+// Pattern licenses and copyright notices: licenses/hyphenation.txt.
+
 #include <algorithm>
 
 #include "HyphenationCommon.h"
@@ -22,20 +24,21 @@
 namespace {
 
 // English hyphenation patterns (3/3 minimum prefix/suffix length)
-LanguageHyphenator englishHyphenator(en_patterns, isLatinLetter, toLowerLatin, 3, 3);
-LanguageHyphenator frenchHyphenator(fr_patterns, isLatinLetter, toLowerLatin);
+LanguageHyphenator englishHyphenator(en_patterns, isLatinLetter, 3, 3);
+LanguageHyphenator frenchHyphenator(fr_patterns, isLatinLetter);
 #if CPR_ENABLE_GERMAN_HYPHENATION
-LanguageHyphenator germanHyphenator(de_patterns, isLatinLetter, toLowerLatin);
+LanguageHyphenator germanHyphenator(de_patterns, isLatinLetter);
 #endif
-LanguageHyphenator russianHyphenator(ru_patterns, isCyrillicLetter, toLowerCyrillic);
-LanguageHyphenator spanishHyphenator(es_patterns, isLatinLetter, toLowerLatin);
-LanguageHyphenator italianHyphenator(it_patterns, isLatinLetter, toLowerLatin);
-LanguageHyphenator swedishHyphenator(sv_patterns, isLatinLetter, toLowerLatin);
+LanguageHyphenator russianHyphenator(ru_patterns, isCyrillicLetter);
+LanguageHyphenator spanishHyphenator(es_patterns, isLatinLetter);
+LanguageHyphenator italianHyphenator(it_patterns, isLatinLetter);
+LanguageHyphenator swedishHyphenator(sv_patterns, isLatinLetter);
+// Turkish lowercases I to dotless ı, which the shared lowercasing doesn't do.
 LanguageHyphenator turkishHyphenator(tr_patterns, isLatinLetter, toLowerTurkish);
-LanguageHyphenator ukrainianHyphenator(uk_patterns, isCyrillicLetter, toLowerCyrillic);
-LanguageHyphenator polishHyphenator(pl_patterns, isLatinLetter, toLowerLatin);
-LanguageHyphenator finnishHyphenator(fi_patterns, isLatinLetter, toLowerLatin);
-LanguageHyphenator portugueseHyphenator(pt_patterns, isLatinLetter, toLowerLatin);
+LanguageHyphenator ukrainianHyphenator(uk_patterns, isCyrillicLetter);
+LanguageHyphenator polishHyphenator(pl_patterns, isLatinLetter);
+LanguageHyphenator finnishHyphenator(fi_patterns, isLatinLetter);
+LanguageHyphenator portugueseHyphenator(pt_patterns, isLatinLetter);
 
 static const LanguageEntry kEntries[] = {
     {"english", "en", &englishHyphenator},       {"french", "fr", &frenchHyphenator},
@@ -56,5 +59,3 @@ const LanguageHyphenator* getLanguageHyphenatorForPrimaryTag(const std::string& 
                                [&primaryTag](const LanguageEntry& entry) { return primaryTag == entry.primaryTag; });
   return (it != std::end(kEntries)) ? it->hyphenator : nullptr;
 }
-
-LanguageEntryView getLanguageEntries() { return LanguageEntryView{kEntries, sizeof(kEntries) / sizeof(kEntries[0])}; }

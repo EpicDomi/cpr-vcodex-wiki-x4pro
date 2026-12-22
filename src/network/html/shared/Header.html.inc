@@ -16,7 +16,6 @@
       <a href="/files">File Manager</a>
       <a href="/settings">Settings</a>
       <a href="/fonts">Fonts</a>
-      <a href="/plugins">Plugins</a>
       <a href="/if-found">if_found.txt</a>
     </nav>
   </div>
@@ -33,14 +32,7 @@
       <a href="/files">File Manager</a>
       <a href="/settings">Settings</a>
       <a href="/fonts">Fonts</a>
-      <a href="/plugins">Plugins</a>
       <a href="/if-found">if_found.txt</a>
     </nav>
   </details>
-  <script>
-    // The server sets cpPlugins=1 on every page while plugins are enabled.
-    if (!document.cookie.split('; ').includes('cpPlugins=1')) {
-      document.querySelectorAll('.brand a[href="/plugins"]').forEach((a) => a.remove());
-    }
-  </script>
 </header>

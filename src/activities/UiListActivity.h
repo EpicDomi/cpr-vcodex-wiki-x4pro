@@ -65,6 +65,9 @@ class UiListActivity : public Activity, protected UiAppHost {
   // First hook in loop(); return true when the pass is consumed (popups, extra
   // buttons, gestures). Runs before the base button handling.
   virtual bool handleCustomInput() { return false; }
+  // Gestures that outrank Back (the tab band's swipe): an edge swipe would
+  // otherwise be taken for Back before anyone else sees it.
+  virtual bool handleGesture() { return false; }
   // Back/Confirm handling; override wholesale for press/release or hold
   // variants. Return true when a button consumed the pass.
   virtual bool handleButtons();

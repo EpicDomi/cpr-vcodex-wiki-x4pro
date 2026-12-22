@@ -20,7 +20,6 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "util/PluginEvents.h"
 #include "util/TimeUtils.h"
 
 namespace fui = freeink::ui;
@@ -228,10 +227,14 @@ void WifiSelectionActivity::startWifiScan(const bool autoScan) {
   // Set WiFi mode to station
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
+  scanRetriesLeft = SCAN_RETRIES;
+  requestScan();
+}
+
+void WifiSelectionActivity::requestScan() {
   WiFi.disconnect();
   delay(100);
-
-  // Start async scan
+  scanRequestedAt = millis();
   WiFi.scanNetworks(true);  // true = async scan
 }
 
@@ -272,6 +275,17 @@ void WifiSelectionActivity::processWifiScanResults() {
   }
 
   if (scanResult == WIFI_SCAN_FAILED) {
+    // The radio refuses a scan while it is still busy with a join that just failed, which would
+    // leave the list empty and the other saved networks untried. Ask again first. A refused scan
+    // fails at once; one that ran and timed out is not repeated.
+    const unsigned long sinceRequest = millis() - scanRequestedAt;
+    if (scanRetriesLeft > 0 && sinceRequest < SCAN_REFUSED_WITHIN_MS) {
+      if (sinceRequest < SCAN_RETRY_DELAY_MS) return;
+      scanRetriesLeft--;
+      LOG_DBG("WIFI", "Scan failed, retrying (%u left)", static_cast<unsigned>(scanRetriesLeft));
+      requestScan();
+      return;
+    }
     networks.clear();
     realNetworkCount = 0;
     if (allowAutoConnect && autoConnectOnly) {
@@ -695,11 +709,6 @@ void WifiSelectionActivity::checkConnectionStatus() {
       WIFI_STORE.setLastConnectedSsid(selectedSSID);
     }
 
-    // Every station join is a window where plugin senders are deliverable, so
-    // drain the plugin outboxes here (web server up and sleep entry are the
-    // other such moments). Cheap no-op when nothing is queued.
-    pluginevents::drain(&renderer);
-
     // If we entered a new password, ask if user wants to save it
     // Otherwise, immediately complete so parent can start web server
     if (!usedSavedPassword && !enteredPassword.empty()) {
@@ -733,8 +742,10 @@ void WifiSelectionActivity::checkConnectionStatus() {
     return;
   }
 
-  // Check for timeout
-  const unsigned long timeoutMs = autoConnecting ? AUTO_CONNECTION_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
+  // The first automatic attempt often needs the full time to join. Later ones
+  // time out sooner so the next saved network is tried quickly.
+  const bool laterAutoAttempt = autoConnecting && autoAttemptedSsids.size() > 1;
+  const unsigned long timeoutMs = laterAutoAttempt ? AUTO_CONNECTION_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
   if (millis() - connectionStartTime > timeoutMs) {
     LOG_ERR("WIFI", "Connection timeout for %s, status=%d, channel=%d, bssid=%d", selectedSSID.c_str(),
             static_cast<int>(status), static_cast<int>(selectedChannel), selectedHasBssid ? 1 : 0);

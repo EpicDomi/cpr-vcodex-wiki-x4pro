@@ -1,5 +1,7 @@
 #include "HalSystem.h"
 
+#include <BoardConfig.h>
+
 #include <string>
 
 #include "Arduino.h"

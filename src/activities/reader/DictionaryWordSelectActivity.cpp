@@ -18,7 +18,6 @@
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
-#include "activities/wiki/WikiActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -430,23 +429,11 @@ void DictionaryWordSelectActivity::lookUp(const std::string& query) {
     return;
   }
 
-  if (isWikiLookup_) {
-    startActivityForResult(std::make_unique<WikiActivity>(renderer, mappedInput, query),
-                           [this](const ActivityResult& result) {
-                             if (!result.isCancelled) {
-                               setResult(ActivityResult{});
-                               finish();
-                               return;
-                             }
-                             requestUpdate();
-                           });
-    return;
-  }
-
-  auto outcome = dictionary.find(renderer, mappedInput, query, /*wantSuggestions=*/true, [this](const StrId message) {
-    RenderLock lock(*this);
-    GUI.drawPopup(renderer, I18N.get(message));
-  });
+  auto outcome =
+      dictionary.find(renderer, mappedInput, query, /*wantSuggestions=*/true, &vocabulary, [this](const StrId message) {
+        RenderLock lock(*this);
+        GUI.drawPopup(renderer, I18N.get(message));
+      });
   // A short Back from the definition (or the suggestions) returns here to pick
   // another word; a long Back returns to the book. A direct lookup hands either
   // answer to the screen that asked for it.

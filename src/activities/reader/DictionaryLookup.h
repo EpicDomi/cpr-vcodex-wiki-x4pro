@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "util/Dictionary.h"
+#include "vocabulary/VocabularyStore.h"
 
 class DictionaryDefinitionActivity;
 class GfxRenderer;
@@ -34,8 +35,10 @@ class DictionaryLookup {
   // builds the definition screen. busy(message) is called before the one-time
   // index build ("Indexing" on a dictionary's first use) so the caller can
   // paint a status popup.
+  // A lookup from a book passes its vocabulary context: a hit is then also
+  // appended to the vocabulary export when that setting is on.
   Outcome find(GfxRenderer& renderer, MappedInputManager& mappedInput, const std::string& word, bool wantSuggestions,
-               const std::function<void(StrId)>& busy = nullptr);
+               const VocabularyContext* vocabulary = nullptr, const std::function<void(StrId)>& busy = nullptr);
 
   static constexpr size_t MAX_SUGGESTIONS = 8;
 

@@ -7,13 +7,16 @@
 #include <cstdio>
 
 #include "MappedInputManager.h"
+#include "TabWindow.h"
 #include "components/UITheme.h"
 
 namespace fui = freeink::ui;
 
 namespace {
 constexpr int16_t TOUCH_TAB_BAR_HEIGHT = 50;
-}
+// A finger aimed at the band may land just outside it.
+constexpr int TAB_SWIPE_SLOP = 10;
+}  // namespace
 
 UiTabListActivity::UiTabListActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
                                      const bool wantsTouchLongPress)
@@ -23,6 +26,8 @@ void UiTabListActivity::onEnter() {
   // Size the per-tab state before the base resets activeNav() (which indexes
   // into it).
   tabNavs.assign(static_cast<size_t>(tabCount()), fui::ListNav{});
+  tabBandTop = 0;
+  tabBandBottom = 0;
   UiListActivity::onEnter();
   app.on(ACTION_TAB, &UiTabListActivity::tabActionTrampoline, this);
 }
@@ -54,6 +59,27 @@ void UiTabListActivity::onRowAction(const fui::ActionEvent& event) {
     return;
   }
   activateIndex(event.value);
+}
+
+bool UiTabListActivity::handleGesture() {
+  int x = 0;
+  int y = 0;
+  const auto swipe = mappedInput.wasSwipe(&x, &y);
+  if (swipe != MappedInputManager::SwipeDir::Left && swipe != MappedInputManager::SwipeDir::Right) return false;
+  const int bottom = tabBandBottom.load();
+  if (bottom <= 0 || y < tabBandTop.load() - TAB_SWIPE_SLOP || y >= bottom + TAB_SWIPE_SLOP) return false;
+  // Content follows the finger: a swipe to the left brings in the next tab.
+  const int direction = swipe == MappedInputManager::SwipeDir::Left ? 1 : -1;
+  const int target = activeTab() + direction;
+  // Past either end the swipe does nothing, rather than leaving the screen.
+  if (target >= 0 && target < tabCount()) {
+#if FREEINK_CAP_TOUCH
+    closeSwipeDelete();
+#endif
+    activeNav().selected = 0;  // like a tab tap: focus lands on the band
+    stepTab(direction);
+  }
+  return true;
 }
 
 void UiTabListActivity::moveRingTo(const int ringIndex) {
@@ -110,10 +136,7 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   if (tabMinSlotWidth > 0 && count > 0) {
     const int barWidth = renderer.getScreenWidth() - 2 * metrics.contentSidePadding;
     shown = std::clamp(barWidth / tabMinSlotWidth, 1, count);
-    const int active = activeTab();
-    if (active < tabWindowFirst) tabWindowFirst = active;
-    if (active >= tabWindowFirst + shown) tabWindowFirst = active - shown + 1;
-    tabWindowFirst = std::clamp(tabWindowFirst, 0, count - shown);
+    tabWindowFirst = tabWindow::firstVisible(tabWindowFirst, activeTab(), shown, count);
     first = tabWindowFirst;
   }
   fui::TabItem tabs[MAX_TABS];
@@ -209,6 +232,8 @@ void UiTabListActivity::buildTabBar(UiScreen& screen) {
   const fui::Rect tabRect{static_cast<int16_t>(contentTabRect.x - safeRect.x), contentTabRect.y,
                           static_cast<int16_t>(contentTabRect.width + frameRect.width - safeRect.width),
                           contentTabRect.height};
+  tabBandTop = tabRect.y;
+  tabBandBottom = tabRect.bottom();
   // Focused band wash is the Lyra treatment; legacy RoundedRaff keeps the
   // band plain in both states.
   if (tabsFocused && !metrics.tabPillFullSlot) {

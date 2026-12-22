@@ -64,14 +64,17 @@
 #include "activities/settings/TextSettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/wiki/WikiActivity.h"
+#include "activities/wiki/WikiQuery.h"
 #include "clippings/ClippingText.h"
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "sync/SyncEngine.h"
 #include "util/AchievementPopupUtils.h"
 #include "util/BookIdentity.h"
 #include "util/ButtonNavigator.h"
 #include "util/CompletedBookMover.h"
+#include "util/Dictionary.h"
 #include "util/ScreenshotUtil.h"
 #include "util/TaskWatchdog.h"
 
@@ -406,7 +409,6 @@ void EpubReaderActivity::onEnter() {
 
 void EpubReaderActivity::onExit() {
   Activity::onExit();
-  if (epub) pluginSession.exit(epub->getPath());
 
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
 
@@ -437,7 +439,40 @@ void EpubReaderActivity::onExit() {
 }
 
 void EpubReaderActivity::prepareForSleep() {
-  if (epub) pluginSession.flush(epub->getPath());
+  if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
+  // Sync On Sleep (CrossPoint) runs after this activity is gone, so hand over the
+  // position now. ActivityManager already holds the render lock here.
+  CrossPointPosition position = getCurrentPosition();
+  if (isAtEndOfBook() && epub->getSpineItemsCount() > 0) {
+    // The finished screen sits one past the last chapter, which has no size or XPath.
+    // Hand over the end of the last chapter instead.
+    position = {epub->getSpineItemsCount() - 1, 1, 2};
+    position.hasResolvedSpineIndex = true;
+  }
+  syncEngine::noteSleepBook(epub->getPath(), position);
+}
+
+VocabularyContext EpubReaderActivity::vocabularyContext() {
+  VocabularyContext vocabulary;
+  if (!epub || !SETTINGS.vocabularyHistoryEnabled) return vocabulary;
+  vocabulary.title = epub->getTitle();
+  vocabulary.author = epub->getAuthor();
+  vocabulary.spine = static_cast<uint16_t>(currentSpineIndex);
+  if (section) {
+    vocabulary.page = static_cast<uint16_t>(section->currentPage + 1);
+    // TOC anchors are indexed by rendered page; several on one page cannot be told apart.
+    const int tocIndex = section->getTocIndexForPage(section->currentPage);
+    if (tocIndex >= 0) vocabulary.chapter = epub->getTocItem(tocIndex).title;
+  }
+  if (!vocabularyMetadata) {
+    auto metadata = makeUniqueNoThrow<Epub::SyncMetadata>();
+    if (metadata && epub->loadSyncMetadata(*metadata)) vocabularyMetadata = std::move(metadata);
+  }
+  if (vocabularyMetadata) {
+    vocabulary.series = vocabularyMetadata->series;
+    vocabulary.seriesIndex = vocabularyMetadata->seriesIndex;
+  }
+  return vocabulary;
 }
 
 ReaderRenderSpec EpubReaderActivity::makeRenderSpec(const uint16_t viewportWidth, const uint16_t viewportHeight) const {
@@ -689,7 +724,7 @@ bool EpubReaderActivity::runLongPressMenuFunction() {
   }
 }
 
-void EpubReaderActivity::openDictionaryWordSelect(const bool isWiki) {
+void EpubReaderActivity::openDictionaryWordSelect() {
   int overlayMarginLeft = 0;
   int overlayMarginTop = 0;
   auto page = loadCurrentPageForOverlay(overlayMarginLeft, overlayMarginTop);
@@ -698,19 +733,20 @@ void EpubReaderActivity::openDictionaryWordSelect(const bool isWiki) {
     return;
   }
   READING_STATS.noteActivity();
-  startActivityForResult(
-      std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                     overlayMarginLeft, overlayMarginTop, isWiki),
-      [this](const ActivityResult&) {
-        READING_STATS.resumeSession();
-        ReaderUtils::requestReaderUiTransitionRefresh(renderer);
-        requestUpdate();
-      });
+  startActivityForResult(std::make_unique<DictionaryWordSelectActivity>(
+                             renderer, mappedInput, page, SETTINGS.getReaderFontId(), overlayMarginLeft,
+                             overlayMarginTop, std::string{}, vocabularyContext()),
+                         [this](const ActivityResult&) {
+                           READING_STATS.resumeSession();
+                           ReaderUtils::requestReaderUiTransitionRefresh(renderer);
+                           requestUpdate();
+                         });
 }
 
 // Clippings (CrossPoint): select text from the current page onwards. On touch a
 // long press on a saved clipping removes it instead.
-void EpubReaderActivity::startClipSelection(const int initialX, const int initialY) {
+void EpubReaderActivity::startClipSelection(const int initialX, const int initialY,
+                                            const ClipSelectionActivity::Mode mode) {
   if (!section || !epub || section->currentPage < 0 || section->currentPage >= section->pageCount) return;
 
   const int pageNumber = section->currentPage;
@@ -761,7 +797,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
   std::string author = epub->getAuthor();
 
   auto activity = makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, std::move(pages), marginLeft,
-                                                           marginTop, initialX, initialY);
+                                                           marginTop, initialX, initialY, mode);
   if (!activity) {
     LOG_ERR("CLIP", "Failed to allocate clipping selection activity");
     requestUpdate();
@@ -792,6 +828,10 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
     }
     if (clipping.action == ClippingResult::Action::Lookup) {
       lookUpSelectedText(clipping.text);
+      return;
+    }
+    if (clipping.action == ClippingResult::Action::Wiki) {
+      lookUpInWiki(clipping.text);
       return;
     }
     const uint16_t paragraphIndex =
@@ -831,8 +871,9 @@ void EpubReaderActivity::lookUpSelectedText(const std::string& text) {
     requestUpdate();
     return;
   }
-  auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                                overlayMarginLeft, overlayMarginTop, false, text);
+  auto lookup =
+      makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
+                                                      overlayMarginLeft, overlayMarginTop, text, vocabularyContext());
   if (!lookup) {
     LOG_ERR("CLIP", "OOM: dictionary lookup activity");
     requestUpdate();
@@ -918,6 +959,10 @@ void EpubReaderActivity::anchorLegacyClippings(const Page& page) {
   legacyAnchorSpine = currentSpineIndex;
   legacyAnchorPage = section->currentPage;
   legacyHighlights::anchorOnPage(*section, currentSpineIndex, page);
+}
+
+void EpubReaderActivity::lookUpInWiki(const std::string& text) {
+  openWikiSearch(wiki::queryFromSelection(Dictionary::cleanWord(text.c_str())));
 }
 
 // Offline Wikipedia: open the wiki search pre-filled with `query` (book title / author).
@@ -1061,7 +1106,6 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
 }
 
 void EpubReaderActivity::loop() {
-  if (epub) pluginSession.openOnceRendered(epub->getPath());
   if (!epub) {
     // Should never happen
     finish();
@@ -1797,7 +1841,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
     }
     case EpubReaderMenuActivity::MenuAction::SEARCH_WIKIPEDIA:
     case EpubReaderMenuActivity::MenuAction::SEARCH_WIKIPEDIA_WORD: {
-      openDictionaryWordSelect(true);
+      startClipSelection(-1, -1, ClipSelectionActivity::Mode::WikiLookup);
       break;
     }
     case EpubReaderMenuActivity::MenuAction::SEARCH_WIKIPEDIA_AUTHOR: {
@@ -2070,7 +2114,6 @@ std::string EpubReaderActivity::moveCompletedBookIfEnabled() {
   const std::string coverBmpPath = epub->getCoverBmpPath();
   {
     RenderLock lock(*this);
-    pluginSession.exit(sourcePath);
     section.reset();
     ImageBlock::setExtractor(nullptr, nullptr);
     epub.reset();
@@ -2143,10 +2186,6 @@ bool EpubReaderActivity::pageTurn(bool isForwardTurn) {
     }
   }
   const int newPage = section ? section->currentPage : nextPageNumber;
-  {
-    RenderLock lock(*this);
-    pluginSession.noteTurn(isForwardTurn, currentSpineIndex != oldSpineIndex || newPage != oldPage);
-  }
   if (currentSpineIndex != oldSpineIndex || newPage != oldPage) {
     sessionProgressTouched = true;
   }
@@ -2265,7 +2304,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   if (currentSpineIndex == epub->getSpineItemsCount()) {
     discardOverlayPage();
     renderEndOfBook();
-    pluginSession.rendered(10000);
     return;
   }
 
@@ -2598,7 +2636,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     }
     lastRenderCompleteMs = millis();
-    pluginSession.rendered(getProgressBasisPoints());
   }
   // Menus, screenshots and overlays can request a render without moving the
   // reader. Avoid several FAT operations for the same position file.
@@ -2723,12 +2760,6 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
   HalDisplay::RefreshMode configuredRefreshMode = HalDisplay::FAST_REFRESH;
   const bool hasConfiguredRefreshMode = ReaderUtils::getConfiguredReaderRefreshMode(configuredRefreshMode);
   const bool tiledGrayscale = needsAnyGrayscale && grayscale.stripUploads;
-  // Paper Mono only (no other panel combines): defer the B/W base activation so
-  // the gray planes join it in a single waveform. Displaying the base
-  // separately makes the gray pass re-drive the whole text body — a visible
-  // flash on every AA page.
-  const bool combinedGrayscaleBase = tiledGrayscale && !pageHasImages && !hasConfiguredRefreshMode &&
-                                     grayscale.base == HalDisplay::GrayscaleBase::Combined;
   const bool overlapRefresh =
       tiledGrayscale && grayscale.asyncBase && !pageHasImages && !hasConfiguredRefreshMode && !manualRefreshPending;
   auto renderGrayscalePass = [&]() {
@@ -2774,10 +2805,6 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
                            : cleanImageBasePending    ? HalDisplay::HALF_REFRESH
                                                       : HalDisplay::FAST_REFRESH);
     pagesUntilFullRefresh = 1;
-  } else if (combinedGrayscaleBase) {
-    // Stash the base without activating; displayGrayBuffer() below commits
-    // base + grays as one waveform.
-    ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh, manualRefreshPending);
   } else if (needsAnyGrayscale) {
     if (manualRefreshPending || hasConfiguredRefreshMode) {
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, manualRefreshPending);
@@ -2892,13 +2919,11 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
       const auto tGrayStart = millis();
       if (!scratch) {
         LOG_ERR("ERS", "OOM: grayscale strip scratch (%d bytes); skipping AA this page", gwBytes * STRIP_ROWS);
-        if (overlapRefresh || combinedGrayscaleBase) {
+        if (overlapRefresh) {
           // The BW refresh ran the shadow-free async path, so controller RAM's
           // differential baseline was never rebuilt. Even with AA skipped it must
           // be re-synced from the intact BW framebuffer, or the next differential
-          // update diffs against stale contents. On the combined-base path the
-          // base activation is still deferred; this cleanup commits it so the
-          // page reaches the panel even without its grays.
+          // update diffs against stale contents.
           renderer.cleanupGrayscaleWithFrameBuffer();
         }
       } else {
@@ -3003,8 +3028,8 @@ int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int
       const char* text = block->wordText(i);
       if (!clippingText::hasVisibleText(text)) continue;
       const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
-      const int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), text, style,
-                                                 block->getBlockStyle().characterSpacing);
+      const int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), block->laidOutWord(i),
+                                                 style, block->getBlockStyle().characterSpacing);
       if (width <= 0) continue;
       const uint16_t index = wordIndex++;
       const Rect rect =
@@ -3021,17 +3046,17 @@ int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int
   return -1;
 }
 
-void EpubReaderActivity::drawClippingHighlights(const Page& page, const int fontId, const int orientedMarginTop,
+bool EpubReaderActivity::drawClippingHighlights(const Page& page, const int fontId, const int orientedMarginTop,
                                                 const int orientedMarginLeft) const {
   if (!section || !CLIPPINGS.hasClippings() || section->currentPage < 0 || section->currentPage >= section->pageCount) {
-    return;
+    return false;
   }
 
   size_t chapterClippings = 0;
   for (size_t i = 0; i < CLIPPINGS.clippingCount(); ++i) {
     if (CLIPPINGS.clippingAt(i)->spineIndex == currentSpineIndex) ++chapterClippings;
   }
-  if (!chapterClippings) return;
+  if (!chapterClippings) return false;
 
   const auto started = millis();
   size_t highlightedWords = 0;
@@ -3067,7 +3092,7 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
       const char* text = block->wordText(i);
       if (!clippingText::hasVisibleText(text)) continue;
       const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
-      int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), text, style,
+      int width = renderer.getTextAdvanceX(clippingWordFont(renderer, fontId, *block, i), block->laidOutWord(i), style,
                                            block->getBlockStyle().characterSpacing);
       if (width <= 0) continue;
       const uint16_t wordIndex = pageWordIndex++;
@@ -3100,6 +3125,7 @@ void EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
   }
   LOG_DBG("CLIP", "Highlight pass: chapter_clips=%u highlighted_words=%u time=%lums",
           static_cast<unsigned>(chapterClippings), static_cast<unsigned>(highlightedWords), millis() - started);
+  return highlightedWords != 0;
 }
 
 void EpubReaderActivity::renderStatusBar() const {
@@ -4223,7 +4249,6 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode) {
     discardOverlayPage();
     section.reset();
     ImageBlock::setExtractor(nullptr, nullptr);
-    pluginSession.exit(epub->getPath());
     epub.reset();
   }
   LOG_DBG("KOSync", "EPUB reader state released before sync (heap after: %u)",

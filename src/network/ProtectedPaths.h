@@ -5,8 +5,7 @@
 
 #include <string>
 
-// Credential stores no web request (file manager, plugin endpoints) or plugin
-// manifest may read or write: their passwords are obfuscated with a device
+// Credential stores no web request (file manager) may read or write: their passwords are obfuscated with a device
 // key, so the files must stay on the device. Mirrors the getFilePath() of
 // WifiCredentialStore, OpdsServerStore and KOReaderCredentialStore. Prefix
 // match, so the stores' temp/backup siblings are covered too.
@@ -63,12 +62,6 @@ inline bool isSensitivePath(const char* path) {
     if (strncasecmp(canon.c_str(), file, strlen(file)) == 0) return true;
   }
   return false;
-}
-
-// A plugin-supplied path (web request or device.json): absolute, no parent
-// refs, not a credential store.
-inline bool isPluginPath(const std::string& p) {
-  return p.size() > 1 && p[0] == '/' && p.find("..") == std::string::npos && !isSensitivePath(p.c_str());
 }
 
 }  // namespace protectedpaths

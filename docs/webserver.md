@@ -111,7 +111,10 @@ The Settings page exposes many firmware settings in the browser. It also has
 cards for:
 
 - Saved Wi-Fi networks
-- OPDS servers
+- OPDS servers, with the download folder and filename format below the server list
+
+Brightness and the frontlight switch appear in a Frontlight card only on
+boards that have a frontlight.
 
 Passwords are accepted when adding or editing entries, but saved passwords are
 not returned by the API.
@@ -134,12 +137,6 @@ Copy them into `/fonts/` or `/.fonts/` on the SD card. The Fonts page and
 [SD card font guide](./sd-card-fonts.md) for the direct font folder layout.
 To remove a loose direct font, delete its file from the SD card. The Fonts page
 can delete a family stored in a subfolder.
-
-### Plugins
-
-The Plugins page shows the web settings cards of installed SD-card plugins.
-Its navigation link appears only while **Settings > Connectivity > Plugins** is
-enabled on the device. See [SD-card plugins](./sd-plugins.md).
 
 ## Command Line Use
 

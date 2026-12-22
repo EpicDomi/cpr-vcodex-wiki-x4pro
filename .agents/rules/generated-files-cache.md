@@ -53,17 +53,22 @@ release conversion downloads source fonts, so verify asset hashes before publish
 
 ### Cache Structure on SD Card
 
-Book data uses `/.crosspoint/epub_<hash>/{book.bin,progress.bin,cover.bmp,sections/*.bin}`.
-The directory key is `std::hash<std::string>{}(filepath)`, not content identity.
+Book data uses `/.crosspoint/epub_<path-hash>_<size>_<mtime>/{book.bin,progress.bin,cover.bmp,sections/*.bin}`.
+The directory key combines the path hash with the source file size and FAT modification time.
 Rename/move flows must preserve progress and other book state; replacing contents
-at the same path leaves this key unchanged.
+at the same path selects a different cache when size or modification time changes.
+`Epub::makeCachePath()` only computes a key; rename and move targets use it.
+`Epub::findCachePath()` looks up the book's own cache. When the book can be read, an older
+path-only `epub_<hash>` folder exists, and the new key does not, it deletes that
+folder's `sections/` (section files store absolute image paths), then renames the
+folder to the new key.
 
 ### Cache Invalidation Rules
 
 Inspect `Section::loadSectionFile()` for the full comparison of layout settings,
 fonts, and viewport dimensions. Format/version mismatches invalidate saved data.
-Path changes select another cache; same-path content replacement needs the
-appropriate freshness check and an affected-cache reset during testing.
+Path changes select another cache; verify that same-path replacement selects a
+fresh cache and that a rename still follows the existing cached state.
 
 Back up progress/state first. Prefer clearing only the affected book's
 `sections/` when checking layout regeneration. Removing all of `.crosspoint/`
@@ -89,7 +94,5 @@ completed and partial caches after a format change.
 - `/.crosspoint/library.idx` has independent format/fold versions, freshness,
   and rebuild rules: see the CLX1 section of [file-formats.md](../../docs/file-formats.md)
   and `lib/LibraryIndex/`.
-- Plugin manifests, outboxes, metadata sidecars, and per-book keys follow
-  [sd-plugins.md](../../docs/sd-plugins.md) and
-  [plugin-events.md](../../docs/plugin-events.md). Preserve isolation and
-  existing rename/state handling.
+- Per-book keys and `<book>.meta.json` sidecars from the removed plugin system
+  may still be on cards: keep the existing read and rename handling.

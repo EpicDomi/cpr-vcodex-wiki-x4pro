@@ -108,10 +108,12 @@ namespace textsettings {
   struct PreviewLayout {};
 """ + preview_caption + r"""
 }
+#include "activities/TabWindow.h"
 struct UiTabListActivity {
   struct { bool touch = false; bool hasTouch() const { return touch; } } mappedInput;
   int tabPillMaxPad = 0, selected = 0;
   int tabMinSlotWidth = 0, tabWindowFirst = 0;  // no sliding window on this screen
+  int tabBandTop = 0, tabBandBottom = 0;
   struct { int getScreenWidth() const { return 480; } } renderer;
   int tabCount() const { return 4; }
   const char* tabLabel(int index) const {

@@ -1,5 +1,6 @@
 #pragma once
 #include <I18n.h>
+#include <VectorFontSupport.h>
 
 #include <functional>
 #include <span>
@@ -38,12 +39,12 @@ enum class SettingAction {
   Network,
   Bluetooth,
   ClearCache,
+  RefreshLibrary,
   CheckForUpdates,
   SdFirmwareUpdate,
   Language,
   DownloadFonts,
   TextSettings,
-  Plugins,
   KeyboardLayouts,
   // Fork: Apps tab
   SyncDay,
@@ -69,6 +70,7 @@ enum class SettingAction {
   ScreenClean,
   SleepApp,
   IfFound,
+  UiFont,
   HomeButton,
   SideButtons,  // Fork: src/fork/SideButtonSettingsActivity
   About,
@@ -261,6 +263,7 @@ class SettingsActivity final : public UiTabListActivity {
   bool quickResumeTimeoutAutoEnabled = false;
 
   OptionPopup optionPopup;
+  bool redrawPopupBackground = false;
 
   // Row structure (label/actionValue) for *currentSettings, rebuilt only when
   // the active category or a category's setting list changes

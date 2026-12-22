@@ -32,7 +32,7 @@
   --backdrop: rgb(0 0 0 / 50%);
 }
 
-/* Settings-style list rows and toggles, used by Settings, Fonts, and plugin cards. */
+/* Settings-style list rows and toggles, used by Settings and Fonts. */
 .web-ui .setting-row,
 .web-ui .family {
   display: flex;
@@ -104,69 +104,6 @@
   transform: translateX(22px);
 }
 
-/* SD-card plugin cards on the File Manager and Plugins pages. */
-#plugin-container {
-  display: grid;
-  gap: 15px;
-  margin: 15px 0;
-}
-#plugin-container .card {
-  margin: 0;
-  border: 1px solid var(--border-color);
-}
-#plugin-container .setting-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 280px);
-  gap: 16px;
-  padding: 12px 0;
-}
-#plugin-container .setting-name {
-  font-weight: 600;
-}
-#plugin-container .setting-control {
-  min-width: 0;
-}
-#plugin-container input[type="text"],
-#plugin-container input[type="password"],
-#plugin-container input[type="number"],
-#plugin-container select,
-#plugin-container textarea {
-  width: 100%;
-}
-#plugin-container textarea {
-  min-height: 96px;
-  resize: vertical;
-}
-#plugin-container .btn-small {
-  border: 1px solid var(--accent-color);
-  border-radius: 6px;
-  background: var(--accent-color-10);
-  color: var(--accent-color);
-  font-weight: 600;
-}
-#plugin-container .btn-small:hover:not(:disabled) {
-  background: var(--border-color);
-}
-#plugin-container .btn-add {
-  border-color: var(--button-bg);
-  background: var(--button-bg);
-  color: var(--button-text);
-}
-#plugin-container .btn-add:hover:not(:disabled) {
-  background: var(--button-hover);
-}
-#plugin-container input:disabled,
-#plugin-container select:disabled,
-#plugin-container textarea:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-#plugin-container hr {
-  margin: 18px 0;
-  border: 0;
-  border-top: 1px solid var(--border-color);
-}
-
 .web-ui .loader-container {
   display: flex;
   justify-content: center;
@@ -196,13 +133,20 @@ body.web-ui  {
   background: var(--bg);
   color: var(--font-color);
   line-height: 1.5;
+  /* A short page fills the window, so the footer ends at its bottom edge. */
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh; /* the visible height on mobile browsers, where supported */
 }
 
 .web-ui .page-content  {
-  max-width: 960px;
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1008px; /* 960px content + 2 * 24px padding */
   margin: 0 auto 48px;
   padding: 32px 24px 0;
-  min-height: calc(100vh - 140px);
 }
 
 .web-ui .brand  {
@@ -948,26 +892,6 @@ body.web-ui  {
   .web-ui .web-dialog-actions {
     flex-direction: column-reverse;
   }
-  #plugin-container {
-    gap: 10px;
-    margin: 10px 0;
-  }
-  #plugin-container .setting-row {
-    grid-template-columns: 1fr;
-    gap: 7px;
-  }
-  #plugin-container input[type="text"],
-  #plugin-container input[type="password"],
-  #plugin-container input[type="number"],
-  #plugin-container select,
-  #plugin-container textarea {
-    min-height: 44px;
-  }
-  #plugin-container .btn-small {
-    min-height: 48px;
-    padding: 10px 12px;
-    font-size: 1em;
-  }
 }
 
 /* Dark theme: kept last so it overrides the light rules above at equal specificity. */
@@ -1002,8 +926,5 @@ body.web-ui  {
   }
   .web-ui .card  {
     box-shadow: 0 0 0 1px var(--border-color), var(--shadow-sm);
-  }
-  #plugin-container .card  {
-    box-shadow: none;
   }
 }

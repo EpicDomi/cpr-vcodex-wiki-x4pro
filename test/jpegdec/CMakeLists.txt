@@ -19,6 +19,8 @@ if(NOT platformio_config MATCHES "JPEGDEC.git#86282979224c8a32fd51e091ed5a35b0c6
 endif()
 
 set(patched_source "${CMAKE_CURRENT_BINARY_DIR}/patched")
+# A reconfigure would otherwise patch the already patched copy.
+file(REMOVE_RECURSE "${patched_source}")
 file(COPY "${jpegdec_source_SOURCE_DIR}/src" DESTINATION "${patched_source}")
 # Give git apply an explicit root. Inside the firmware repository it would
 # otherwise silently skip src/jpeg.inl as outside this build subdirectory.

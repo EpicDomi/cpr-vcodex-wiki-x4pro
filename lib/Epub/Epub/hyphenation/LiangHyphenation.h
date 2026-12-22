@@ -17,20 +17,18 @@ struct LiangWordConfig {
   // Predicate used to reject non-alphabetic characters before pattern lookup.  Returning false causes
   // the entire word to be skipped, matching the behavior of classic TeX hyphenation tables.
   bool (*isLetter)(uint32_t);
-  // Language-specific case folding that matches how the TeX patterns were authored (usually lower-case
-  // ASCII for Latin and lowercase Cyrillic for Russian).  Patterns are stored in UTF-8, so this must
-  // operate on Unicode scalars rather than bytes.
-  uint32_t (*toLower)(uint32_t);
   // Minimum codepoints required on the left/right of any break.  These correspond to TeX's
   // lefthyphenmin and righthyphenmin knobs.
   size_t minPrefix;
   size_t minSuffix;
+  // Lowercasing before pattern lookup; null uses utf8ToLower. Turkish needs its own (I -> dotless ı).
+  uint32_t (*toLower)(uint32_t) = nullptr;
 
   // Lightweight aggregate constructor so call sites can declare `const LiangWordConfig config(...)`
   // without verbose member assignment boilerplate.
-  LiangWordConfig(bool (*letterFn)(uint32_t), uint32_t (*lowerFn)(uint32_t), size_t prefix = kDefaultMinPrefix,
-                  size_t suffix = kDefaultMinSuffix)
-      : isLetter(letterFn), toLower(lowerFn), minPrefix(prefix), minSuffix(suffix) {}
+  explicit LiangWordConfig(bool (*letterFn)(uint32_t), size_t prefix = kDefaultMinPrefix,
+                           size_t suffix = kDefaultMinSuffix, uint32_t (*lowerFn)(uint32_t) = nullptr)
+      : isLetter(letterFn), minPrefix(prefix), minSuffix(suffix), toLower(lowerFn) {}
 };
 
 // Shared Liang pattern evaluator used by every language-specific hyphenator.

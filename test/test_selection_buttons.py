@@ -103,13 +103,16 @@ int main() {
 loop_prefix = "void ClipSelectionActivity::loop() {" + source.split(
     "void ClipSelectionActivity::loop() {", 1
 )[1].split("  int touchX = 0;", 1)[0] + "}\n"
-# vCodex keeps OptionPopup's body in OptionPopup.cpp; lift handleButtons() back into the model.
-popup_source = (ROOT / "src/components/OptionPopup.cpp").read_text()
-popup_buttons = "  bool handleButtons(" + popup_source.split("bool OptionPopup::handleButtons(", 1)[1].split(
-    "\n}\n", 1
-)[0] + "\n  }\n"
+popup_source = (ROOT / "src/components/OptionPopup.h").read_text()
+popup_buttons = "  bool handleButtons(" + popup_source.split("  bool handleButtons(", 1)[1].split(
+    "  bool processRender(", 1
+)[0]
+popup_confirm = "  void confirmSelection()" + popup_source.split("  void confirmSelection()", 1)[1].split(
+    "  void activate(", 1
+)[0]
 popup_harness = r"""
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <functional>
@@ -119,9 +122,10 @@ struct Input { bool touch = false, back = false, confirm = false, outsideTap = f
   bool hasTouch() const { return touch; }
 };
 struct Popup {
-  static constexpr int MAX_OPTIONS = 16;
   bool active = true;
-  int selectedIndex = 0;
+  std::atomic<int> selectedIndex{0};
+  int pendingScroll = 0;
+  bool followSelection = false;
   std::vector<int> ownedStrings{0};
   std::function<void(int)> onSelectCallback;
   // Scrolling viewport of the long-message popup: every row is visible here.
@@ -133,7 +137,7 @@ struct Popup {
     void reveal(int) const {}
   } viewport;
   bool isActive() const { return active; }
-""" + popup_buttons + r"""
+""" + popup_buttons + popup_confirm + r"""
   // Model an outside release after the shared touch router finds no dialog hit.
   bool handleInput(const Input& input, const std::function<void()>& update) {
     if (active && input.outsideTap) { active = false; update(); return true; }
@@ -173,6 +177,18 @@ int main() {
   confirmed.mappedInput.confirm = true;
   confirmed.loop();
   assert(confirmed.cancellations == 1);
+  Popup longPopup;
+  longPopup.ownedStrings.resize(129);
+  int chosen = -1;
+  longPopup.onSelectCallback = [&](int index) { chosen = index; };
+  longPopup.handleButtons(true, false, false, false, [] {});
+  assert(longPopup.selectedIndex == 128);
+  longPopup.handleButtons(false, true, false, false, [] {});
+  assert(longPopup.selectedIndex == 0);
+  for (int i = 0; i < 20; ++i) longPopup.handleButtons(false, true, false, false, [] {});
+  longPopup.handleButtons(false, false, true, false, [] {});
+  assert(chosen == 20);
+
   ClipSelectionActivity usable;
   usable.wordCount = 1;
   usable.mappedInput.back = true;

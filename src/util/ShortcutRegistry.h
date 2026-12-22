@@ -28,7 +28,6 @@ enum class ShortcutId {
   Sleep,
   OpdsBrowser,
   Library,
-  Plugins,
   Wiki,
 };
 
@@ -42,8 +41,8 @@ struct ShortcutDefinition {
   uint8_t CrossPointSettings::* visiblePtr;
 };
 
-inline const std::array<ShortcutDefinition, 20>& getShortcutDefinitions() {
-  static const std::array<ShortcutDefinition, 20> definitions = {
+inline const std::array<ShortcutDefinition, 19>& getShortcutDefinitions() {
+  static const std::array<ShortcutDefinition, 19> definitions = {
       ShortcutDefinition{ShortcutId::BrowseFiles, StrId::STR_BROWSE_FILES, StrId::STR_NONE_OPT, UIIcon::Folder,
                          &CrossPointSettings::browseFilesShortcut, &CrossPointSettings::browseFilesShortcutOrder,
                          &CrossPointSettings::browseFilesShortcutVisible},
@@ -105,9 +104,6 @@ inline const std::array<ShortcutDefinition, 20>& getShortcutDefinitions() {
       ShortcutDefinition{ShortcutId::Library, StrId::STR_LIBRARY, StrId::STR_NONE_OPT, UIIcon::Library,
                          &CrossPointSettings::libraryShortcut, &CrossPointSettings::libraryShortcutOrder,
                          &CrossPointSettings::libraryShortcutVisible},
-      ShortcutDefinition{ShortcutId::Plugins, StrId::STR_PLUGINS, StrId::STR_NONE_OPT, UIIcon::Plugins,
-                         &CrossPointSettings::pluginsShortcut, &CrossPointSettings::pluginsShortcutOrder,
-                         &CrossPointSettings::pluginsShortcutVisible},
       ShortcutDefinition{ShortcutId::Wiki, StrId::STR_NONE_OPT, StrId::STR_NONE_OPT, UIIcon::Wikipedia,
                          &CrossPointSettings::wikiShortcut, &CrossPointSettings::wikiShortcutOrder,
                          &CrossPointSettings::wikiShortcutVisible},

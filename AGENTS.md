@@ -127,12 +127,10 @@ detail, read only the `agent-docs/` file that applies.
   it can be downloaded as an SD font (NotoSansExtended).
 - **Reading stats**: vCodex's, offline on the device, keeping sync-on-sleep
   (a sync server comes later).
-- **Plugins**: removed, right after the CrossPoint develop merge (one pass
-  that also catches plugin code develop adds). They are CrossPoint's
-  declarative SD plugins (catalogs, event web requests, web-UI pages); about
-  60 KB of flash, no RAM, but shallow by design. Bespoke integrations are
-  built into the firmware instead. When merging CrossPoint later, leave its
-  plugin changes out.
+- **Plugins**: removed (with the CrossPoint develop merge, PR #6). They were
+  CrossPoint's declarative SD plugins (catalogs, event web requests, web-UI
+  pages). Bespoke integrations are built into the firmware instead. When
+  merging CrossPoint later, leave its plugin changes out.
 
 ## Where things live
 

@@ -178,14 +178,27 @@ void WikiActivity::activateIndex(int index) {
   }
 }
 
-void WikiActivity::openArticle(uint32_t article, uint32_t place, bool anchored) {
+void WikiActivity::openArticle(uint32_t article, uint32_t place, bool anchored, bool lookup) {
   if (!session_ || article == xwa::NO_ARTICLE) return;
   WikiReaderActivity::Target t;
   t.place.article = article;
   t.place.pos = place;
   t.byAnchor = anchored;
   startActivityForResult(std::make_unique<WikiReaderActivity>(renderer, mappedInput, session_, t),
-                         [this](const ActivityResult&) { rebuild(); });
+                         [this, lookup](const ActivityResult& r) {
+                           if (lookup && !std::holds_alternative<WikiHomeResult>(r.data)) {
+                             leaveToBook();
+                             return;
+                           }
+                           rebuild();
+                         });
+}
+
+void WikiActivity::leaveToBook() {
+  ActivityResult r;
+  r.isCancelled = true;
+  setResult(std::move(r));
+  finish();
 }
 
 void WikiActivity::openContinue() {
@@ -206,17 +219,12 @@ void WikiActivity::openSearch(const std::string& text, bool lookup) {
     const auto* kb = std::get_if<KeyboardResult>(&result.data);
     if (result.isCancelled || !kb) {
       // A word looked up from a book goes back to the book.
-      if (lookup) {
-        ActivityResult r;
-        r.isCancelled = true;
-        setResult(std::move(r));
-        finish();
-      }
+      if (lookup) leaveToBook();
       return;
     }
     if (kb->suggestion >= 0 && kb->suggestion < search_->count()) {
       const xwa::Hit h = search_->hit(kb->suggestion);
-      openArticle(h.article, h.hasAnchor() ? h.anchor : 0, h.hasAnchor());
+      openArticle(h.article, h.hasAnchor() ? h.anchor : 0, h.hasAnchor(), lookup);
       return;
     }
     if (kb->text.empty()) return;
@@ -225,12 +233,12 @@ void WikiActivity::openSearch(const std::string& text, bool lookup) {
     startActivityForResult(std::make_unique<WikiListActivity>(
                                renderer, mappedInput, kb->text, std::move(rows), 1,
                                [this](std::vector<WikiRow>& more) { return search_->listMore(more, listHits_); }),
-                           [this](const ActivityResult& r) {
+                           [this, lookup](const ActivityResult& r) {
                              if (r.isCancelled) return;
                              const auto* pick = std::get_if<IntervalResult>(&r.data);
                              if (!pick || pick->value >= listHits_.size()) return;
                              const xwa::Hit h = listHits_[pick->value];
-                             openArticle(h.article, h.hasAnchor() ? h.anchor : 0, h.hasAnchor());
+                             openArticle(h.article, h.hasAnchor() ? h.anchor : 0, h.hasAnchor(), lookup);
                            });
   });
 }

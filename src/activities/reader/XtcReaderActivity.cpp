@@ -143,7 +143,6 @@ void XtcReaderActivity::onEnter() {
 
 void XtcReaderActivity::onExit() {
   Activity::onExit();
-  if (xtc) pluginSession.exit(xtc->getPath());
 
   ReaderUtils::requestReaderUiTransitionRefresh(renderer);
 
@@ -159,10 +158,6 @@ void XtcReaderActivity::onExit() {
 bool XtcReaderActivity::endOfBookMenuActive() const {
   return isAtEndOfBook() && endOfBookOptionsReady.load(std::memory_order_acquire) && endOfBookOptions &&
          endOfBookOptions->menuActive();
-}
-
-void XtcReaderActivity::prepareForSleep() {
-  if (xtc) pluginSession.flush(xtc->getPath());
 }
 
 void XtcReaderActivity::clearEndOfBookOptionsIfNeeded() {
@@ -247,7 +242,6 @@ bool XtcReaderActivity::handleBackNavigation() {
 }
 
 void XtcReaderActivity::loop() {
-  if (xtc) pluginSession.openOnceRendered(xtc->getPath());
   READING_STATS.tickActiveSession();
   if (!xtc) {
     return;
@@ -339,7 +333,6 @@ void XtcReaderActivity::loop() {
     }
     requestUpdate();
   }
-  pluginSession.noteTurn(!skipPages && !prevTriggered, previousPage != currentPage);
 }
 
 void XtcReaderActivity::requestCurrentPageFullRefresh() {
@@ -368,7 +361,6 @@ std::string XtcReaderActivity::moveCompletedBookIfEnabled() {
   const std::string coverBmpPath = xtc->getCoverBmpPath();
   {
     RenderLock lock(*this);
-    pluginSession.exit(sourcePath);
     xtc.reset();
   }
 
@@ -410,7 +402,6 @@ void XtcReaderActivity::render(RenderLock&&) {
   // Bounds check
   if (isAtEndOfBook()) {
     renderEndOfBook();
-    pluginSession.rendered(10000);
     return;
   }
 
@@ -509,6 +500,7 @@ void XtcReaderActivity::renderPage() {
   const bool forceFullRefresh = pendingForceFullRefresh;
   pendingForceFullRefresh = false;
 
+  const ReaderUtils::ReaderRefreshScope readerRefresh;
   const uint16_t pageWidth = xtc->getPageWidth();
   const uint16_t pageHeight = xtc->getPageHeight();
   const uint8_t bitDepth = xtc->getBitDepth();
@@ -565,7 +557,6 @@ void XtcReaderActivity::renderPage() {
     drawStatusBarOverlays();
     ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);
     LOG_DBG("XTR", "Rendered page %lu/%lu (1-bit streaming)", currentPage + 1, xtc->getPageCount());
-    pluginSession.rendered(static_cast<int>(static_cast<uint64_t>(currentPage) * 10000 / xtc->getPageCount()));
     return;
   }
 
@@ -648,9 +639,7 @@ void XtcReaderActivity::renderPage() {
 
     // Base refresh. Periodic / forced / configured clean refreshes scrub via the
     // normal path and then precondition the panel for the gray planes; the
-    // ordinary cadence displays the grayscale base directly. Combined-base
-    // panels (Paper Mono, upstream) instead defer the base so the gray planes
-    // below join it in one waveform.
+    // ordinary cadence displays the grayscale base directly.
     HalDisplay::RefreshMode configuredRefreshMode = HalDisplay::FAST_REFRESH;
     const bool hasConfiguredRefreshMode = ReaderUtils::getConfiguredReaderRefreshMode(configuredRefreshMode);
     const bool cleanBase = forceFullRefresh || hasConfiguredRefreshMode || pagesUntilFullRefresh <= 1;
@@ -658,12 +647,8 @@ void XtcReaderActivity::renderPage() {
       const auto mode = forceFullRefresh           ? HalDisplay::FULL_REFRESH
                         : hasConfiguredRefreshMode ? configuredRefreshMode
                                                    : HalDisplay::HALF_REFRESH;
-      if (renderer.grayscaleCapabilities().base == HalDisplay::GrayscaleBase::Combined) {
-        renderer.displayGrayscaleBase(mode);
-      } else {
-        renderer.displayBuffer(mode);
-        renderer.preconditionGrayscale();
-      }
+      renderer.displayBuffer(mode);
+      renderer.preconditionGrayscale();
       pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
     } else {
       renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
@@ -714,7 +699,6 @@ void XtcReaderActivity::renderPage() {
     free(pageBuffer);
 
     LOG_DBG("XTR", "Rendered page %lu/%lu (2-bit grayscale)", currentPage + 1, xtc->getPageCount());
-    pluginSession.rendered(static_cast<int>(currentPage * 10000ULL / xtc->getPageCount()));
     return;
   } else {
     // 1-bit mode: 8 pixels per byte, MSB first
@@ -746,7 +730,6 @@ void XtcReaderActivity::renderPage() {
   ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);
 
   LOG_DBG("XTR", "Rendered page %lu/%lu (%u-bit)", currentPage + 1, xtc->getPageCount(), bitDepth);
-  pluginSession.rendered(static_cast<int>(static_cast<uint64_t>(currentPage) * 10000 / xtc->getPageCount()));
 }
 
 void XtcReaderActivity::saveProgress() const {
