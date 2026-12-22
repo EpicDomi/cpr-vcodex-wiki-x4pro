@@ -249,6 +249,8 @@ void addControlsRows(std::vector<SettingInfo>& v) {
     v.push_back(SettingInfo::Toggle(StrId::STR_FRONT_BTN_FOLLOW_ORIENTATION,
                                     &CrossPointSettings::frontButtonFollowOrientation));
   }
+  v.push_back(
+      SettingInfo::Toggle(StrId::STR_SIDE_BTN_FOLLOW_ORIENTATION, &CrossPointSettings::sideButtonFollowOrientation));
   v.push_back(SettingInfo::Enum(StrId::STR_LONG_PRESS_BEHAVIOR, &CrossPointSettings::longPressButtonBehavior,
                                 {StrId::STR_LONG_PRESS_BEHAVIOR_OFF, StrId::STR_LONG_PRESS_BEHAVIOR_SKIP,
                                  StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION}));
