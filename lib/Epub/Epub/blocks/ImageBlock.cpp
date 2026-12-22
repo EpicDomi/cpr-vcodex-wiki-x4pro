@@ -473,7 +473,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
   HalFile file;
   if (!Storage.openFileForRead("IMG", imagePath, file)) {
     LOG_ERR("IMG", "Image file not found: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }
@@ -482,7 +482,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
 
   if (fileSize == 0) {
     LOG_ERR("IMG", "Image file is empty: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }
@@ -504,7 +504,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
   ImageToFramebufferDecoder* decoder = ImageDecoderFactory::getDecoder(imagePath);
   if (!decoder) {
     LOG_ERR("IMG", "No decoder found for image: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }
@@ -514,7 +514,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
   bool success = decoder->decodeToFramebuffer(imagePath, renderer, config);
   if (!success) {
     LOG_ERR("IMG", "Failed to decode image: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }
