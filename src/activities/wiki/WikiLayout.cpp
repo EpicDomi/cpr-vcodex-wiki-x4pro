@@ -625,54 +625,71 @@ class Flow {
   // Splits word_ so its first part (plus a hyphen when needed) fits in
   // `room`; the rest stays in word_. False when no break point fits.
   bool splitWord(int16_t room, bool anyBreak) {
-    if (word_.size() != 1 || word_[0].kind != Atom::Text) {
-      if (!anyBreak || word_.size() < 2) return false;
-      // Several atoms (styles, boxes): break between them.
+    if (anyBreak && word_.size() > 1) {
+      // Several atoms (styles, links, boxes): break between them.
       int w = 0;
       size_t k = 0;
-      while (k < word_.size() && w + word_[k].w <= room) w += word_[k++].w;
-      if (k == 0 || k == word_.size()) return false;
-      for (size_t i = 0; i < k; i++) line_.push_back(word_[i]);
-      word_.erase(word_.begin(), word_.begin() + static_cast<long>(k));
-      word_[0].space = false;
-      word_[0].brk = false;
-      return true;
-    }
-    const Atom whole = word_[0];
-    const std::string text(text_.c_str() + whole.a, whole.b);
-    std::vector<Hyphenator::BreakInfo> breaks;
-    if (st_.hyphenate || anyBreak) breaks = Hyphenator::breakOffsets(text, anyBreak);
-    if (anyBreak && breaks.empty()) {
-      // Any code point boundary will do for a word wider than a line.
-      const uint8_t* p = reinterpret_cast<const uint8_t*>(text.data());
-      const uint8_t* end = p + text.size();
-      while (p < end) {
-        xwa::nextUtf8(p, end);
-        if (p < end) breaks.push_back({static_cast<size_t>(p - reinterpret_cast<const uint8_t*>(text.data())), false});
+      while (k < word_.size()) {
+        const int add = word_[k].w + (k > 0 && word_[k].glue ? word_[k].spaceW : 0);
+        if (w + add > room) break;
+        w += add;
+        k++;
+      }
+      if (k == word_.size()) return false;
+      if (k > 0) {
+        for (size_t i = 0; i < k; i++) line_.push_back(word_[i]);
+        word_.erase(word_.begin(), word_.begin() + static_cast<long>(k));
+        word_[0].space = false;
+        word_[0].brk = false;
+        return true;
       }
     }
-    // The longest first part that fits.
+    // Break inside the first atom, as in a long web address with a full stop
+    // or a note mark after it.
+    if (word_[0].kind != Atom::Text) return false;
+    const std::string text(text_.c_str() + word_[0].a, word_[0].b);
+    if (st_.hyphenate || anyBreak) {
+      if (splitFirstAt(text, Hyphenator::breakOffsets(text, anyBreak), room)) return true;
+    }
+    if (!anyBreak) return false;
+    // Any character boundary will do for a word wider than a line.
+    std::vector<Hyphenator::BreakInfo> breaks;
+    const uint8_t* begin = reinterpret_cast<const uint8_t*>(text.data());
+    const uint8_t* p = begin;
+    const uint8_t* end = begin + text.size();
+    while (p < end) {
+      const size_t at = static_cast<size_t>(p - begin);
+      if (!xwa::isCombining(xwa::nextUtf8(p, end)) && at > 0) breaks.push_back({at, false});
+    }
+    return splitFirstAt(text, breaks, room);
+  }
+
+  // Splits word_'s first atom (its text given) at the last of `breaks` whose
+  // first part fits in `room`.
+  bool splitFirstAt(const std::string& text, const std::vector<Hyphenator::BreakInfo>& breaks, int16_t room) {
     for (auto it = breaks.rbegin(); it != breaks.rend(); ++it) {
       if (it->byteOffset == 0 || it->byteOffset >= text.size()) continue;
       std::string head = text.substr(0, it->byteOffset);
       if (it->requiresInsertedHyphen) head += '-';
-      Atom first = whole;
+      Atom first = word_[0];
       first.a = store(head.data(), head.size());
       first.b = static_cast<uint32_t>(head.size());
       first.w = measure(first);
-      if (first.w > room) continue;
-      Atom rest = whole;
+      if (first.w > room) {
+        text_.resize(first.a);
+        continue;
+      }
+      Atom rest = word_[0];
       rest.space = false;
       rest.brk = false;
+      rest.glue = false;
       rest.spaceW = 0;
-      rest.a = whole.a + static_cast<uint32_t>(it->byteOffset);
-      rest.b = whole.b - static_cast<uint32_t>(it->byteOffset);
       // Measuring needs the rest NUL-terminated on its own.
-      rest.a = store(text_.c_str() + rest.a, rest.b);
+      rest.a = store(text.data() + it->byteOffset, text.size() - it->byteOffset);
+      rest.b = static_cast<uint32_t>(text.size() - it->byteOffset);
       rest.w = measure(rest);
       line_.push_back(first);
-      word_.clear();
-      word_.push_back(rest);
+      word_[0] = rest;
       return true;
     }
     return false;
@@ -681,7 +698,15 @@ class Flow {
   void commitWord() {
     if (word_.empty()) return;
     for (Atom& a : word_) {
-      if (a.kind == Atom::Text) a.w = measure(a);
+      if (a.kind == Atom::Text) {
+        a.w = measure(a);
+      } else if (a.w > width_) {
+        // A formula or icon wider than the column is drawn smaller.
+        const float k = static_cast<float>(width_) / a.w;
+        a.w = width_;
+        a.up = static_cast<int16_t>(a.up * k);
+        a.down = static_cast<int16_t>(a.down * k);
+      }
     }
     for (int guard = 0; guard < 1000 && !word_.empty(); guard++) {
       const int16_t gap = line_.empty() ? 0 : (word_[0].space ? word_[0].spaceW : 0);
@@ -703,14 +728,6 @@ class Flow {
         continue;
       }
       // Alone on a line and still too wide.
-      if (word_.size() == 1 && word_[0].kind != Atom::Text) {
-        Atom& box = word_[0];
-        const float k = static_cast<float>(width_) / box.w;
-        box.w = width_;
-        box.up = static_cast<int16_t>(box.up * k);
-        box.down = static_cast<int16_t>(box.down * k);
-        continue;
-      }
       if (splitWord(width_, true)) {
         emitLine(false);
         continue;
