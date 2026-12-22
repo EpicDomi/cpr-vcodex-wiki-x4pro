@@ -102,15 +102,6 @@ ReadingBookStats withCoverPath(const ReadingBookStats& book, const std::string& 
   return updated;
 }
 
-const ReadingBookStats* findBook(const std::string& bookPath) {
-  for (const auto& book : READING_STATS.getBooks()) {
-    if (book.path == bookPath) {
-      return &book;
-    }
-  }
-  return nullptr;
-}
-
 std::string resolveStoredCoverPath(const std::string& coverBmpPath) {
   if (coverBmpPath.empty()) {
     return "";
@@ -404,7 +395,7 @@ void ReadingStatsDetailActivity::onEnter() {
   maxScrollOffset = 0;
   waitForConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
   waitForBackRelease = false;
-  if (const auto* book = findBook(bookPath)) {
+  if (const auto* book = READING_STATS.findBook(bookPath)) {
     resolvedCoverBmpPath = findFastCoverPath(*book);
     coverLoadPending = resolvedCoverBmpPath.empty();
   }
@@ -450,9 +441,12 @@ bool ReadingStatsDetailActivity::scrollContent(const int delta) {
   if (nextOffset == scrollOffset) {
     return false;
   }
-  scrollOffset = nextOffset;
-  selectedStatsItem = 0;
-  invalidateBaseScreenBuffer();
+  {
+    RenderLock lock(*this);
+    scrollOffset = nextOffset;
+    selectedStatsItem = 0;
+    invalidateBaseScreenBuffer();
+  }
   requestUpdate();
   return true;
 }
@@ -515,7 +509,7 @@ void ReadingStatsDetailActivity::freeBaseScreenBuffer() {
 }
 
 void ReadingStatsDetailActivity::openStatsActions() {
-  const auto* book = findBook(bookPath);
+  const auto* book = READING_STATS.findBook(bookPath);
   if (book == nullptr) {
     requestUpdate();
     return;
@@ -612,11 +606,14 @@ void ReadingStatsDetailActivity::loop() {
 
   if (coverLoadPending) {
     coverLoadPending = false;
-    if (const auto* book = findBook(bookPath)) {
+    if (const auto* book = READING_STATS.findBook(bookPath)) {
       const std::string resolvedCoverPath = ensureCoverPath(*book);
       if (!resolvedCoverPath.empty() && resolvedCoverPath != resolvedCoverBmpPath) {
-        resolvedCoverBmpPath = resolvedCoverPath;
-        invalidateBaseScreenBuffer();
+        {
+          RenderLock lock(*this);
+          resolvedCoverBmpPath = resolvedCoverPath;
+          invalidateBaseScreenBuffer();
+        }
         requestUpdate();
       }
     }
@@ -636,7 +633,7 @@ void ReadingStatsDetailActivity::loop() {
 void ReadingStatsDetailActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int pageWidth = renderer.getScreenWidth();
-  const auto* book = findBook(bookPath);
+  const auto* book = READING_STATS.findBook(bookPath);
   const auto& lastSessionSnapshot = READING_STATS.getLastSessionSnapshot();
   const bool showCompletionBanner = context.showSessionSummary && lastSessionSnapshot.valid &&
                                     lastSessionSnapshot.path == bookPath && lastSessionSnapshot.completedThisSession;
