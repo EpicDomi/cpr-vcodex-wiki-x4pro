@@ -51,6 +51,8 @@ constexpr size_t MAX_ANCHORS_PER_CHAPTER = 1024;
 constexpr size_t MAX_REFERENCED_ANCHORS_PER_CHAPTER = 1024;
 constexpr uint16_t MAX_REPEATED_IMAGE_RENDERS_PER_CHAPTER = 16;
 constexpr uint32_t LONG_PARSE_SERVICE_INTERVAL_MS = 50;
+constexpr uint32_t HEAP_RECHECK_INTERVAL_MS = 50;
+constexpr uint32_t HEAP_RECHECK_DROP = 4 * 1024;
 constexpr uint32_t SOFT_MIN_FREE_HEAP_FOR_TEXT_LAYOUT = 44 * 1024;
 constexpr uint32_t SOFT_MIN_MAX_ALLOC_FOR_TEXT_LAYOUT = 32 * 1024;
 constexpr uint32_t HARD_MIN_FREE_HEAP_FOR_TEXT_LAYOUT = 30 * 1024;
@@ -284,8 +286,20 @@ bool ChapterHtmlSlimParser::shouldAbortForLowMemory(const char* stage) {
     return true;
   }
 
+  // This runs for every element and line, and finding the largest free block walks the whole
+  // heap. Skip the walk while the last good answer is recent and little was allocated since.
+  const uint32_t now = millis();
+  const uint32_t freeNow = MemoryBudget::freeHeap();
+  if (lastGoodHeapFree != 0 && now - lastGoodHeapMs < HEAP_RECHECK_INTERVAL_MS &&
+      freeNow + HEAP_RECHECK_DROP >= lastGoodHeapFree) {
+    return false;
+  }
+  lastGoodHeapFree = 0;
+
   auto heap = MemoryBudget::snapshot();
   if (MemoryBudget::hasHeap(heap, SOFT_MIN_FREE_HEAP_FOR_TEXT_LAYOUT, SOFT_MIN_MAX_ALLOC_FOR_TEXT_LAYOUT)) {
+    lastGoodHeapFree = heap.freeHeap;
+    lastGoodHeapMs = now;
     return false;
   }
 
@@ -3367,6 +3381,7 @@ bool ChapterHtmlSlimParser::beginParse() {
   htmlEnded_ = false;
   lastLongParseServiceMs = 0;
   lowMemoryAbort = false;
+  lastGoodHeapFree = 0;
   attemptedLayoutCacheReclaim = false;
   attemptedTextLayoutFontCacheRelease = false;
   loggedSoftLowMemoryContinuation = false;

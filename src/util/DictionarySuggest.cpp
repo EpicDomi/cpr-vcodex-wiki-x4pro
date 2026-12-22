@@ -1,7 +1,7 @@
 // "Did you mean" spellings for a word the dictionary does not have (carried over
 // from vCodex's own dictionary). Kept apart from Dictionary.cpp, which tracks
 // CrossPoint upstream.
-#include <Arduino.h>
+#include <MemoryBudget.h>
 
 #include <algorithm>
 #include <cctype>
@@ -152,7 +152,7 @@ void Dictionary::suggest(const char* word, std::vector<std::string>& out, const 
   const uint32_t entriesToScan = (lo - firstSample + SAMPLES_EACH_SIDE + 1) * SAMPLE_INTERVAL;
 
   // 24 candidates of a few dozen bytes each; refuse rather than fragment a tight heap.
-  if (ESP.getMaxAllocHeap() < 16 * 1024) return;
+  if (MemoryBudget::maxAllocHeap() < 16 * 1024) return;
   std::vector<Candidate> candidates;
   candidates.reserve(MAX_CANDIDATES);
   for (uint32_t i = 0; i < entriesToScan && static_cast<uint32_t>(session.idx.position()) < session.idxSize; ++i) {

@@ -516,8 +516,8 @@ bool EpubReaderActivity::makeRoomForChapterBuild() {
 }
 
 bool EpubReaderActivity::buildTickHeapGate() {
-  buildHeapPaused =
-      ESP.getFreeHeap() < BACKGROUND_BUILD_MIN_FREE_HEAP || ESP.getMaxAllocHeap() < BACKGROUND_BUILD_MIN_MAX_ALLOC;
+  buildHeapPaused = MemoryBudget::freeHeap() < BACKGROUND_BUILD_MIN_FREE_HEAP ||
+                    MemoryBudget::maxAllocHeap() < BACKGROUND_BUILD_MIN_MAX_ALLOC;
   return !buildHeapPaused;
 }
 
@@ -1144,7 +1144,8 @@ void EpubReaderActivity::loop() {
     RenderLock lock(RenderLock::Mode::Try);
     if (lock.ownsLock() && overlay == Overlay::None && section && !section->isBuilding() && renderer.hasFrameBuffer() &&
         lastRenderCompleteMs != 0 && millis() - lastRenderCompleteMs > IDLE_PREWARM_DEBOUNCE_MS &&
-        ESP.getFreeHeap() > RENDER_MIN_FREE_HEAP && ESP.getMaxAllocHeap() > BACKGROUND_BUILD_MIN_MAX_ALLOC &&
+        MemoryBudget::freeHeap() > RENDER_MIN_FREE_HEAP &&
+        MemoryBudget::maxAllocHeap() > BACKGROUND_BUILD_MIN_MAX_ALLOC &&
         (idlePrewarmSpine != currentSpineIndex || idlePrewarmPage != section->currentPage)) {
       idlePrewarmSpine = currentSpineIndex;
       idlePrewarmPage = section->currentPage;
@@ -2870,11 +2871,11 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
 
     constexpr size_t PLANE_BUF_HEADROOM = 60000;
     constexpr size_t PLANE_BUF_MAX_ALLOC_RESERVE = 16 * 1024;
-    const auto grayFreeHeap = ESP.getFreeHeap();
-    const auto grayMaxAlloc = ESP.getMaxAllocHeap();
+    const auto grayFreeHeap = MemoryBudget::freeHeap();
+    const auto grayMaxAlloc = MemoryBudget::maxAllocHeap();
     const auto planeBufFits = [planeBytes] {
-      return ESP.getFreeHeap() >= planeBytes + PLANE_BUF_HEADROOM &&
-             ESP.getMaxAllocHeap() >= planeBytes + PLANE_BUF_MAX_ALLOC_RESERVE;
+      return MemoryBudget::freeHeap() >= planeBytes + PLANE_BUF_HEADROOM &&
+             MemoryBudget::maxAllocHeap() >= planeBytes + PLANE_BUF_MAX_ALLOC_RESERVE;
     };
     auto lsbPlaneBuf = (overlapRefresh && planeBufFits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
     auto msbPlaneBuf = (lsbPlaneBuf && planeBufFits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
@@ -2926,8 +2927,8 @@ void EpubReaderActivity::renderContents(std::shared_ptr<Page> page, const int or
       // font decoding, including a contiguous block; memory pressure keeps
       // the original two-pass path.
       constexpr size_t TEXT_STRIP_HEADROOM = 16 * 1024;
-      auto msbScratch = (scratch && dualTextPlanes && ESP.getFreeHeap() >= stripBytes + TEXT_STRIP_HEADROOM &&
-                         ESP.getMaxAllocHeap() >= stripBytes + TEXT_STRIP_HEADROOM)
+      auto msbScratch = (scratch && dualTextPlanes && MemoryBudget::freeHeap() >= stripBytes + TEXT_STRIP_HEADROOM &&
+                         MemoryBudget::maxAllocHeap() >= stripBytes + TEXT_STRIP_HEADROOM)
                             ? makeUniqueNoThrow<uint8_t[]>(stripBytes)
                             : nullptr;
       renderer.waitRefreshComplete();
@@ -4242,7 +4243,7 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode) {
 
   LOG_DBG("ERS", "Standalone sync handoff: spine=%d page=%d/%d", currentSpineIndex, currentPage, totalPages);
   LOG_DBG("KOSync", "Releasing EPUB reader state before sync (heap before: %u)",
-          static_cast<unsigned>(ESP.getFreeHeap()));
+          static_cast<unsigned>(MemoryBudget::freeHeap()));
   {
     RenderLock lock(*this);
     if (section) {
@@ -4257,7 +4258,7 @@ void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode) {
     epub.reset();
   }
   LOG_DBG("KOSync", "EPUB reader state released before sync (heap after: %u)",
-          static_cast<unsigned>(ESP.getFreeHeap()));
+          static_cast<unsigned>(MemoryBudget::freeHeap()));
   activityManager.goToKOReaderSync();
 }
 
