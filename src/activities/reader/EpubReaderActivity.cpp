@@ -2140,6 +2140,7 @@ bool EpubReaderActivity::pageTurn(bool isForwardTurn) {
   {
     RenderLock lock(*this);
     clearDeferredReposition();
+    turnedPastBuiltPages = false;
   }
   invalidateCurrentOverlayPageCache();
   const int oldSpineIndex = currentSpineIndex;
@@ -2147,7 +2148,9 @@ bool EpubReaderActivity::pageTurn(bool isForwardTurn) {
 
   if (isForwardTurn) {
     if (section->currentPage < section->pageCount - 1 || section->isBuilding() || section->isPartial()) {
+      RenderLock lock(*this);
       section->currentPage++;
+      turnedPastBuiltPages = section->currentPage >= section->pageCount;
     } else {
       // We don't want to delete the section mid-render, so grab the semaphore
       {
@@ -2542,8 +2545,19 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     }
     resetTaskWatchdogIfSubscribed();
   }
+  const bool turnedPastEnd = turnedPastBuiltPages;
+  turnedPastBuiltPages = false;
   if (!section->isBuilding() && section->pageCount > 0 &&
       section->currentPage >= static_cast<int>(section->pageCount)) {
+    if (turnedPastEnd && !section->isPartial()) {
+      // The page shown was the chapter's last: go on to the next chapter rather
+      // than draw the same page again.
+      nextPageNumber = 0;
+      currentSpineIndex++;
+      section.reset();
+      requestUpdate();
+      return;
+    }
     section->currentPage = section->pageCount - 1;
   }
   applyDeferredReposition();

@@ -185,6 +185,8 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   static constexpr int MAX_FOOTNOTE_DEPTH = 3;
   SavedPosition savedPositions[MAX_FOOTNOTE_DEPTH] = {};
   int footnoteDepth = 0;
+  // A forward turn went past the pages laid out so far; it may prove to be the chapter's end.
+  bool turnedPastBuiltPages = false;
 
   int lastSavedSpineIndex = -1;
   int lastSavedPage = -1;
