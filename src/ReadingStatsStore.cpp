@@ -1002,6 +1002,13 @@ bool ReadingStatsStore::isAutoBackupDue() const {
     return false;
   }
 
+  // This runs on every save (about once a minute while reading). Trust the
+  // remembered backup day before opening the backup files on the SD card.
+  const uint32_t rememberedDay = APP_STATE.lastReadingStatsBackupDayOrdinal;
+  if (rememberedDay != 0 && dayOrdinal >= rememberedDay && dayOrdinal - rememberedDay < intervalDays) {
+    return false;
+  }
+
   const uint32_t latestBackupDay = getLatestAutoBackupDayOrdinal();
   if (latestBackupDay != 0) {
     if (dayOrdinal <= latestBackupDay) {
