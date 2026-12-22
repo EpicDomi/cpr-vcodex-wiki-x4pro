@@ -30,9 +30,7 @@ RTC_NOINIT_ATTR uint8_t recordedStageRaw = static_cast<uint8_t>(BootRecovery::Bo
 uint32_t recoveryMask = 0;
 bool recoveryActive = false;
 
-bool isValidStage(const uint8_t raw) {
-  return raw <= static_cast<uint8_t>(BootRecovery::BootStage::Completed);
-}
+bool isValidStage(const uint8_t raw) { return raw <= static_cast<uint8_t>(BootRecovery::BootStage::Completed); }
 
 uint32_t getSkipMaskForStage(const BootRecovery::BootStage stage) {
   using Stage = BootRecovery::BootStage;
@@ -81,21 +79,13 @@ void saveRecoveryState() {
   String json;
   serializeJson(doc, json);
   const std::string tempPath = std::string(RECOVERY_FILE) + ".tmp";
-  if (Storage.exists(tempPath.c_str())) {
-    Storage.remove(tempPath.c_str());
-  }
   if (!Storage.writeFile(tempPath.c_str(), json)) {
     CPR_VCODEX_LOG_EVENT("BOOT", "Failed to write recovery temp file");
     return;
   }
-  if (Storage.exists(RECOVERY_FILE) && !Storage.remove(RECOVERY_FILE)) {
+  if (!Storage.replaceFile(tempPath.c_str(), RECOVERY_FILE)) {
     Storage.remove(tempPath.c_str());
     CPR_VCODEX_LOG_EVENT("BOOT", "Failed to replace recovery.json");
-    return;
-  }
-  if (!Storage.rename(tempPath.c_str(), RECOVERY_FILE)) {
-    Storage.remove(tempPath.c_str());
-    CPR_VCODEX_LOG_EVENT("BOOT", "Failed to finalize recovery.json");
   }
 }
 
