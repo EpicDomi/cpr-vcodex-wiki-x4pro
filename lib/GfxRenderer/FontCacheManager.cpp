@@ -172,19 +172,6 @@ void FontCacheManager::recordText(const char* text, int fontId, EpdFontFamily::S
   }
 }
 
-void FontCacheManager::recordStyle(int fontId, EpdFontFamily::Style style) {
-  // Fork: bionic reading renders the word prefix in bold, so the scan pass
-  // must also reserve the bold style group for this font. Register the font
-  // slot; the glyphs themselves are recorded by recordText() for both styles.
-  if (scanMode_ != ScanMode::Scanning) return;
-  for (uint8_t i = 0; i < scanFontCount_; i++) {
-    if (scanFontIds_[i] == fontId) return;
-  }
-  if (scanFontCount_ >= MAX_SCAN_FONTS) return;
-  (void)style;
-  scanFontIds_[scanFontCount_++] = fontId;
-}
-
 // --- PrewarmScope implementation ---
 
 FontCacheManager::PrewarmScope::PrewarmScope(FontCacheManager& manager, const bool accumulate)

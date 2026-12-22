@@ -302,7 +302,13 @@ void TextBlock::recordFontUsage(const GfxRenderer& renderer, FontCacheManager& f
     const EpdFontFamily::Style style = wordStyle(i);
     fontCacheManager.recordText(wordText(i), font, style);
     if (focusBold && focusBoundary(i) > 0) {
-      fontCacheManager.recordStyle(font, static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD));
+      // The start of the word is drawn in bold; load those glyphs with the rest of the page.
+      char prefix[40];
+      const size_t length =
+          std::min<size_t>({static_cast<size_t>(focusBoundary(i)), wordTextLen(i), sizeof(prefix) - 1});
+      memcpy(prefix, wordText(i), length);
+      prefix[length] = '\0';
+      fontCacheManager.recordText(prefix, font, static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD));
     }
     if (i < rubyTexts.size() && !rubyTexts[i].empty()) {
       fontCacheManager.recordText(rubyTexts[i].c_str(), fontId, EpdFontFamily::SUP);
