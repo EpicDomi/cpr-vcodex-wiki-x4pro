@@ -1,6 +1,7 @@
 #include "SyncDayActivity.h"
 
 #include <GfxRenderer.h>
+#include <HalClock.h>
 #include <I18n.h>
 #include <WiFi.h>
 
@@ -198,6 +199,11 @@ void SyncDayActivity::buildScreen(UiScreen& screen) {
   fui::TextStyle title = body;
   title.bold = true;
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_TITLE), title, static_cast<int16_t>(screen.theme().spaceSm));
+  if (halClock.isAvailable()) {
+    addParagraph(screen, tr(STR_SYNC_DAY_CLOCK_INFO_1), body, static_cast<int16_t>(screen.theme().spaceXs));
+    addParagraph(screen, tr(STR_SYNC_DAY_CLOCK_INFO_2), body, 0);
+    return;
+  }
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_1), body, static_cast<int16_t>(screen.theme().spaceXs));
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_2), body, static_cast<int16_t>(screen.theme().spaceXs));
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_3), body, 0);
