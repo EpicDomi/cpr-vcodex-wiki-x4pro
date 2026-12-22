@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -30,7 +31,6 @@
 #include "util/BookIdentity.h"
 #include "util/CprVcodexLogs.h"
 #include "util/ShortcutRegistry.h"
-#include "util/TimeZoneRegistry.h"
 #include "util/Timezones.h"
 
 namespace {
@@ -542,6 +542,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   loadToggle("frontlightRestoreOnWake", s.frontlightRestoreOnWake);
 
   loadString("sdFontFamilyName", s.sdFontFamilyName, sizeof(s.sdFontFamilyName));
+  loadString("uiFontFamilyName", s.uiFontFamilyName, sizeof(s.uiFontFamilyName));
   const uint8_t rawFontFamily = doc["fontFamily"] | s.fontFamily;
   const uint8_t fontFamilySchemaVersion = doc["fontFamilySchemaVersion"] | static_cast<uint8_t>(0);
   if (fontFamilySchemaVersion < FONT_FAMILY_SCHEMA_VERSION && rawFontFamily == LEGACY_LEXEND_FONT_FAMILY &&
@@ -595,6 +596,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
             CrossPointSettings::SCREEN_MARGIN_MAX);
   loadEnum("paragraphAlignment", s.paragraphAlignment, CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT);
   loadToggle("embeddedStyle", s.embeddedStyle);
+  loadEnum("publisherFonts", s.publisherFonts, static_cast<uint8_t>(PublisherFonts::All) + 1);
   loadToggle("hyphenationEnabled", s.hyphenationEnabled);
   // Fork key "bionicReading" (tri-state); upstream files carry a boolean "focusReadingEnabled".
   if (!doc["bionicReading"].isNull()) {
@@ -608,6 +610,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
       needsResave) {
     *needsResave = true;
   }
+  loadToggle("vocabularyHistoryEnabled", s.vocabularyHistoryEnabled);
   loadEnum("orientation", s.orientation, CrossPointSettings::ORIENTATION_COUNT);
   loadToggle("extraParagraphSpacing", s.extraParagraphSpacing);
   loadToggle("forceParagraphIndents", s.forceParagraphIndents);
@@ -690,11 +693,14 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   // Legacy key name kept from upstream: 0 = Off, 1 = Tap, 2 = Swipe up.
   loadEnum("tapForReaderMenu", s.showReaderMenu, CrossPointSettings::SHOW_READER_MENU_COUNT);
   loadToggle("frontButtonFollowOrientation", s.frontButtonFollowOrientation);
+  loadToggle("sideButtonFollowOrientation", s.sideButtonFollowOrientation);
   loadEnum("longPressMenuFunction", s.longPressMenuFunction, CrossPointSettings::LONG_PRESS_MENU_FUNCTION_COUNT);
   if (doc["homeButtonLongPressAction"].isNull()) {
-    static constexpr HomeButtonAction legacyActions[] = {HomeButtonAction::Sync, HomeButtonAction::Ignore,
-                                                         HomeButtonAction::Bookmark, HomeButtonAction::Dictionary,
-                                                         HomeButtonAction::ReaderMenu};
+    static constexpr HomeButtonAction legacyActions[] = {HomeButtonAction::Sync,       HomeButtonAction::Ignore,
+                                                         HomeButtonAction::Bookmark,   HomeButtonAction::Dictionary,
+                                                         HomeButtonAction::ReaderMenu, HomeButtonAction::CreateClipping,
+                                                         HomeButtonAction::Footnotes};
+    static_assert(std::size(legacyActions) == CrossPointSettings::LONG_PRESS_MENU_FUNCTION_COUNT);
     s.homeButtonLongPressAction = static_cast<uint8_t>(legacyActions[s.longPressMenuFunction]);
     if (needsResave) *needsResave = true;
   }
@@ -733,6 +739,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   loadToggle("showHiddenFiles", s.showHiddenFiles);
   loadToggle("hideFileExtension", s.hideFileExtension);
   loadToggle("libraryUseMetadata", s.libraryUseMetadata);
+  loadToggle("libraryRecentOpenedOnly", s.libraryRecentOpenedOnly);
   loadToggle("removeReadBooksFromRecents", s.removeReadBooksFromRecents);
 
   // Language: ISO code string for stability across enum reorders (upstream format).
@@ -744,23 +751,10 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
     s.keyboardLayouts = doc["keyboardLayouts"].as<uint16_t>();
   }
 
-  loadString("opdsServerUrl", s.opdsServerUrl, sizeof(s.opdsServerUrl));
-  loadString("opdsUsername", s.opdsUsername, sizeof(s.opdsUsername));
   loadString("opdsDownloadFolder", s.opdsDownloadFolder, sizeof(s.opdsDownloadFolder));
   loadEnum("opdsFilenameFormat", s.opdsFilenameFormat, CrossPointSettings::OPDS_FILENAME_FORMAT_COUNT);
   loadToggle("koSyncAutoPullOnOpen", s.koSyncAutoPullOnOpen);
   loadToggle("koSyncAutoPushOnClose", s.koSyncAutoPushOnClose);
-  {
-    bool ok = false;
-    std::string password = obfuscation::deobfuscateFromBase64(doc["opdsPassword_obf"] | "", &ok);
-    if (!ok || password.empty()) {
-      password = doc["opdsPassword"] | std::string(s.opdsPassword);
-      if (password != s.opdsPassword && needsResave) *needsResave = true;
-    }
-    strncpy(s.opdsPassword, password.c_str(), sizeof(s.opdsPassword) - 1);
-    s.opdsPassword[sizeof(s.opdsPassword) - 1] = '\0';
-  }
-
   loadToggle("stablePageNumbers", s.stablePageNumbers);
   loadToggle("statusBarChapterPageCount", s.statusBarChapterPageCount);
   loadToggle("statusBarBookProgressPercentage", s.statusBarBookProgressPercentage);
@@ -790,7 +784,6 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   s.homeBookSource = clamp(doc["homeBookSource"] | s.homeBookSource, S::HOME_BOOK_SOURCE_COUNT, s.homeBookSource);
   s.displayDay = clamp(doc["displayDay"] | s.displayDay, S::DISPLAY_HEADER_MODE_COUNT, s.displayDay);
   migrateDisplayHeaderSettings(s, doc, needsResave);
-  s.autoSyncDay = clamp(doc["autoSyncDay"] | s.autoSyncDay, static_cast<uint8_t>(2), s.autoSyncDay);
   s.syncDayWifiChoice =
       clamp(doc["syncDayWifiChoice"] | s.syncDayWifiChoice, S::SYNC_DAY_WIFI_CHOICE_COUNT, s.syncDayWifiChoice);
   s.syncDayReminderStarts = clamp(doc["syncDayReminderStarts"] | s.syncDayReminderStarts,
@@ -802,8 +795,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   }
   s.sleepImageOrder = clamp(doc["sleepImageOrder"] | static_cast<uint8_t>(S::SLEEP_IMAGE_SHUFFLE),
                             S::SLEEP_IMAGE_ORDER_COUNT, S::SLEEP_IMAGE_SHUFFLE);
-  s.timeZonePreset =
-      TimeZoneRegistry::clampPresetIndex(doc["timeZonePreset"] | TimeZoneRegistry::DEFAULT_TIME_ZONE_INDEX);
+  s.timeZonePreset = doc["timeZonePreset"] | static_cast<uint8_t>(0);  // retired list, for the line below
   if (s.clockTimezone >= timezones::count()) {
     s.clockTimezone = timezones::fromLegacyPreset(s.timeZonePreset);
     if (needsResave) *needsResave = true;
@@ -872,9 +864,6 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   s.ifFoundShortcut = clamp(doc["ifFoundShortcut"] | s.ifFoundShortcut, shortcutLocationCount, s.ifFoundShortcut);
   s.ifFoundShortcutOrder =
       clamp(doc["ifFoundShortcutOrder"] | s.ifFoundShortcutOrder, shortcutOrderCount, s.ifFoundShortcutOrder);
-  s.readMeShortcut = clamp(doc["readMeShortcut"] | s.readMeShortcut, shortcutLocationCount, s.readMeShortcut);
-  s.readMeShortcutOrder =
-      clamp(doc["readMeShortcutOrder"] | s.readMeShortcutOrder, shortcutOrderCount, s.readMeShortcutOrder);
   s.recentBooksShortcut =
       clamp(doc["recentBooksShortcut"] | s.recentBooksShortcut, shortcutLocationCount, s.recentBooksShortcut);
   s.recentBooksShortcutOrder = clamp(doc["recentBooksShortcutOrder"] | s.recentBooksShortcutOrder, shortcutOrderCount,
@@ -934,8 +923,6 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
                                         static_cast<uint8_t>(2), s.achievementsShortcutVisible);
   s.ifFoundShortcutVisible = clamp(doc["ifFoundShortcutVisible"] | s.ifFoundShortcutVisible, static_cast<uint8_t>(2),
                                    s.ifFoundShortcutVisible);
-  s.readMeShortcutVisible =
-      clamp(doc["readMeShortcutVisible"] | s.readMeShortcutVisible, static_cast<uint8_t>(2), s.readMeShortcutVisible);
   s.recentBooksShortcutVisible = clamp(doc["recentBooksShortcutVisible"] | s.recentBooksShortcutVisible,
                                        static_cast<uint8_t>(2), s.recentBooksShortcutVisible);
   s.bookmarksShortcutVisible = clamp(doc["bookmarksShortcutVisible"] | s.bookmarksShortcutVisible,
@@ -1025,7 +1012,7 @@ bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {
   auto error = deserializeJson(doc, json);
   if (error) {
     LOG_ERR("CPS", "JSON parse error: %s", error.c_str());
-    CPR_VCODEX_LOG_EVENT("CPS", std::string("Settings JSON parse error: ") + error.c_str());
+    CPR_VCODEX_LOG_EVENT("CPS", std::string("State JSON parse error: ") + error.c_str());
     return false;
   }
 
@@ -1133,6 +1120,10 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   }
   doc["fontSize"] = s.fontPointSize;  // point size (upstream-compatible key)
   doc["fontSizeSchemaVersion"] = FONT_SIZE_SCHEMA_VERSION;
+  if (s.uiFontFamilyName[0] != '\0') {
+    doc["uiFontFamilyName"] = s.uiFontFamilyName;
+  }
+  doc["vocabularyHistoryEnabled"] = s.vocabularyHistoryEnabled;
   if (s.dictionaryName[0] != '\0') {
     doc["dictionaryName"] = s.dictionaryName;
   }
@@ -1140,6 +1131,7 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["screenMargin"] = s.screenMargin;
   doc["paragraphAlignment"] = s.paragraphAlignment;
   doc["embeddedStyle"] = s.embeddedStyle;
+  doc["publisherFonts"] = s.publisherFonts;
   doc["hyphenationEnabled"] = s.hyphenationEnabled;
   doc["bionicReading"] = s.bionicReading;  // upstream name: focusReadingEnabled (alias of the same field)
   doc["orientation"] = s.orientation;
@@ -1176,11 +1168,13 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["hapticIntensity"] = s.hapticIntensity;
   doc["vibration"] = s.vibration;
   doc["libraryUseMetadata"] = s.libraryUseMetadata;
+  doc["libraryRecentOpenedOnly"] = s.libraryRecentOpenedOnly;
   doc["clockTimezone"] = s.clockTimezone;
   doc["clockDst"] = s.clockDst;
   doc["clockShowHeader"] = s.clockShowInHeader;
   doc["tapForReaderMenu"] = s.showReaderMenu;
   doc["frontButtonFollowOrientation"] = s.frontButtonFollowOrientation;
+  doc["sideButtonFollowOrientation"] = s.sideButtonFollowOrientation;
   doc["longPressButtonBehavior"] = s.longPressButtonBehavior;
   doc["longPressChapterSkip"] = s.longPressButtonBehavior == CrossPointSettings::LONG_PRESS_CHAPTER_SKIP;
   doc["longPressMenuFunction"] = s.longPressMenuFunction;
@@ -1216,9 +1210,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["achievementsEnabled"] = s.achievementsEnabled;
   doc["achievementPopups"] = s.achievementPopups;
 
-  doc["opdsServerUrl"] = s.opdsServerUrl;
-  doc["opdsUsername"] = s.opdsUsername;
-  doc["opdsPassword_obf"] = obfuscation::obfuscateToBase64(s.opdsPassword);
   doc["opdsDownloadFolder"] = s.opdsDownloadFolder;
   doc["opdsFilenameFormat"] = s.opdsFilenameFormat;
   doc["koSyncAutoPullOnOpen"] = s.koSyncAutoPullOnOpen;
@@ -1243,10 +1234,8 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["frontButtonLeft"] = s.frontButtonLeft;
   doc["frontButtonRight"] = s.frontButtonRight;
   doc["homeBookSource"] = s.homeBookSource;
-  doc["autoSyncDay"] = s.autoSyncDay;
   doc["sleepDirectory"] = s.sleepDirectory;
   doc["sleepImageOrder"] = s.sleepImageOrder;
-  doc["timeZonePreset"] = TimeZoneRegistry::clampPresetIndex(s.timeZonePreset);
   doc["appsHubShortcutOrder"] = s.appsHubShortcutOrder;
   doc["browseFilesShortcut"] = s.browseFilesShortcut;
   doc["browseFilesShortcutOrder"] = s.browseFilesShortcutOrder;
@@ -1264,8 +1253,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["achievementsShortcutOrder"] = s.achievementsShortcutOrder;
   doc["ifFoundShortcut"] = s.ifFoundShortcut;
   doc["ifFoundShortcutOrder"] = s.ifFoundShortcutOrder;
-  doc["readMeShortcut"] = s.readMeShortcut;
-  doc["readMeShortcutOrder"] = s.readMeShortcutOrder;
   doc["recentBooksShortcut"] = s.recentBooksShortcut;
   doc["recentBooksShortcutOrder"] = s.recentBooksShortcutOrder;
   doc["bookmarksShortcut"] = s.bookmarksShortcut;
@@ -1297,7 +1284,6 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["readingProfileShortcutVisible"] = s.readingProfileShortcutVisible;
   doc["achievementsShortcutVisible"] = s.achievementsShortcutVisible;
   doc["ifFoundShortcutVisible"] = s.ifFoundShortcutVisible;
-  doc["readMeShortcutVisible"] = s.readMeShortcutVisible;
   doc["recentBooksShortcutVisible"] = s.recentBooksShortcutVisible;
   doc["bookmarksShortcutVisible"] = s.bookmarksShortcutVisible;
   doc["favoritesShortcutVisible"] = s.favoritesShortcutVisible;
@@ -1319,7 +1305,7 @@ bool JsonSettingsIO::loadSettings(CrossPointSettings& s, const char* json, bool*
   auto error = deserializeJson(doc, json);
   if (error) {
     LOG_ERR("CPS", "JSON parse error: %s", error.c_str());
-    CPR_VCODEX_LOG_EVENT("CPS", std::string("State JSON parse error: ") + error.c_str());
+    CPR_VCODEX_LOG_EVENT("CPS", std::string("Settings JSON parse error: ") + error.c_str());
     return false;
   }
 

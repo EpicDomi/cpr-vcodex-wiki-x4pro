@@ -10,7 +10,6 @@
 
 enum class ShortcutId {
   BrowseFiles = 0,
-  Stats,  // Legacy: replaced by ReadingStats, kept only so old code paths remain harmless.
   SyncDay,
   Settings,
   ReadingStats,
@@ -104,7 +103,7 @@ inline const std::array<ShortcutDefinition, 19>& getShortcutDefinitions() {
       ShortcutDefinition{ShortcutId::Library, StrId::STR_LIBRARY, StrId::STR_NONE_OPT, UIIcon::Library,
                          &CrossPointSettings::libraryShortcut, &CrossPointSettings::libraryShortcutOrder,
                          &CrossPointSettings::libraryShortcutVisible},
-      ShortcutDefinition{ShortcutId::Wiki, StrId::STR_NONE_OPT, StrId::STR_NONE_OPT, UIIcon::Wikipedia,
+      ShortcutDefinition{ShortcutId::Wiki, StrId::STR_WIKIPEDIA, StrId::STR_WIKIPEDIA_DESC, UIIcon::Wikipedia,
                          &CrossPointSettings::wikiShortcut, &CrossPointSettings::wikiShortcutOrder,
                          &CrossPointSettings::wikiShortcutVisible},
   };

@@ -26,8 +26,8 @@ constexpr int OVERLAY_LIST_BOTTOM_PAD = 10;
 }  // namespace
 
 void DictionarySuggestionsActivity::onEnter() {
-  UiListActivity::onEnter();
   rebuildRowItems();
+  UiListActivity::onEnter();
 }
 
 void DictionarySuggestionsActivity::onExit() {
@@ -68,9 +68,7 @@ void DictionarySuggestionsActivity::activateIndex(const int index) {
                                    GUI.drawPopup(renderer, I18N.get(message));
                                  });
   if (!outcome.definition) {
-    GUI.drawPopup(renderer, I18N.get(outcome.message));
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-    delay(700);
+    showPopupMessage(I18N.get(outcome.message), 700);
     requestUpdate();
     return;
   }

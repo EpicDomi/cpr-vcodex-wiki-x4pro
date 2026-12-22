@@ -114,7 +114,6 @@ class ReadingStatsStore {
   void normalizeBook(ReadingBookStats& book);
   void normalizeBooks();
   void rememberBookPath(ReadingBookStats& book, const std::string& path);
-  void rememberBookIdAlias(ReadingBookStats& book, const std::string& bookId);
   size_t getOrCreateBookIndex(const std::string& path, const std::string& title, const std::string& author,
                               const std::string& coverBmpPath, const std::string& preferredBookId = "");
   void touchBook(size_t index);
@@ -165,6 +164,8 @@ class ReadingStatsStore {
                       const std::string& bookId = "");
   bool removeBook(const std::string& path);
   const ReadingBookStats* findBook(const std::string& key) const;
+  // By the book's id, or by its path when it has none or the id is unknown.
+  const ReadingBookStats* findBook(const std::string& bookId, const std::string& path) const;
   const ReadingBookStats* findMatchingBookForPath(const std::string& path, const std::string& title = "",
                                                   const std::string& author = "") const;
   const ReadingSessionSnapshot& getLastSessionSnapshot() const { return lastSessionSnapshot; }

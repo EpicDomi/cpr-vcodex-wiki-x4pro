@@ -8,12 +8,12 @@ This page defines the expected local workflow before opening a pull request.
 - Clone your fork locally and add the upstream repository if needed
 - Enable repo hooks once per clone: `git config core.hooksPath .githooks && chmod +x .githooks/pre-commit`
 
-- Branch from `develop`
+- Branch from `main`
 - Keep each PR focused on one fix or feature area
 
 ## 2) Implement with scope in mind
 
-- Confirm your idea is in project scope: [SCOPE.md](../../SCOPE.md)
+- The X4 Pro comes first, and the X4 build must keep working
 - Prefer incremental changes over broad refactors
 
 ## 3) Run local checks
@@ -30,7 +30,7 @@ If `clang-format` is missing or too old locally, see [Getting Started](./getting
 
 ## 4) Open the PR
 
-- Target `develop` (the repository's default branch)
+- Target `main` (the repository's default branch)
 - Use a semantic title (example: `fix: avoid crash when opening malformed epub`)
 - Fill out `.github/PULL_REQUEST_TEMPLATE.md`
 - Describe the problem, approach, and any tradeoffs
@@ -41,5 +41,3 @@ If `clang-format` is missing or too old locally, see [Getting Started](./getting
 - Be explicit and concise in responses
 - Keep discussions technical and respectful
 - Assume good intent and focus on code-level feedback
-
-For community expectations, see [GOVERNANCE.md](../../GOVERNANCE.md).

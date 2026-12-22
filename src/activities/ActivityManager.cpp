@@ -300,6 +300,12 @@ void ActivityManager::loop() {
 
       // onEnter may request another pending action, we will handle it in the next loop iteration
       continue;
+    } else {
+      // Nothing to open: the screen could not be allocated.
+      LOG_ERR("ACT", "Screen change without a screen; staying here");
+      pendingAction = PendingAction::None;
+      if (!currentActivity) goHome();
+      requestUpdate();
     }
   }
 
@@ -467,7 +473,8 @@ void ActivityManager::goToReader(std::string path, const bool allowFastInitialRe
 void ActivityManager::goToSleep(bool fromTimeout) {
   replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout));
   if (pendingAction == PendingAction::Replace) pendingAction = PendingAction::ReplaceForSleep;
-  loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this returns
+  loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this
+           // returns
 }
 
 void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }

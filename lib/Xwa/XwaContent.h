@@ -163,6 +163,7 @@ struct TableCell {
   uint32_t runLen = 0;
 };
 struct TableInfo {
+  uint32_t cellCount = 0;  // as stored; `cells` stays empty when over the limit
   uint32_t rows = 0;
   uint32_t cols = 0;
   uint8_t flags = 0;

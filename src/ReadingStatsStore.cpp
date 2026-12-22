@@ -481,8 +481,6 @@ void ReadingStatsStore::rememberBookPath(ReadingBookStats& book, const std::stri
   dedupeStrings(book.knownPaths);
 }
 
-void ReadingStatsStore::rememberBookIdAlias(ReadingBookStats&, const std::string&) {}
-
 void ReadingStatsStore::mergeBookInto(ReadingBookStats& primary, const ReadingBookStats& duplicate) {
   const uint32_t primaryLastReadAtBefore = primary.lastReadAt;
 
@@ -634,6 +632,11 @@ const ReadingBookStats* ReadingStatsStore::findBook(const std::string& key) cons
 
   const size_t bookIdIndex = findBookIndexByBookId(key);
   return bookIdIndex < books.size() ? &books[bookIdIndex] : nullptr;
+}
+
+const ReadingBookStats* ReadingStatsStore::findBook(const std::string& bookId, const std::string& path) const {
+  const ReadingBookStats* book = bookId.empty() ? nullptr : findBook(bookId);
+  return book ? book : findBook(path);
 }
 
 const ReadingBookStats* ReadingStatsStore::findMatchingBookForPath(const std::string& path, const std::string& title,
@@ -999,6 +1002,13 @@ bool ReadingStatsStore::isAutoBackupDue() const {
 
   const uint32_t dayOrdinal = TimeUtils::getLocalDayOrdinal(referenceTimestamp);
   if (dayOrdinal == 0) {
+    return false;
+  }
+
+  // This runs on every save (about once a minute while reading). Trust the
+  // remembered backup day before opening the backup files on the SD card.
+  const uint32_t rememberedDay = APP_STATE.lastReadingStatsBackupDayOrdinal;
+  if (rememberedDay != 0 && dayOrdinal >= rememberedDay && dayOrdinal - rememberedDay < intervalDays) {
     return false;
   }
 
@@ -1682,7 +1692,8 @@ void ReadingStatsStore::reset() {
 }
 
 bool ReadingStatsStore::exportToFile(const std::string& path) const {
-  if (path.empty()) {
+  // While released for the network the store is empty: the file on disk is not.
+  if (path.empty() || releasedForNetwork) {
     return false;
   }
   return JsonSettingsIO::saveReadingStats(*this, path.c_str());

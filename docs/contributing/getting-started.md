@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide helps you build and run CPR-vCodex locally.
+This guide helps you build and run the firmware locally.
 
 ## Prerequisites
 
@@ -43,8 +43,8 @@ The reported major version must be 21 or newer.
 ## Clone and initialize
 
 ```sh
-git clone --recursive https://github.com/franssjz/cpr-vcodex
-cd cpr-vcodex
+git clone --recursive https://github.com/EpicDomi/cpr-vcodex-wiki-x4pro
+cd cpr-vcodex-wiki-x4pro
 ```
 
 If you already cloned without submodules:
@@ -68,8 +68,8 @@ With an existing compilation setup, run the selected profile directly:
 pio run -e default
 ```
 
-`pio run` also selects the C3 X3/X4 profile. Select an existing board environment
-in `platformio.ini` for other devices; see [device profiles](./touch-and-ui.md#building-and-testing-on-other-devices).
+`pio run` also selects the C3 X3/X4 profile. Use `-e x4pro` for the X4 Pro; see
+[building for each device](./touch-and-ui.md#building-for-each-device).
 Keep the installed tools, packages, and build caches. The setup commands below
 apply only to a new environment or an identified missing or incompatible
 dependency; they are not steps to repeat before each build.
@@ -93,7 +93,7 @@ On Windows, create the environment with `py -3.13 -m venv .venv` and activate
 Use this core in the IDE too; installing the IDE alone does not verify its core
 version. CI also lists the Python dependencies needed for a fresh platform setup.
 
-Profiles with `custom_sdkconfig`, including `default` and `sticky`, build a
+Profiles with `custom_sdkconfig`, such as `default`, build a
 nested core environment. Pin that core too before the first build, as CI does:
 
 ```sh

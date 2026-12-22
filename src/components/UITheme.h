@@ -46,9 +46,6 @@ class UITheme {
   static void drawCoverGridHome(CoverGridHomeUi& home);
   void reload();
   void setTheme(CrossPointSettings::UI_THEME type);
-  // Rows that fit on a legacy (non-FreeInkUI) list screen; used by the fork's drawList()-based activities.
-  static int getNumberOfItemsPerPage(const GfxRenderer& renderer, bool hasHeader, bool hasTabBar, bool hasButtonHints,
-                                     bool hasSubtitle, int extraReservedHeight = 0);
   static std::string getCoverThumbPath(std::string coverBmpPath, int coverHeight);
   static std::string getCoverThumbPath(std::string coverBmpPath, int coverWidth, int coverHeight);
   static UIIcon getFileIcon(const std::string& filename);

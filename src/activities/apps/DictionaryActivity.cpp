@@ -71,9 +71,7 @@ void DictionaryActivity::activateIndex(const int index) {
 }
 
 void DictionaryActivity::showMessage(const char* message, const unsigned long ms) {
-  GUI.drawPopup(renderer, message);
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-  delay(ms);
+  showPopupMessage(message, ms);
   requestUpdate();
 }
 

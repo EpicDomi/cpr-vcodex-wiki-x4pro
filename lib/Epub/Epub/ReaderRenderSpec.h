@@ -47,6 +47,7 @@ inline uint32_t readerRenderSpecSignature(const ReaderRenderSpec& spec) {
   mix(static_cast<uint32_t>(spec.lineCompression * 1000.0f));
   mix(spec.extraParagraphSpacing);
   mix(spec.forceParagraphIndents);
+  mix(static_cast<uint32_t>(spec.paragraphIndentSpaces));
   mix(static_cast<uint8_t>(spec.characterSpacing));
   mix(spec.wordSpacingPercent);
   mix(spec.paragraphAlignment);

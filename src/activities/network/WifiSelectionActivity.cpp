@@ -217,11 +217,15 @@ void WifiSelectionActivity::startWifiScan(const bool autoScan) {
   autoConnecting = autoScan;
   manualNetworkListRequested = false;
   listNav.reset();
-  state = WifiSelectionState::SCANNING;
-  networks.clear();
-  // The cached rows point into the cleared networks' strings; drop them too.
-  networkStatuses.clear();
-  networkRowItems.clear();
+  {
+    // The list may still be drawing on the render task.
+    RenderLock lock(*this);
+    state = WifiSelectionState::SCANNING;
+    networks.clear();
+    // The cached rows point into the cleared networks' strings; drop them too.
+    networkStatuses.clear();
+    networkRowItems.clear();
+  }
   requestUpdate();
 
   // Set WiFi mode to station
@@ -687,9 +691,8 @@ void WifiSelectionActivity::checkConnectionStatus() {
             WiFi.RSSI());
 #endif
 
-    // Sync RTC from NTP on the first successful WiFi connection only. The DS3231
-    // drifts ~2 ppm so one sync is enough; users can force a re-sync from
-    // Settings > Customise Status Bar > Sync clock now.
+    // Sync RTC from NTP on the first successful WiFi connection only. Later
+    // syncs are the user's choice, from Sync Day or the clock settings.
     if (syncRtcOnConnect && halClock.isAvailable() && !SETTINGS.clockHasBeenSynced) {
       if (halClock.syncFromNTP()) {
         SETTINGS.clockHasBeenSynced = 1;
@@ -790,6 +793,11 @@ void WifiSelectionActivity::loop() {
         showNetworkListFromAutoConnect();
         return;
       }
+    } else if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+      // Picked the wrong network: no need to sit out the timeout.
+      WiFi.disconnect();
+      returnToNetworkList();
+      return;
     }
     checkConnectionStatus();
     return;
@@ -1226,10 +1234,6 @@ void WifiSelectionActivity::renderConnecting(const Rect* screen, const ThemeMetr
     const char* statusText = autoConnecting ? tr(STR_FINDING_SAVED_WIFI) : tr(STR_SCANNING);
     const Rect statusBounds{statusX, screen->y, statusWidth, screen->height};
     UITheme::drawCenteredWrappedText(renderer, statusBounds, UI_10_FONT_ID, statusText, MAX_STATUS_LINES);
-    if (autoConnecting) {
-      const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), tr(STR_SHOW_NETWORKS), "", "");
-      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    }
   } else {
     const char* statusText = autoConnecting ? tr(STR_CONNECTING_SAVED_WIFI) : tr(STR_CONNECTING);
     const Rect statusBounds{statusX, screen->y, statusWidth, top - metrics->verticalSpacing - screen->y};
@@ -1239,11 +1243,10 @@ void WifiSelectionActivity::renderConnecting(const Rect* screen, const ThemeMetr
     const std::string ssidInfo =
         renderer.truncatedText(UI_10_FONT_ID, (std::string(tr(STR_TO_PREFIX)) + selectedSSID).c_str(), statusWidth);
     UITheme::drawCenteredText(renderer, *screen, UI_10_FONT_ID, top, ssidInfo.c_str());
-    if (autoConnecting) {
-      const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), tr(STR_SHOW_NETWORKS), "", "");
-      GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-    }
   }
+
+  const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), autoConnecting ? tr(STR_SHOW_NETWORKS) : "", "", "");
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
 void WifiSelectionActivity::renderConnected(const Rect* screen, const ThemeMetrics* metrics) const {

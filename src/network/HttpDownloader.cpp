@@ -196,6 +196,12 @@ HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url,
   LOG_DBG("HTTP", "POST download: %s -> %s", url.c_str(), destPath.c_str());
   WifiPowerSaveGuard psGuard;
 
+  freeink::SecureHttpClient http;
+  if (!http.begin(url)) {
+    LOG_ERR("HTTP", "bad URL: %s", url.c_str());
+    return HTTP_ERROR;
+  }
+
   const std::string partPath = destPath + ".part";
   Storage.remove(partPath.c_str());
   HalFile file;
@@ -204,11 +210,6 @@ HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url,
     return FILE_ERROR;
   }
 
-  freeink::SecureHttpClient http;
-  if (!http.begin(url)) {
-    LOG_ERR("HTTP", "bad URL: %s", url.c_str());
-    return HTTP_ERROR;
-  }
   applyCommonClientSetup(http);
   http.addHeader("Content-Type", contentType);
 

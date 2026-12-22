@@ -1,423 +1,257 @@
-# CPR-vCodex User Guide
-
-Welcome to the **CPR-vCodex** firmware. This guide outlines the hardware controls, navigation, and reading features of the device.
-
-- [CPR-vCodex User Guide](#cpr-vcodex-user-guide)
-  - [1. Hardware Overview](#1-hardware-overview)
-    - [Button Layout](#button-layout)
-    - [Taking a Screenshot](#taking-a-screenshot)
-    - [Touch Controls (X4 Pro only)](#touch-controls-x4-pro-only)
-    - [Frontlight (X4 Pro only)](#frontlight-x4-pro-only)
-  - [2. Power \& Startup](#2-power--startup)
-    - [Power On / Off](#power-on--off)
-    - [First Launch](#first-launch)
-  - [3. Screens](#3-screens)
-    - [3.1 Home Screen](#31-home-screen)
-    - [3.2 Reading Mode](#32-reading-mode)
-    - [3.3 Browse Files Screen](#33-browse-files-screen)
-    - [3.4 Recent Books Screen](#34-recent-books-screen)
-    - [3.5 File Transfer Screen](#35-file-transfer-screen)
-    - [3.5.1 Calibre Wireless Transfers](#351-calibre-wireless-transfers)
-      - [Installing the Plugin in Calibre](#installing-the-plugin-in-calibre)
-      - [Configuring the CrossPoint Plugin in Calibre](#configuring-the-crosspoint-plugin-in-calibre)
-      - [Uploading Books](#uploading-books)
-      - [Removing a Book](#removing-a-book)
-    - [3.6 Settings](#36-settings)
-      - [3.6.1 Display](#361-display)
-      - [3.6.2 Reader](#362-reader)
-      - [3.6.3 Controls](#363-controls)
-      - [3.6.4 System](#364-system)
-      - [3.6.5 OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries)
-      - [3.6.6 Web Settings (Wi-Fi + OPDS)](#366-web-settings-wi-fi--opds)
-      - [3.6.7 KOReader Sync Quick Setup](#367-koreader-sync-quick-setup)
-        - [Option A: Public KOReader Server (`sync.koreader.rocks`, default)](#option-a-public-koreader-server-synckoreaderrocks-default)
-        - [Option B: CrossPoint Sync Server (`sync.crosspointreader.com`)](#option-b-crosspoint-sync-server-synccrosspointreadercom)
-        - [Option C: Self-Hosted Server (Docker Compose)](#option-c-self-hosted-server-docker-compose)
-        - [Syncing While Reading](#syncing-while-reading)
-    - [3.7 Sleep Screen](#37-sleep-screen)
-      - [Cover settings](#cover-settings)
-      - [Custom images](#custom-images)
-    - [3.8 Custom Fonts (SD Card)](#38-custom-fonts-sd-card)
-  - [4. Reading Mode](#4-reading-mode)
-    - [Page Turning](#page-turning)
-    - [Chapter Navigation](#chapter-navigation)
-    - [Auto Page Turn](#auto-page-turn)
-    - [Tilt Page Turn (X3 only)](#tilt-page-turn-x3-only)
-    - [Footnote Navigation](#footnote-navigation)
-    - [Dictionary Lookup](#dictionary-lookup)
-    - [System Navigation](#system-navigation)
-    - [Supported Languages](#supported-languages)
-  - [5. Reader Menu](#5-reader-menu)
-    - [5.1 Chapter Selection](#51-chapter-selection)
-    - [5.2 Bookmarks](#52-bookmarks)
-  - [6. Current Limitations \& Roadmap](#6-current-limitations--roadmap)
-  - [7. Troubleshooting Issues \& Escaping Bootloop](#7-troubleshooting-issues--escaping-bootloop)
+# User guide
+
+How to use this firmware on the Xteink X4 Pro and X4. What applies to one device
+only is marked.
+
+- [1. Buttons and touch](#1-buttons-and-touch)
+- [2. Turning on and off](#2-turning-on-and-off)
+- [3. Home and Apps](#3-home-and-apps)
+- [4. Reading](#4-reading)
+- [5. Wiki](#5-wiki)
+- [6. Getting files onto the reader](#6-getting-files-onto-the-reader)
+- [7. Settings](#7-settings)
+- [8. Sleep screen](#8-sleep-screen)
+- [9. Fonts](#9-fonts)
+- [10. KOReader sync](#10-koreader-sync)
+- [11. Problems and recovery](#11-problems-and-recovery)
+
+## 1. Buttons and touch
+
+### X4 Pro
+
+The X4 Pro has a touchscreen, a **Home** key below it, two side buttons and
+**Power**.
+
+| Gesture | What it does |
+|---|---|
+| Tap a row | Open or change it |
+| Swipe up or down | Scroll a list |
+| Long-press a row | Extra options, such as delete |
+| Swipe in from the left edge | Back (the edge can be changed) |
+| Swipe down from the top edge | Frontlight panel; while reading, the reader menu |
+| Swipe up from the bottom edge | Home |
+| **Home** key: tap / double tap / hold | Home / light on or off / reader menu (can be changed) |
+| **Power**: short / double click / hold | Nothing / light on or off / sleep (can be changed) |
+
+The **frontlight panel** sets brightness and warmth. While reading you can also
+slide a finger along the left edge of the screen for brightness and the right
+edge for warmth.
+
+### X4
+
+| Where | Buttons |
+|---|---|
+| Bottom edge | **Back**, **Confirm**, **Left**, **Right** |
+| Right side | **Power**, **Up**, **Down**, **Reset** |
+
+Every on-screen hint above the bottom buttons says what they do on that screen.
+They can be swapped in **Settings > Controls**.
+
+### Screenshots
+
+Press **Power** and the lower side button together, or choose **Take
+screenshot** in the reader menu. Pictures go to the `screenshots` folder.
+
+## 2. Turning on and off
+
+Hold **Power** for about half a second to sleep or wake. The reader also sleeps
+by itself after ten minutes without use (**Settings > Display > Time to
+Sleep**). If it is frozen, press **Reset**, then hold **Power**.
+
+## 3. Home and Apps
+
+Home shows your current book, recent books or favourites, and shortcuts. **Apps**
+holds the rest. **Settings > Apps > Shortcuts** decides which shortcuts are
+shown, where, and in what order. **Settings > Display > UI Theme** changes the
+layout of Home.
+
+| Shortcut | What it is |
+|---|---|
+| Browse Files | The folders on the card. Hold on a file for delete, rename and move. |
+| Library | All books by title, author or recent, with search |
+| Recent Books, Favorites | Lists of books |
+| Wikipedia | The offline wiki |
+| Dictionary | Look up a typed word |
+| Highlights | Clippings and page marks from every book |
+| Reading Stats, Heatmap, Profile | Your reading, by book and by day |
+| Achievements | Goals reached |
+| Flashcards | Study a CSV file of cards |
+| File Transfer, OPDS Browser | Get books onto the card |
+| Sync Day | Set the date, which the statistics need |
+| Sleep | Choose and preview sleep pictures |
+| Screen Clean | Clears ghosting from the screen |
+| If found | Shows the text in `if_found.txt`, for whoever finds the reader |
+
+**Flashcards:** each line of the CSV file is one card, front then back. Study
+only the cards that are due, a shuffled set, endless practice, or the file in
+order.
+
+**Statistics and the date:** the X4 has no clock that runs while it sleeps. Use
+**Sync Day** once before reading each day, or reading is counted on the wrong
+day. The X4 Pro has a clock chip and needs it only now and then.
+
+## 4. Reading
+
+| | X4 Pro | X4 |
+|---|---|---|
+| Next, previous page | Swipe left, right; side buttons | **Right**, **Left**; side buttons |
+| Next, previous chapter | Hold a side button | Hold the same buttons |
+| Reader menu | Tap the middle, or swipe down from the top | **Confirm** |
+| Leave the book | **Home** key | **Back** |
+| Page mark | Reader menu | Hold **Confirm** |
 
-## 1. Hardware Overview
+All of these can be changed in **Settings > Controls**.
 
-The device utilises the standard buttons on the Xteink X4 (in the same layout as the manufacturer firmware, by default):
+### Reader menu
 
-### Button Layout
+The menu opens the text settings, chapters, footnotes, dictionary, wiki search,
+clippings, page marks, night mode, light, orientation, automatic page turning, a
+jump to a percentage, a QR code of the page's text, and sync. **Mark as finished**
+closes the book's statistics. **Delete Book Cache** lays the book out again if a
+page looks wrong.
+
+**Text Settings** shows a preview while you change the font, size, spacing,
+margins, alignment and bionic reading.
+
+### Clippings and page marks
 
-| Location        | Buttons                                              |
-| --------------- | ---------------------------------------------------- |
-| **Bottom Edge** | **Back**, **Confirm**, **Left**, **Right**           |
-| **Right Side**  | **Power**, **Side Up**, **Side Down**, **Reset** |
-
-Button layout can be customized in the **[Controls Settings](#363-controls)**.
-
-### Taking a Screenshot
-
-When the Power button and the lower side button (Side Down) are pressed at the same time, it will take a screenshot and save it in the folder `screenshots/`.
-
-Alternatively, while reading a book, press the **Confirm** button to open the reader menu and select **Take screenshot**.
-
-### Touch Controls (X4 Pro only)
-
-The X4 Pro has a touchscreen and a capacitive **Home** key below the screen in addition to the Power button. The X4 Pro runs a separate ESP32-S3 firmware (`x4pro`, published as `<tag>-x4pro.bin`); everything else in this guide applies to it as well. To install it, choose **Xteink X4 Pro** on the browser [Auto Flash](https://franssjz.github.io/cpr-vcodex/flash.html) page (available once a release ships the X4 Pro asset) or copy `<tag>-x4pro.bin` to the SD card and use **Settings > System > SD Card Firmware Update**. The ESP32-S3 cannot be reset over USB serial: after a browser flash, unplug and replug the cable, then hold Power until the device boots.
-
-Gestures that work on every screen:
-
-* **Back:** Swipe right, starting near the left edge of the screen. This is the same as pressing **Back**.
-* **Home:** Swipe up from the bottom edge, or press the **Home** key. Holding the **Home** key runs the function selected by **Long-press Menu** in **[Controls Settings](#363-controls)**.
-* **Menu:** Swipe down from the top edge. In Reading Mode this opens the **[Reader Menu](#5-reader-menu)**; on most screens it opens the frontlight panel (see below).
-* **Lists:** Tap an item to select it and swipe up or down to scroll. Long-press an item where a long button press would apply (for example delete in Browse Files).
-* **Headings (Settings, Library):** Tap a heading, or swipe left or right along the headings, to change section. **‹** and **›** mark further headings.
-* **Text in a book:** Long-press a word, then tap or drag to add more words. The buttons offer **Look Up** (with a dictionary installed), **Wiki** (with a wiki archive on the card), **Clip** and **Bookmark**. Going back from a wiki article opened this way returns to the page.
-
-While reading, page turns depend on **Touch Reader Controls** in **[Controls Settings](#363-controls)**:
-
-* **Swipe** (default): swipe left for the next page and right for the previous page.
-* **Tap:** tap the right third of the screen for the next page and the left third for the previous page.
-* **Inverted Tap:** the same zones with the sides swapped.
-* **Off:** touch does not turn pages; use the buttons.
-
-Tapping the centre of the page opens the Reader Menu when **Show Reader Menu** is set to **Tap** (default). It can also be set to **Swipe Up** (bottom-edge swipe) or **Off**. Footnote and link targets on the page can be tapped directly when touch reader controls are enabled.
-
-Text entry (Wi-Fi passwords, OPDS servers, KOReader profiles) uses an on-screen keyboard. Which layouts are offered is set in **Settings -> System -> Keyboard Layouts** (QWERTY English, AZERTY French, QWERTZ German, Spanish, and Cyrillic layouts for Russian, Ukrainian, Belarusian, and Kazakh); when nothing is selected the UI language's layout plus English are used. On button-only devices the keyboard is driven with the front buttons.
-
-### Frontlight (X4 Pro only)
-
-The X4 Pro has a built-in frontlight with adjustable brightness and warmth. It is controlled from a swipe panel rather than the Settings menu:
-
-* **Open the frontlight panel:** Swipe down from the top edge of the screen, from almost any screen (Home, Browse Files, Reading Mode, etc.). Drag the brightness and warmth sliders to adjust the light live, or tap the sun icon to turn it on or off.
-* **Quick toggle:** Double-click the **Power** button to turn the frontlight on or off instantly, without opening the panel.
-
-> [!NOTE]
-> Frontlight brightness and warmth are intentionally not listed in **[Display Settings](#361-display)** — the swipe panel is the only place to adjust them. The on/off state can also be toggled with the Power-button double-click above.
-
-If the frontlight doesn't come back on after the device wakes from sleep, check **Restore Light on Wake** in **[Display Settings](#361-display)** (on by default). Turning it off is intentional if you'd rather have the light stay off on wake and switch it on yourself each time — but it's easy to forget you changed it.
-
----
-
-## 2. Power & Startup
-
-### Power On / Off
-
-To turn the device on or off, **press and hold the Power button for approximately half a second**.
-In the **[Controls Settings](#363-controls)** you can configure the power button to turn the device off with a short press instead of a long one.
-
-To reboot the device (for example after a firmware update or if it's frozen), press and release the Reset button, and then quickly press and hold the Power button for a few seconds.
-
-### First Launch
-
-Upon turning the device on for the first time, you will be placed on the **[Home](#31-home-screen)** screen.
-
-> [!NOTE]
-> On subsequent restarts, the firmware will automatically reopen the last book you were reading.
-
----
-
-## 3. Screens
-
-### 3.1 Home Screen
-
-The Home screen is the main entry point to the firmware. From here you can navigate to **[Reading Mode](#4-reading-mode)** with the most recently read book, the **[Browse Files](#33-browse-files-screen)** screen, the **[Recent Books](#34-recent-books-screen)** screen, the **[File Transfer](#35-file-transfer-screen)** screen, or **[Settings](#36-settings)**.
-
-### 3.2 Reading Mode
-
-See [Reading Mode](#4-reading-mode) below for more information.
-
-### 3.3 Browse Files Screen
-
-The Browse Files screen acts as a file and folder browser. The full path to the current directory is shown at the top of the screen. File extensions are displayed alongside each filename, and directories are shown with brackets (e.g. `[folder-name]`). Hidden directories (those beginning with `.`) are also visible.
-
-* **Navigate List:** Use **Left** (or **Side Up**), or **Right** (or **Side Down**) to move the selection cursor up and down through folders and books. You can also long-press these buttons to scroll a full page up or down.
-* **Open Selection:** Press **Confirm** to open a folder or start reading a selected book. Selecting a `.bmp` file will open the image viewer.
-* **Delete Files or Folders:** Hold and release **Confirm** to delete the selected file or folder. You will be given an option to either confirm or cancel. Multiple files can be selected for deletion in a single operation.
-* **Rename or Move:** Files can be renamed or moved to a different folder from within the browse screen.
-
-### 3.4 Recent Books Screen
-
-The Recent Books screen lists the most recently opened books in a chronological view, displaying title and author.
-
-### 3.5 File Transfer Screen
-
-The File Transfer screen allows you to upload and manage files on the device. When you enter the screen, choose **Join a Network**, **Calibre Wireless**, or **Create Hotspot**. The reader then starts the web server for the selected mode.
-
-On the X4 Pro a fourth option, **USB Drive**, is available. It exposes the SD card to your computer as a removable drive over the USB-C cable so you can copy books and fonts without Wi-Fi. Connecting can take up to 30 seconds. Eject the drive on your computer (or unplug the cable) to return to the Home screen; the reader reloads the card contents afterwards. Do not power the device off while the drive is mounted.
-
-See the [web server docs](./docs/webserver.md) for more information on how to connect to the web server and upload files.
-
-The web interface also supports **WebDAV**, allowing you to mount the device as a network drive and manage files directly from your computer's file manager.
-
-Download links for files already on the device are available in the web interface, so you can retrieve books or screenshots over Wi-Fi without connecting a cable.
-
-A **Wi-Fi signal strength indicator** (dBm) is displayed on-screen during joined-network web server sessions.
-
-> [!TIP]
-> Advanced users can also manage files programmatically or via the command line using `curl`. See the [web server docs](./docs/webserver.md) for details.
-> [!TIP]
-> If your EPUBs have compatibility issues, you can run the built-in **EPUB Optimizer** directly from the device to clean up and reprocess books for better rendering.
-
-### 3.5.1 Calibre Wireless Transfers
-
-CPR-vCodex supports sending books from Calibre using the CrossPoint Reader device plugin.
-
-#### Installing the Plugin in Calibre
-
-If you don't already have the plugin installed:
-
-1. Head to https://github.com/crosspoint-reader/calibre-plugins/releases to download the latest version of the crosspoint_reader plugin.
-2. Download the zip file.
-3. Open Calibre → Preferences → Plugins → Load plugin from file → Select the zip file.
-4. Restart Calibre.
-
-#### Configuring the CrossPoint Plugin in Calibre
-1. In Calibre select Preferences.
-2. In the Preferences dialog select Plugins.
-3. In Plugins search for "crosspoint".
-4. Click on "Customize plugin".
-5. Update the value for "Host" to match the IP for your device.
-6. Leave the other settings as they are.
-7. [optional] Modify the "Upload path" to point to a subfolder other than the root "/" folder. Enter this as a path relative to the root folder. Example: `/mybooks`
-8. Restart Calibre.
-
-<img width="420" height="385" alt="Image" src="https://github.com/user-attachments/assets/01fc7e33-a9a7-48ba-9e26-2e68d1f9daec" />
-
-#### Uploading Books
-
-To upload a book using the CrossPoint plugin in Calibre:
-
-1. On the device: File Transfer -> Calibre Wireless, then join a network.
-2. Select one or more books.
-3. Right-click on that selection.
-4. Select "Send to Device" > "Send to main memory"
-
-The CrossPoint plugin will connect to your device, create a folder for the book's author in the root folder (or the folder you configured for the plugin), then copy the book into that folder.
-
-<img width="783" height="310" alt="Image" src="https://github.com/user-attachments/assets/741b0909-2e1d-4f16-8af0-2c43fbda5ce6" />
-
-#### Removing a Book
-
-Books cannot be removed from your device through Calibre. Use the web interface instead.
-
-### 3.6 Settings
-
-The Settings screen allows you to configure the device's behavior. There are a few settings you can adjust:
-
-#### 3.6.1 Display
-
-- **Sleep Screen**: Which sleep screen to display when the device sleeps:
-  
-  - "Dark" (default) - The default dark Crosspoint logo sleep screen
-  - "Light" - The same default sleep screen, on a white background
-  - "Custom" - Custom images from the SD card; see [Sleep Screen](#37-sleep-screen) below for more information
-  - "Cover" - The book cover image (Note: this is experimental and may not work as expected)
-  - "None" - A blank screen
-  - "Cover + Custom" - The book cover image while actively reading, falls back to "Custom" behavior otherwise
-  - "Reading Dashboard" - Reading goal, streak, totals, achievement progress, and recent-book context
-  - "Cover + Stats v1" - The book cover plus compact book/global reading stats
-  - "Cover + Stats v2" - The book cover plus a compact global stats footer
-  - "Custom + Stats v1" - Custom sleep image plus the same compact book/global reading stats
-  - "Custom + Stats v2" - Custom sleep image plus the compact global stats footer
-- **Sleep Screen Cover Mode**: How to display the book cover when "Cover" sleep screen is selected:
-  
-  - "Fit" (default) - Scale the image down to fit centered on the screen, padding with white borders as necessary
-  - "Crop" - Scale the image down and crop as necessary to try to fill the screen (Note: this is experimental and may not work as expected)
-
-- **Sleep Screen Cover Filter**: What filter will be applied to the book cover when "Cover" sleep screen is selected:
-  
-  - "None" (default) - The cover image will be converted to a grayscale image and displayed as it is
-  - "Contrast" - The image will be displayed as a black & white image without grayscale conversion
-  - "Inverted" - The image will be inverted as in white & black and will be displayed without grayscale conversion
-
-- **Quick Resume on Timeout**: Whether to enable the "Quick Resume" sleep screen when the device goes to sleep due to inactivity (System > Time to Sleep). This is useful for quickly resuming reading without waiting for the device to fully wake up and load the book. This overwrites the Sleep Screen Cover Mode when enabled.
-
-- **Status Bar**: Configure the status bar displayed while reading:
-  
-  - "None" - No status bar
-  - "No Progress" - Show status bar without reading progress
-  - "Full w/ Percentage" - Show status bar with book progress (as percentage)
-  - "Full w/ Book Bar" - Show status bar with book progress (as bar)
-  - "Book Bar Only" - Show book progress (as bar)
-  - "Full w/ Chapter Bar" - Show status bar with chapter progress (as bar)
-
-- **Hide Battery %**: Configure where to suppress the battery percentage display in the status bar; the battery icon will still be shown:
-  
-  - "Never" (default) - Always show battery percentage
-  - "In Reader" - Show battery percentage everywhere except in reading mode
-  - "Always" - Always hide battery percentage
-
-- **Refresh Frequency**: Set how often the screen does a full refresh while reading to reduce ghosting; options are every 1, 5, 10, 15, or 30 pages.
-
-- **UI Theme**: Set which UI theme to use:
-  
-  - "Lyra" - The new theme for Crosspoint featuring rounded elements and menu icons
-  - "Lyra vCodex" - CPR-vCodex's 3-book Home carousel with reading progress
-  - "Lyra Carousel" - cover-focused 3-book Home carousel with recent/favorite book source
-
-- **Restore Light on Wake** *(X4 Pro only)*: Turn the frontlight back on when the device wakes if it was on before sleep; on by default. Brightness and warmth themselves are adjusted from the swipe-down frontlight panel, not from this menu (see [Frontlight](#frontlight-x4-pro-only)).
-
-- **Sunlight Fading Fix**: Configure whether to enable a software-fix for the issue where white X4 models may fade when used in direct sunlight:
-  
-  - "OFF" (default) - Disable the fix
-  - "ON" - Enable the fix
-
-> [!NOTE]
-> A battery charging indicator is shown on the battery icon whenever the device is actively charging.
-
-#### 3.6.2 Reader
-
-- **Reader Font Family**: Choose the font used for reading:
-  
-  - "Bookerly" (default) - Amazon's reading font
-  - "Noto Sans" - Google's sans-serif font
-  - Any family installed from the SD card (see [Custom Fonts (SD Card)](#38-custom-fonts-sd-card))
-
-- **Reader Font Size**: Adjust the text size for reading; options are "Small", "Medium" (default), "Large", or "X Large".
-
-- **Reader Line Spacing**: Adjust the spacing between lines; options are "Tight", "Normal" (default), or "Wide".
-
-- **Reader Screen Margin**: Controls the screen margins in Reading Mode between 5 and 40 pixels in 5-pixel increments.
-
-- **Reader Paragraph Alignment**: Set the alignment of paragraphs; options are "Justified" (default), "Left", "Center", or "Right".
-
-- **Embedded Style**: Whether to use the EPUB file's embedded HTML and CSS stylisation and formatting; options are "ON" or "OFF".
-
-- **Hyphenation**: Whether to hyphenate text in Reading Mode; options are "ON" or "OFF".
-
-- **Reading Orientation**: Set the screen orientation for reading EPUB files:
-  
-  - "Portrait" (default) - Standard portrait orientation
-  - "Landscape CW" - Landscape, rotated clockwise
-  - "Inverted" - Portrait, upside down
-  - "Landscape CCW" - Landscape, rotated counter-clockwise
-
-- **Extra Paragraph Spacing**: Set how to handle paragraph breaks:
-  
-  - "ON" - Vertical space will be added between paragraphs in Reading Mode
-  - "OFF" - Paragraphs will not have vertical space added, but will have first-line indentation
-
-- **Dictionary**: Select the StarDict dictionary used for word lookups while reading, or "None" to disable lookups. *(Only shown when at least one dictionary folder exists under `/dictionaries/` on the SD card — see [docs/dictionary.md](docs/dictionary.md) for setup and usage.)*
-
-- **Text Anti-Aliasing**: Whether to show smooth grey edges (anti-aliasing) on text in reading mode. Note this slows down page turns slightly.
-- **Bionic Reading**: Emphasizes the first portion of EPUB words to guide fixation points (Focus Reading). `Normal` uses a stronger bold prefix, while `Subtle` uses a lighter emphasis; `Off` disables it. See [docs/focus-reading.md](docs/focus-reading.md).
-
-- **Images**: Whether to display embedded images (JPG/PNG) found in EPUB files; options are "ON" (default) or "OFF".
-
-- **Reader Menu Style**: How the **[Reader Menu](#5-reader-menu)** is presented: "List" (default) or "Toolbar", a compact icon bar that suits the X4 Pro touchscreen.
-
-#### 3.6.3 Controls
-
-- **Remap Front Buttons**: A menu for customising the function of each bottom edge button.
-
-- **Side Button Layout (reader)**: Swap the order of the up and down side buttons from "Prev/Next" (default) to "Next/Prev". You can also disable them entirely. This change is only in effect when reading.
-
-- **Long-press Chapter Skip**: Set whether long-pressing page turn buttons skips to the next/previous chapter:
-  
-  - "Chapter Skip" (default) - Long-pressing skips to next/previous chapter
-  - "Page Scroll" - Long-pressing scrolls a page up/down
-- **Touch Reader Controls** *(touch devices)*: How touch turns pages while reading: "Swipe" (default), "Tap", "Inverted Tap", or "Off". See [Touch Controls](#touch-controls-x4-pro-only).
-
-- **Show Reader Menu** *(touch devices)*: How the Reader Menu opens from touch: "Tap" (default, centre of the page), "Swipe Up" (bottom edge), or "Off". The top-edge swipe-down menu gesture always works.
-
-- **Long-press Menu**: Selects the function bound to holding the menu button (Confirm) while reading an EPUB. **Cycles through the available functions** each time the setting is selected — additional functions may be added in future releases, so this is not a binary on/off toggle. A short press of Confirm always opens the reader menu as normal:
-  - "Bookmark" (default) - Hold Confirm (~0.4 second) to drop a bookmark at the current page.
-  - "KOSync" - Hold Confirm (~1 second) to launch KOReader sync directly.
-  - "Dictionary" - Hold Confirm (~0.4 second) to start dictionary word selection on the current page (see [docs/dictionary.md](docs/dictionary.md)).
-  - "Reader Menu" - Open the reader menu. Useful on the X4 Pro, where holding the **Home** key runs this function.
-  - "Disabled" - Long-press is ignored; only short-press opens the reader menu.
-
-- **Short Power Button Click**: Controls the effect of a short click of the power button:
-  
-  - "Ignore" (default) - Require a long press to turn off the device
-  - "Sleep" - A short press puts the device into sleep mode
-  - "Page Turn" - A short press in reading mode turns to the next page; a long press turns the device off
-  - "Footnotes" - A short press in reading mode opens the footnotes submenu; if only one footnote is present on the page, the referenced page is opened directly. The short press on the power button can be used to select the footnote in the submenu, and to go back to the original page after finish reading the footnote (like the back button).
-  - "Refresh" - A short press triggers a manual full-screen refresh, useful for clearing ghosting
-  - "Confirm" *(X4 Pro only)* - A short press acts as the **Confirm** button, so menus can be operated one-handed without touching the screen
-- **Quick-return from footnotes**: Toggles on and off the quick return functionality from the footnotes. When the functionality it's active, a short press of the power button will act as the back button from the footnotes page.
-
-#### 3.6.4 System
-
-- **Time to Sleep**: Set the duration of inactivity before the device automatically goes to sleep; options are 1, 3, 5, 10 (default), 15 or 30 minutes.
-
-- **Wi-Fi Networks**: Connect to Wi-Fi networks for file transfers and firmware updates.
-
-- **KOReader Sync**: Options for setting up KOReader for syncing book progress. **Smart sync** is the default for new configurations and auto-resolves simple push/pull decisions. Existing credential files retain **Ask every time** when migrated; you can switch Sync Behavior at any time if you prefer manual confirmation.
-
-- **OPDS Servers**: Manage one or more OPDS [(Open Publication Distribution System)](https://en.wikipedia.org/wiki/Open_Publication_Distribution_System) libraries for browsing and downloading books. See [OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries) below.
-
-- **Clear Reading Cache**: Clear the internal SD card cache.
-
-- **Check for updates**: Check for Crosspoint firmware updates over Wi-Fi. Firmware can also be updated without a USB connection by placing a `firmware.bin` file on the SD card.
-
-- **Language**: Set the UI language. CrossPoint supports 32 languages: English, Spanish, French, German, Czech, Brazilian Portuguese, European Portuguese, Russian, Swedish, Romanian, Catalan, Ukrainian, Belarusian, Italian, Polish, Finnish, Danish, Dutch, Turkish, Kazakh, Hungarian, Lithuanian, Slovenian, Valencian, Hebrew, Arabic, Slovak, Bosnian, Vietnamese, Norwegian Bokmål, Indonesian, and Orangutan.
-
-- **Manage Fonts**: Browse, download, and manage custom font families installed from the SD card. See [Custom Fonts (SD Card)](#38-custom-fonts-sd-card) for more information.
-
-- **Keyboard Layouts**: Choose which on-screen keyboard layouts are available when entering text (see [Touch Controls](#touch-controls-x4-pro-only)). Leave everything unselected to use the UI language's layout plus English.
-
-#### 3.6.5 OPDS Servers (Multiple Libraries)
-
-CrossPoint supports saving multiple OPDS servers and switching between them when browsing catalogs.
-
-1. Open **Settings -> System -> OPDS Servers**.
-
-2. Select **Add Server** to create a new entry, or select an existing server to edit it.
-
-3. Configure these fields:
-   
-   - **Server Name**: Optional display name (for example, "Home Calibre" or "Public Catalog").
-   
-   - **OPDS Server URL**: Full catalog root URL (for Calibre Content Server, usually ends with `/opds`).
-   
-   - **Username / Password**: Optional credentials for authenticated servers.
-
-4. Use **Delete Server** inside a server entry to remove it.
-
-Behavior notes:
-
-- You can store up to 8 OPDS servers.
-- OPDS authentication supports HTTP Basic auth. If you use Calibre Content Server with authentication enabled, set it to Basic (not Digest).
-
-You can also manage OPDS servers from the web interface while in File Transfer mode:
-
-1. Connect to the device web UI.
-2. Open `http://<device-ip>/settings`.
-3. Use the **OPDS Servers** card to add, edit, or delete entries.
-
-For web-based Wi-Fi network management, see [Web Settings (Wi-Fi + OPDS)](#366-web-settings-wi-fi--opds).
-
-#### 3.6.6 Web Settings (Wi-Fi + OPDS)
-
-While in **File Transfer** mode, the web settings page includes management cards for both **Wi-Fi Networks** and **OPDS Servers**.
-
-1. On device: open **File Transfer** and connect through **Join a Network** or **Create Hotspot**.
-2. In a browser, open `http://<device-ip>/settings` or `http://crosspoint.local`.
-3. In **Wi-Fi Networks**, add, edit, or delete saved network entries (SSID + optional password).
-4. In **OPDS Servers**, add, edit, or delete OPDS catalogs.
-
-Behavior notes:
-
-- Passwords are never shown back in the web UI after saving.
-- Leaving Password blank while editing keeps the existing saved password unchanged.
-- The web UI can save hidden-network SSIDs, but connecting to hidden networks still depends on the device-side Wi-Fi connection flow.
-
-#### 3.6.7 KOReader Sync Quick Setup
-
-CPR-vCodex can sync reading progress with KOReader-compatible sync servers.
+- **X4 Pro:** hold a finger on a word, then tap the last word or drag to it. You
+  can turn the page first and tap a word there.
+- **X4:** choose **Create Clipping** in the menu, move with the buttons, and press
+  **Confirm** on the first and the last word.
+
+Then choose **Clip**, **Look Up**, or **Wiki**. Clippings are marked on the page,
+listed under **View Clippings**, and added to `My Clippings.txt` on the card.
+
+A **page mark** remembers a page rather than a piece of text.
+
+### Dictionary
+
+Put a StarDict dictionary in its own folder under `/dictionaries` and choose it
+under **Dictionary** in the reader menu. Looked-up words are listed under
+**Lookup history**. See [dictionaries](./docs/dictionary.md).
+
+### Good to know
+
+- The built-in fonts cover Latin (with Vietnamese) and Cyrillic. For other
+  scripts, [install a font](#9-fonts).
+- The first time a large chapter or cover is opened, it takes a moment. After
+  that it comes from the card.
+- GIF pictures show their first frame. A picture that cannot be read becomes a
+  placeholder.
+
+## 5. Wiki
+
+Make an archive on a computer with
+[xwa-tool](https://github.com/EpicDomi/xwa-tool) and copy the `.xwa` file into
+the `wiki` folder on the card. The X4 needs an archive made for it (**compact**);
+the X4 Pro reads both kinds.
+
+The wiki's front page has search, the article you were reading, recent articles,
+**On this day**, a random article and the main page. If there are several
+archives, **Change archive** switches between them.
+
+In an article:
+
+- turn pages as in a book, and tap links to follow them. **Back** returns to the
+  article before;
+- the menu has the contents, the links and tables on the page, **Find in
+  article**, and text settings;
+- tap a picture or a table to see it full screen, zoom it and move around it.
+
+From a book, choose **Wiki** for a selected word, or **Search Wikipedia** in the
+reader menu to look for a word, the title or the author.
+
+## 6. Getting files onto the reader
+
+Open **File Transfer**:
+
+- **Join a Network**, then open the address shown (or scan the code) in a browser
+  on the same network. You can upload, download, rename and delete files, change
+  settings, and manage fonts.
+- **Create Hotspot**, to connect a phone or computer directly.
+- **Calibre Wireless**, to receive books from Calibre with the
+  [CrossPoint plugin](https://github.com/crosspoint-reader/calibre-plugins/releases).
+  In the plugin's settings, set **Host** to the address on the reader's screen.
+- **USB Drive** (X4 Pro), to see the card as a drive on a computer. Eject it
+  there before unplugging, and do not switch the reader off meanwhile.
+
+There is no password, so anyone on the same network can reach the files while
+this screen is open. More in [the web page guide](./docs/webserver.md).
+
+**OPDS Browser** downloads books from an online catalogue or a Calibre content
+server. Add up to eight in **Settings > Network > OPDS Servers**. A Calibre
+address usually ends in `/opds`, and its login must be set to Basic.
+
+## 7. Settings
+
+| Tab | What is in it |
+|---|---|
+| Display | Sleep screen, time to sleep, battery percentage, full refresh interval, theme, menu font, dark mode, light on wake (X4 Pro) |
+| Reader | Text settings, fonts, library, orientation, text darkness, pictures, menu style, status bar, reading cache |
+| Controls | Buttons, touch and gestures (X4 Pro), power button, what holding a button does |
+| Network | Wi-Fi, Bluetooth page turner, KOReader sync, OPDS servers |
+| Apps | Sync Day, reading stats, achievements, flashcards, wiki, shortcuts |
+| System | Language, keyboards, clock, updates, timing log, about |
+
+A few that need a word of explanation:
+
+- **Refresh Frequency:** e-ink keeps a faint ghost of earlier pages. This is how
+  many pages are turned before a full, flashing refresh clears it.
+- **Text Darkness:** **Crisp** turns the grey edges of letters off.
+- **Side Button Actions** (X4 Pro): what a tap, double tap and hold of each side
+  button do in a book.
+- **Move completed books:** finished books go to the `finished_books` folder. Your
+  place, clippings and statistics go with them.
+- **Export Reading Stats** writes a copy to the `exports` folder. A dated backup is
+  also made there every seven days; **Import** reads either.
+- **Timing Log:** records how long things take, for finding slow spots. Leave it
+  off otherwise.
+- **Check for updates:** do not use it with this firmware. It looks at
+  CPR-vCodex's releases and would replace this firmware on an X4.
+- **SD Card Firmware Update:** installs a `.bin` file from the card.
+
+## 8. Sleep screen
+
+| Mode | Behavior |
+|------|----------|
+| **Dark** (default) | The logo on a dark background. |
+| **Light** | The logo on a white background. |
+| **Custom** | A custom image from the SD card (see below). Falls back to **Dark** if no custom image is found. |
+| **Cover** | The cover of the currently open book. Falls back to **Dark** if no book is open. |
+| **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading. |
+| **Reading Dashboard** | A reading summary with daily goal, streak, totals, achievements, and recent-book progress. |
+| **Cover + Stats v1** | The current book cover with compact book/global reading stats. Falls back to **Reading Dashboard** if no cover can be rendered. |
+| **Cover + Stats v2** | The current book cover with a compact global stats footer. Falls back to **Reading Dashboard** if no cover can be rendered. |
+| **Custom + Stats v1** | A custom sleep image with the same compact book/global stats overlay as **Cover + Stats v1**. Falls back to **Reading Dashboard** if no custom image is found. |
+| **Custom + Stats v2** | A custom sleep image with the same compact stats footer as **Cover + Stats v2**. Falls back to **Reading Dashboard** if no custom image is found. |
+| **Quick Resume** | The page you were on, with a small mark, for the fastest return. |
+| **Transparent** | A custom picture with transparent parts, drawn over the page you were on. |
+| **None** | A blank screen. |
+
+**Cover Mode** fits the cover inside the screen or fills it. **Cover Filter** shows
+it in greys, in black and white, or inverted.
+
+**Your own pictures:** put `.bmp` or `.png` files in a folder named `.sleep` or
+`sleep` on the card, or choose another folder in the **Sleep** app, which also
+previews them and sets the order. A single `sleep.bmp` or `sleep.png` beside the
+other folders is used when no such folder has pictures. 480x800 pixels fits both
+devices (528x792 on an X3).
+
+## 9. Fonts
+
+Bookerly is built in, and Noto Sans on the X4 Pro. To add others:
+
+- **Settings > Reader > Manage Fonts** downloads them over Wi-Fi;
+- the **Fonts** page in File Transfer uploads them;
+- or copy them to `/fonts` on the card, one folder per family.
+
+The X4 needs fonts in the `.cpfont` format. The X4 Pro also reads `.ttf` and
+`.otf` files. See [SD card fonts](./docs/sd-card-fonts.md).
+
+## 10. KOReader sync
+
+The reader can sync reading progress with KOReader-compatible sync servers.
 It also interoperates with KOReader apps/devices when they use the same server and credentials.
 
 Each account is stored as a named profile. A profile contains its own username, password, server, document matching method, metadata preference, and sync behavior. Up to eight profiles can be saved, and changing or registering one profile does not silently replace the active profile.
@@ -429,15 +263,15 @@ Profile options:
 * **Sync Behavior — Smart Sync:** Check both supported document hashes, upload when local progress is farther ahead, apply remote progress when it is farther ahead, and do nothing when both sides match.
 * **Sign Up:** Create the account using this profile's username, password, and server. It neither activates the profile nor changes an already configured server.
 
-##### Option A: Public KOReader Server (`sync.koreader.rocks`, default)
+### Option A: Public KOReader Server (`sync.koreader.rocks`, default)
 
-When a profile's **Sync Server URL** is left empty, CPR-vCodex uses `https://sync.koreader.rocks:443`. Both the KOReader Sync settings and the profile editor show the resolved address beside **Default**. Page starts are recorded as chapter-content offsets and sent with the corresponding standard KOReader XPath, so devices with different fonts or layouts can return to the same text.
+When a profile's **Sync Server URL** is left empty, the reader uses `https://sync.koreader.rocks:443`. Both the KOReader Sync settings and the profile editor show the resolved address beside **Default**. Page starts are recorded as chapter-content offsets and sent with the corresponding standard KOReader XPath, so devices with different fonts or layouts can return to the same text.
 
-1. On each CPR-vCodex device:
+1. On each reader:
 
-   - Go to **Settings -> System -> KOReader Sync**.
+   - Go to **Settings > Network > KOReader Sync**.
 
-   - Add or edit a named profile with the same **Username** and **Password** (enter the plain password; CPR-vCodex computes MD5 internally).
+   - Add or edit a named profile with the same **Username** and **Password** (enter the plain password; the reader computes MD5 internally).
 
    - Leave **Sync Server URL** empty (or set it to `https://sync.koreader.rocks:443`).
 
@@ -458,13 +292,13 @@ curl -i "https://sync.koreader.rocks:443/users/create" \
 
 When this returns `HTTP 402` with `{"code":2002,"message":"Username is already registered."}`, pick a different username or authenticate with that existing account.
 
-##### Option B: CrossPoint Sync Server (`sync.crosspointreader.com`)
+### Option B: CrossPoint Sync Server (`sync.crosspointreader.com`)
 
 To use the CrossPoint server, explicitly set the profile's **Sync Server URL** to `https://sync.crosspointreader.com`. Configure the same address and credentials on every device, save, and **Set as Active**. Run **Sign Up** once for a new account, or **Authenticate** for an existing one.
 
 Accounts are specific to each server. KOReader public-server credentials do not automatically create an account on the CrossPoint server, and vice versa. Existing profiles with an explicit server URL continue to use that address; leaving the URL empty selects the public KOReader server above.
 
-##### Option C: Self-Hosted Server (Docker Compose)
+### Option C: Self-Hosted Server (Docker Compose)
 
 1. Start a sync server:
 
@@ -504,7 +338,7 @@ curl -H "Accept: application/vnd.koreader.v1+json" "http://<server-ip>:17200/hea
 ```
 
 3. Register a user once with the profile's **Sign Up** action. The equivalent command-line method is shown below.
-   CPR-vCodex authenticates against KOReader Sync (`koreader/kosync`) using an MD5 key, so register using the MD5 of your password:
+   The reader authenticates against KOReader Sync (`koreader/kosync`) using an MD5 key, so register using the MD5 of your password:
 
 > [!WARNING]
 > Sending a reusable MD5-derived password over plain HTTP is insecure.
@@ -525,11 +359,11 @@ curl -i "http://<server-ip>:17200/users/create" \
 
 If this returns `HTTP 402` with `{"code":2002,"message":"Username is already registered."}`, the account already exists.
 
-4. On each CPR-vCodex device:
+4. On each reader:
    
-   - Go to **Settings -> System -> KOReader Sync**.
+   - Go to **Settings > Network > KOReader Sync**.
    
-   - Add or edit a named profile with the same **Username** and **Password** (enter the plain password; CPR-vCodex computes MD5 internally).
+   - Add or edit a named profile with the same **Username** and **Password** (enter the plain password; the reader computes MD5 internally).
    
    - Set that profile's **Sync Server URL** to `http://<server-ip>:17200`.
    
@@ -537,240 +371,38 @@ If this returns `HTTP 402` with `{"code":2002,"message":"Username is already reg
 
 If you use the HTTPS listener, use `https://<server-ip>:7200` (`curl -k` only for self-signed certificate testing).
 
-##### Syncing While Reading
+### Syncing While Reading
 
-Once any of the options above is set up, press **Confirm** while reading to open the reader menu, then select **Sync Progress**. Alternatively, set **Settings -> Controls -> Long-press Menu** to **KOSync** and hold Confirm to launch sync directly.
+Once any of the options above is set up, press **Confirm** while reading to open the reader menu, then select **Sync Progress**. Alternatively, set **Menu long press** in **Settings > Controls** to **KOSync** and hold Confirm to launch sync directly.
 
 - With **Sync Behavior** set to **Ask every time**, choose **Apply Remote** to jump to remote progress or **Upload Local** to push current progress.
-- With **Sync Behavior** set to **Smart sync**, CrossPoint auto-resolves simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
+- With **Sync Behavior** set to **Smart sync**, the reader settles simple cases: upload when no remote progress exists, confirm and leave both unchanged when local and remote progress are already synchronized, upload when local progress is further ahead, or apply remote when remote progress is further ahead.
 
 If low memory prevents a secure connection from starting on X3/X4, Sign Up, Authenticate, or a manual sync can restart the device and resume once with the same saved profile and book. If the retry fails, the error screen shows the configured server and the available ESP, TLS, and HTTP diagnostics. A sign-up request that may already have reached the server is not automatically replayed by this recovery; authenticate first to check whether the account was created.
 
-### 3.7 Sleep Screen
-
-The **Sleep Screen** setting controls what is displayed when the device goes to sleep:
-
-| Mode | Behavior |
-|------|----------|
-| **Dark** (default) | The CPR-vCodex logo on a dark background. |
-| **Light** | The CPR-vCodex logo on a white background. |
-| **Custom** | A custom image from the SD card (see below). Falls back to **Dark** if no custom image is found. |
-| **Cover** | The cover of the currently open book. Falls back to **Dark** if no book is open. |
-| **Cover + Custom** | The cover of the currently open book, shown only while actively reading. Falls back to **Custom** behavior when not reading. |
-| **Reading Dashboard** | A reading summary with daily goal, streak, totals, achievements, and recent-book progress. |
-| **Cover + Stats v1** | The current book cover with compact book/global reading stats. Falls back to **Reading Dashboard** if no cover can be rendered. |
-| **Cover + Stats v2** | The current book cover with a compact global stats footer. Falls back to **Reading Dashboard** if no cover can be rendered. |
-| **Custom + Stats v1** | A custom sleep image with the same compact book/global stats overlay as **Cover + Stats v1**. Falls back to **Reading Dashboard** if no custom image is found. |
-| **Custom + Stats v2** | A custom sleep image with the same compact stats footer as **Cover + Stats v2**. Falls back to **Reading Dashboard** if no custom image is found. |
-| **None** | A blank screen. |
-
-#### Cover settings
-
-When using **Cover** or **Cover + Custom**, two additional settings apply:
-
-- **Sleep Screen Cover Mode**: **Fit** (scale to fit, white borders) or **Crop** (scale and crop to fill the screen).
-- **Sleep Screen Cover Filter**: **None** (grayscale), **Contrast** (black & white), or **Inverted** (inverted black & white).
-
-#### Custom images
-
-To use custom sleep images, set the sleep screen mode to **Custom**, **Cover + Custom**, **Custom + Stats v1**, or **Custom + Stats v2**, then place images on the SD card:
-
-- **Multiple Images (recommended):** Create a `.sleep` directory in the root of the SD card and place any number of `.bmp` or `.png` images inside. One will be randomly selected each time the device sleeps. (A directory named `sleep` is also accepted as a fallback, and another folder can be selected from Browse Files.)
-- **Single Image:** Place a file named `sleep.bmp` or `sleep.png` in the root directory. This is used as a fallback if no valid images are found in the configured sleep-image directory.
-
-> [!TIP]
-> For best results:
-> - Use uncompressed BMP files with 24-bit color depth, or PNG files.
-> - X4: Use a resolution of 480x800 pixels to match the device's screen resolution.
-> - X3: Use a resolution of 528x792 pixels to match the device's screen resolution.
-
-> [!TIP]
-> You can set an image as the sleep screen cover directly from the BMP image viewer in the **[Browse Files](#33-browse-files-screen)** screen.
-
----
-
-### 3.8 Custom Fonts (SD Card)
-
-CPR-vCodex supports loading additional fonts from the SD card, extending beyond the two built-in families (Bookerly, Noto Sans). Custom fonts can include extended Unicode coverage, enabling CJK (Chinese, Japanese, Korean), Hebrew, Arabic, Greek, and other scripts. vCodex-specific families such as ChareInk and Lexend are published as CPR-vCodex SD font releases.
-
-There are four ways to install fonts:
-
-1. **Download from device (recommended):** Go to **Settings -> Reader -> Manage Fonts**, browse the available font families, and select one to download over Wi-Fi.
-2. **Upload via web interface:** While in **File Transfer** mode, open the web UI in a browser and navigate to the **Fonts** tab to upload `.cpfont` files.
-3. **Manual SD card copy:** Download font files from the [CPR-vCodex SD font release](https://github.com/franssjz/cpr-vcodex/releases/tag/sd-fonts-m1-b4) (or the [crosspoint-fonts repository](https://github.com/crosspoint-reader/crosspoint-fonts)) and copy them to `/.fonts/` (preferred) or `/fonts/` on your SD card.
-4. **USB Drive (X4 Pro):** Start **File Transfer -> USB Drive** and copy the font folders onto the card from your computer.
-
-Once installed, custom fonts appear in **Settings → Reader → Font Family** alongside the built-in fonts.
-
-See [docs/sd-card-fonts.md](./docs/sd-card-fonts.md) for full installation details and SD card folder structure.
-
----
-
-## 4. Reading Mode
-
-Once you have opened a book, the button layout changes to facilitate reading.
-
-### Page Turning
-
-| Action            | Buttons                              |
-| ----------------- | ------------------------------------ |
-| **Previous Page** | Press **Left** _or_ **Side Up**    |
-| **Next Page**     | Press **Right** _or_ **Side Down** |
-
-The role of the side buttons can be swapped in the **[Controls Settings](#363-controls)**.
-
-If the **Short Power Button Click** setting is set to "Page Turn", you can also turn to the next page by briefly pressing the Power button.
-
-### Chapter Navigation
-
-* **Next Chapter:** Press and **hold** the **Right** (or **Side Down**) button briefly, then release.
-* **Previous Chapter:** Press and **hold** the **Left** (or **Side Up**) button briefly, then release.
-
-This feature can be disabled in the **[Controls Settings](#363-controls)** to help avoid changing chapters by mistake.
-
-### Auto Page Turn
-
-Auto Page Turn automatically advances pages at a set interval, useful for hands-free reading. This feature can be enabled and configured from the **[Reader Menu](#5-reader-menu)** while reading an EPUB.
-
-### Tilt Page Turn (X3 only)
-
-On the **Xteink X3**, the gyroscope can be used to turn pages by tilting the device. This feature is available in the Controls settings.
-
-### Footnote Navigation
-
-When reading an EPUB that contains footnotes, you can navigate to the footnote text by selecting the footnote reference in the book. From the footnote, you can return to your original reading position.
-
-If the device goes to sleep or you close the book while viewing a footnote, the book reopens to your original reading position, not the footnote.
-
-### Dictionary Lookup
-
-Words on the current page can be looked up in an offline StarDict dictionary stored on the SD card. Copy a dictionary to the `/dictionaries/` folder, select it in **Settings → Reader → Dictionary**, then start a lookup by choosing **Look Up** in the **[Reader Menu](#5-reader-menu)** (or by holding **Confirm**, if the **Long-press Menu** setting in **[Controls Settings](#363-controls)** is set to "Dictionary"). Use **Left/Right** to highlight a word and press **Confirm** to show its definition.
-
-See [docs/dictionary.md](docs/dictionary.md) for supported formats, setup, and where to find dictionaries.
-
-### System Navigation
-
-* **Return to Home:** Press the **Back** button to close the book and return to the **[Home](#31-home-screen)** screen.
-* **Return to Browse Files:** Press and hold the **Back** button to close the book and return to the **[Browse Files](#33-browse-files-screen)** screen.
-* **Reader Menu:** Press **Confirm** to open the **[Reader Menu](#5-reader-menu)**, which includes chapter navigation, reading options, and more.
-* **Long-press Confirm (configurable):** Holding **Confirm** runs the function chosen by the **Long-press Menu** setting in **[Controls Settings](#363-controls)** — "Bookmark" (default) drops a bookmark, "KOSync" launches KOReader Sync, "Dictionary" starts a word lookup, "Disabled" does nothing. A short press always opens the Reader Menu.
-
-### Supported Languages
-
-CPR-vCodex renders text using the following Unicode character blocks, enabling support for a wide range of languages:
-
-* **Latin Script (Basic, Supplement, Extended-A/B):** Covers English, German, French, Spanish, Portuguese, Italian, Dutch, Swedish, Norwegian, Danish, Finnish, Polish, Czech, Hungarian, Romanian, Slovak, Slovenian, Turkish, Catalan, and others.
-* **Cyrillic Script (Standard and Extended):** Covers Russian, Ukrainian, Belarusian, Bulgarian, Serbian, Macedonian, Kazakh, Kyrgyz, Mongolian, and others.
-* **Vietnamese:** Supported via extended Latin glyph coverage in the built-in reader fonts.
-
-The UI includes Arabic and Hebrew (menus use built-in fonts with presentation-form coverage). The built-in **reader** fonts do not provide complete glyph coverage for Chinese, Japanese, Korean, Arabic, Greek, Hebrew, or Farsi in book text. **CJK, Hebrew, Arabic, Greek, and other extended scripts can be enabled for reading by installing custom SD card fonts** — see [Custom Fonts (SD Card)](#38-custom-fonts-sd-card). EPUB `<ruby>` annotations are supported, including native layout for Chinese/Japanese reading aids, when the selected SD-card font contains the required glyphs.
-
----
-
-## 5. Reader Menu
-
-Press **Confirm** while reading to open the Reader Menu. From here you can access reading utilities and navigation options without leaving the book.
-
-Available options include:
-
-- **Select Chapter** – Open the table of contents to jump to a specific chapter (see [Chapter Selection](#51-chapter-selection) below).
-- **Footnotes** – Navigate to the footnotes for the current section *(only shown in books that contain footnotes)*.
-- **Look Up** – Select a word on the current page and show its dictionary definition (see [docs/dictionary.md](docs/dictionary.md)). Requires a dictionary to be selected in **Settings → Reader → Dictionary**.
-- **Reading Orientation** – Cycle through screen orientations without leaving the reader.
-- **Auto Turn (Pages Per Minute)** – Cycle through automatic page turn speed options for hands-free reading.
-- **Go to %** – Jump to a specific position in the book by percentage.
-- **Take screenshot** – Save a screenshot of the current page to the `screenshots/` folder.
-- **Show page as QR** – Display a QR code encoding the current reading position.
-- **Go Home** – Close the book and return to the Home screen.
-- **Sync Progress** – Push or pull reading progress with a KOReader sync server (see [KOReader Sync Quick Setup](#367-koreader-sync-quick-setup)).
-- **Delete Book Cache** – Clear the cached layout data for the current book, forcing a re-index on next open.
-
-Press **Back** at any time to close the menu and return to your current page.
-
-### 5.1 Chapter Selection
-
-Accessible by selecting **Chapters** from the Reader Menu.
-
-1. Use **Left** (or **Side Up**), or **Right** (or **Side Down**) to highlight the desired chapter.
-2. Press **Confirm** to jump to that chapter.
-3. *Alternatively, press **Back** to cancel and return to your current page.*
-
----
-
-### 5.2 Bookmarks
-
-Bookmarks can be created to quickly save and restore your place in a book.
-
-To create a bookmark, hold **Confirm** for about half a second while inside a book. A popup will appear letting you know a bookmark was created. The popup message will automatically disappear in a couple of seconds.
-
-To open bookmarks, press **Confirm** while inside a book. Then navigate to the **Bookmarks** menu. Bookmarks can be opened by navigating to them and pressing **Confirm**, which will redirect you to that place in the book. You can delete bookmarks by holding **Confirm** for about 0.7 seconds, and then pressing **Confirm** again to confirm deletion, or **Back** to cancel.
-
-Bookmarks are stored in the `.crosspoint/bookmarks` folder in the JSON format.
-
-## 6. Current Limitations & Roadmap
-
-Please note that this firmware is currently in active development. The following features are **not yet supported** but are planned for future updates:
-
-* **Images:** EPUB images render, including common raster images, packed low-depth PNGs, scaling, and local image references inside SVG. Very large or unusual images may fall back to a placeholder if they cannot be decoded within the available memory.
-* **Cover Images:** Large cover images embedded into EPUB require several seconds (~10s for ~2000 pixel tall image) to convert for sleep screen and home screen thumbnail. Consider optimizing the EPUB with e.g. https://github.com/bigbag/epub-to-xtc-converter to speed this up.
-* **Unsupported Image Formats:** Most JPG and PNG images in EPUBs render correctly. GIFs and progressive JPEGs are not supported and will fall back to an `[Image]` placeholder.
-
----
-
-## 7. Troubleshooting Issues & Escaping Bootloop
-
-If an issue or crash is encountered while using Crosspoint, feel free to raise an issue ticket and attach the logs.
-
-**Crash reports on SD card:** After a crash, CrossPoint automatically saves a crash report to the SD card (no USB connection needed). Check the root of the SD card for a crash log file and include it with any bug report.
-
-**Serial monitor logs:** For more detailed debugging, connect the device to a computer and run the custom debugging monitor script (requires Python 3 with `pyserial`, `colorama`, and `matplotlib`; install via `pip3 install pyserial colorama matplotlib`):
-
-```
-python3 scripts/debugging_monitor.py
-```
-
-The script auto-detects the serial port. You can also specify one explicitly:
-
-```
-python3 scripts/debugging_monitor.py /dev/ttyACM0        # Linux
-python3 scripts/debugging_monitor.py /dev/tty.usbmodem1  # macOS
-python3 scripts/debugging_monitor.py COM7                # Windows
-```
-
-**Features:**
-
-- Color-coded log output by category (errors, memory, display, EPUB parsing, etc.)
-- Live memory usage graph (free RAM, total RAM, max contiguous allocation) updated every second
-- Interactive command prompt — type a command and press Enter to send it to the device
-- Screenshot capture — saves the current display to `screenshot.bmp` when triggered by the device
-
-**Options:**
-
-| Option               | Description                                               |
-| -------------------- | --------------------------------------------------------- |
-| `--baud RATE`        | Baud rate (default: 115200)                               |
-| `--filter KEYWORD`   | Show only lines containing the keyword (case-insensitive) |
-| `--suppress KEYWORD` | Hide lines containing the keyword (case-insensitive)      |
-
-**Examples:**
-
-```
-# Show only memory-related log lines
-python3 scripts/debugging_monitor.py --filter MEM
-
-# Hide noisy SD card log lines
-python3 scripts/debugging_monitor.py --suppress "[SD]"
-```
-
-Press **Ctrl-C** or close the graph window to exit.
-
-If the device is stuck in a bootloop, press and release the Reset button. Then, press and hold on to the configured Back button and the Power Button to boot to the Home Screen.
+## 11. Problems and recovery
+
+**A book looks wrong or opens slowly every time:** **Delete Book Cache** in the
+reader menu.
+
+**A crash:** the reader writes `crash_report.txt` to the card. More detail is in
+`/.crosspoint/cpr-vcodex-logs`. For live messages over USB, run
+`python3 scripts/debugging_monitor.py` on a computer (needs `pyserial`,
+`colorama` and `matplotlib`).
+
+**It keeps restarting:** after a few failed starts it skips the last book by
+itself. On the X4 you can also press **Reset**, then hold **Back** and **Power**, to
+start at Home. If that does not help, the files in the
+hidden `.crosspoint` folder on the card may be damaged. Deleting `epub_…` folders
+there loses only the prepared pages and the place in those books. Deleting the
+whole folder also loses settings, statistics, clippings and page marks, so copy it
+to a computer first.
 
 ### SD firmware recovery (including USB-locked X3)
 
 The e-ink screen keeps its last image without power, so an unchanged screen does not necessarily mean the device is bricked. To enter the firmware picker without navigating the normal UI:
 
-1. Put one known-good `.bin` firmware file for your device in the SD card root (the X4/X3 `<tag>.bin`, or `<tag>-x4pro.bin` for the X4 Pro). For deterministic blind recovery, use a clean FAT32/exFAT card with no directories or other BIN files.
+1. Put one known-good `.bin` firmware file for your device in the SD card root (X4 Pro files have `x4pro` in their name). For deterministic blind recovery, use a clean FAT32/exFAT card with no directories or other BIN files.
 2. Start with the device fully asleep. On an X3, hold the upper side/page button (`UP`). On an X4 or X4 Pro, hold the lower side/page button (`DOWN`); their upper button is wired to the ESP32 boot-strap pin and must not be used for recovery. Then press and hold Power as well.
 3. Hold both buttons for 5–7 seconds. Release the side button first, keep holding Power for about one more second, then release it.
 4. Wait at least 30 seconds for the SD card and recovery picker to initialize.
@@ -780,7 +412,3 @@ The e-ink screen keeps its last image without power, so an unchanged screen does
 8. Do not press buttons, remove the SD card, or interrupt power for at least three minutes. The device restarts automatically after a successful flash.
 
 When the display is not working, connect a serial monitor if possible and look for `Recovery firmware mode`, `Selected`, `image validation`, and `SD firmware update complete` messages before repeating any step.
-
-> **X4 Pro recovery from CPR-vCodex 1.5.0.28–1.5.0.30:** do not use the blind SD sequence above while one of these builds is installed. Those experimental builds lack the complete X4 Pro touch/boot integration and use the wrong recovery key. Remove their BIN from the SD card and recover over USB with [CPR-vCodex Auto Flash](https://franssjz.github.io/cpr-vcodex/flash.html), choosing **Xteink X4 Pro**. If the frozen device cannot connect automatically, hold the upper/previous-page side button (GPIO0), press and release Reset, then release the side button to enter the ESP32-S3 ROM bootloader; select its new USB JTAG/Serial port in the browser. After flashing, unplug and reconnect USB, press and release Reset, and hold Power for a few seconds to start the device. The corrected firmware can use the touchscreen SD flow described above for later updates.
-
-There can be issues with broken cache or config. In this case, delete the `.crosspoint` directory on your SD card (or consider deleting only `settings.json`, `state.json`, or `epub_*` cache directories in the `.crosspoint/` folder).

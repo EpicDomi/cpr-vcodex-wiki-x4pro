@@ -3,17 +3,18 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <MemoryBudget.h>
 
 #include <algorithm>
 
 #include "CrossPointSettings.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
-#include "fontIds.h"
 
 namespace {
 constexpr int PAD = 5;
-constexpr size_t MAX_CELLS = 3000;
+constexpr uint32_t MAX_CELLS = 6000;
+constexpr uint32_t BYTES_PER_CELL = 400;  // what laying one out takes, roughly
 }  // namespace
 
 WikiTableActivity::WikiTableActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -45,7 +46,13 @@ bool WikiTableActivity::build() {
   xwa::StreamReader r;
   if (!r.open(session_->archive(), article_) || !xwa::readHeader(r, header_)) return false;
   xwa::TableInfo t;
-  if (!xwa::readTable(r, header_, table_, t, MAX_CELLS)) return false;
+  // Every cell is held while the screen is open: one the memory has no room
+  // for would restart the device.
+  const uint32_t maxCells = std::min(MAX_CELLS, MemoryBudget::freeHeap() / BYTES_PER_CELL);
+  if (!xwa::readTable(r, header_, table_, t, maxCells)) {
+    tooBig_ = t.cellCount > maxCells;
+    return false;
+  }
   style_ = wiki::TextStyle::fromSettings(renderer);
   layout_.reset(new (std::nothrow) wiki::Layout(renderer, *session_, article_, header_, style_,
                                                 static_cast<int16_t>(viewW_), static_cast<int16_t>(viewH_)));
@@ -99,7 +106,7 @@ bool WikiTableActivity::build() {
     for (uint32_t k = 0; k < cols; k++) colW[k] += extra * colW[k] / total;
   }
   colLefts_.assign(cols + 1, 0);
-  for (uint32_t k = 0; k < cols; k++) colLefts_[k + 1] = static_cast<int16_t>(colLefts_[k] + colW[k]);
+  for (uint32_t k = 0; k < cols; k++) colLefts_[k + 1] = colLefts_[k] + colW[k];
   tableW_ = colLefts_[cols];
 
   // Lay out each cell at its width; rows grow to their tallest cell.
@@ -127,27 +134,27 @@ bool WikiTableActivity::build() {
     if (need > have) rowH[end - 1] += need - have;
   }
   rowTops_.assign(rows + 1, 0);
-  rowTops_[0] = static_cast<int16_t>(std::min(30000, captionH));
+  rowTops_[0] = captionH;
   for (uint32_t k = 0; k < rows; k++) {
     const int h = std::max(rowH[k], static_cast<int>(style_.lineHeight[wiki::FONT_SMALL]) + 2 * PAD);
-    rowTops_[k + 1] = static_cast<int16_t>(std::min(30000, rowTops_[k] + h));
+    rowTops_[k + 1] = rowTops_[k] + h;
   }
   tableH_ = rowTops_[rows];
 
-  // Flatten the cells into table coordinates.
+  // Flatten the cells into one list.
   cells_.clear();
   items_.clear();
   areas_.clear();
   text_.clear();
-  // Moves a cell's lines into table coordinates.
+  // Moves a cell's lines into it.
   auto place = [&](Cell& cell, const wiki::BlockLines& lines) {
     cell.firstItem = static_cast<uint32_t>(items_.size());
     cell.firstArea = static_cast<uint32_t>(areas_.size());
-    int y = cell.y + PAD;
+    int y = PAD;
     for (const auto& ln : lines.lines) {
       for (uint16_t k = 0; k < ln.items; k++) {
         wiki::DrawItem it = lines.items[ln.item + k];
-        it.x = static_cast<int16_t>(it.x + cell.x + PAD);
+        it.x = static_cast<int16_t>(it.x + PAD);
         it.y = static_cast<int16_t>(it.y + y);
         if (it.hasText()) {
           const uint32_t from = it.a;
@@ -159,7 +166,7 @@ bool WikiTableActivity::build() {
       }
       for (uint16_t k = 0; k < ln.areas; k++) {
         wiki::HitArea a = lines.areas[ln.area + k];
-        a.x = static_cast<int16_t>(a.x + cell.x + PAD);
+        a.x = static_cast<int16_t>(a.x + PAD);
         a.y = static_cast<int16_t>(a.y + y);
         areas_.push_back(a);
       }
@@ -171,8 +178,8 @@ bool WikiTableActivity::build() {
   };
   if (captionH > 0) {
     Cell cell;
-    cell.w = static_cast<int16_t>(viewW_);
-    cell.h = static_cast<int16_t>(captionH);
+    cell.w = viewW_;
+    cell.h = captionH;
     cell.frame = false;
     place(cell, caption);
   }
@@ -182,8 +189,8 @@ bool WikiTableActivity::build() {
     Cell cell;
     cell.x = colLefts_[c.col];
     cell.y = rowTops_[c.row];
-    cell.w = static_cast<int16_t>(colLefts_[std::min<uint32_t>(cols, c.col + c.colspan)] - cell.x);
-    cell.h = static_cast<int16_t>(rowTops_[std::min<uint32_t>(rows, c.row + c.rowspan)] - cell.y);
+    cell.w = colLefts_[std::min<uint32_t>(cols, c.col + c.colspan)] - cell.x;
+    cell.h = rowTops_[std::min<uint32_t>(rows, c.row + c.rowspan)] - cell.y;
     cell.header = c.header;
     place(cell, laid[i]);
     laid[i] = wiki::BlockLines();  // free as we go
@@ -231,15 +238,27 @@ void WikiTableActivity::loop() {
   }
   int tx = 0;
   int ty = 0;
-  if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(tx, ty)) {
+  if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(tx, ty) && tx >= viewX_ && tx < viewX_ + viewW_ &&
+      ty >= viewY_ && ty < viewY_ + viewH_) {
     const int x = tx - viewX_ + scrollX_;
     const int y = ty - viewY_ + scrollY_;
-    for (const auto& a : areas_) {
-      if (a.kind == wiki::HitArea::Link && x >= a.x - 4 && x < a.x + a.w + 4 && y >= a.y && y < a.y + a.h) {
-        setResult(WikiLinkResult{a.target, a.place, a.anchored});
-        finish();
-        return;
+    for (const Cell& c : cells_) {
+      if (x < c.x || x >= c.x + c.w || y < c.y || y >= c.y + c.h) continue;
+      const wiki::HitArea* best = nullptr;
+      for (uint32_t k = c.firstArea; k < c.firstArea + c.areas; k++) {
+        const wiki::HitArea& a = areas_[k];
+        const int ax = c.x + a.x;
+        const int ay = c.y + a.y;
+        if (a.kind != wiki::HitArea::Link || y < ay || y >= ay + a.h) continue;
+        const bool exact = x >= ax && x < ax + a.w;
+        // A little slack for fingers, unless the tap is on another link.
+        if (exact || (!best && x >= ax - 4 && x < ax + a.w + 4)) best = &a;
+        if (exact) break;
       }
+      if (!best) continue;
+      setResult(WikiLinkResult{best->target, best->place, best->anchored});
+      finish();
+      return;
     }
   }
   const auto swipe = mappedInput.wasSwipe();
@@ -255,6 +274,7 @@ void WikiTableActivity::loop() {
   if (turn.next) dy = 1;
   if (turn.prev) dy = -1;
   if (dx == 0 && dy == 0) return;
+  RenderLock lock(*this);  // the screen may still be drawing from these
   const int oldX = scrollX_;
   const int oldY = scrollY_;
   scroll(dx, dy);
@@ -264,11 +284,11 @@ void WikiTableActivity::loop() {
 void WikiTableActivity::draw() {
   const auto clip = renderer.getClipRect();
   renderer.setClipRect(viewX_, viewY_, viewW_, viewH_);
-  const int ox = viewX_ - scrollX_;
-  const int oy = viewY_ - scrollY_;
   for (const Cell& c : cells_) {
     if (c.x + c.w < scrollX_ || c.x > scrollX_ + viewW_ || c.y + c.h < scrollY_ || c.y > scrollY_ + viewH_) continue;
-    if (c.frame) renderer.drawRect(ox + c.x, oy + c.y, c.w + 1, c.h + 1, true);
+    const int ox = viewX_ - scrollX_ + c.x;
+    const int oy = viewY_ - scrollY_ + c.y;
+    if (c.frame) renderer.drawRect(ox, oy, c.w + 1, c.h + 1, true);
     for (uint32_t k = c.firstItem; k < c.firstItem + c.items; k++) {
       const wiki::DrawItem& it = items_[k];
       switch (it.kind) {
@@ -315,7 +335,7 @@ void WikiTableActivity::render(RenderLock&&) {
   snprintf(title, sizeof(title), "%s %u", tr(STR_WIKI_TABLE), static_cast<unsigned>(table_ + 1));
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight}, title);
   if (failed_) {
-    renderer.drawCenteredText(UI_12_FONT_ID, renderer.getScreenHeight() / 2, tr(STR_WIKI_ARTICLE_DAMAGED));
+    wiki::drawMessage(renderer, tooBig_ ? tr(STR_WIKI_TABLE_TOO_BIG) : tr(STR_WIKI_ARTICLE_DAMAGED));
   } else {
     draw();
   }

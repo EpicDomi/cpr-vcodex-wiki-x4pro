@@ -250,7 +250,6 @@ void OtaUpdateActivity::runUpdateInstall() {
   LOG_DBG("OTA", "New update available, starting download...");
   {
     RenderLock lock(*this);
-    lastUpdaterPercentage = UNINITIALIZED_PERCENTAGE;
     state = UPDATE_IN_PROGRESS;
     lastUpdaterPercentage = UNINITIALIZED_PERCENTAGE;
   }

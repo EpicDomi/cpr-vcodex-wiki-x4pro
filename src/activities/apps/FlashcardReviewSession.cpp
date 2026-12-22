@@ -90,8 +90,7 @@ bool FlashcardReviewSession::save(const FlashcardDeck& deck, const std::vector<F
   }
   file.flush();
   ok = file.close() && ok;
-  if (ok && Storage.exists(SESSION_PATH)) ok = Storage.remove(SESSION_PATH);
-  if (ok) ok = Storage.rename(TEMP_PATH, SESSION_PATH);
+  if (ok) ok = Storage.replaceFile(TEMP_PATH, SESSION_PATH);
   if (!ok) Storage.remove(TEMP_PATH);
   return ok;
 }

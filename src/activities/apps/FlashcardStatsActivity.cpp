@@ -16,11 +16,6 @@ namespace fui = freeink::ui;
 namespace {
 constexpr unsigned long DELETE_FLASHCARD_STATS_HOLD_MS = 1000;
 
-bool hasStatsToShow(const FlashcardDeckRecord& record) {
-  return record.sessionCount > 0 || record.seenCards > 0 || record.totalReviewed > 0 || record.totalCorrect > 0 ||
-         record.totalWrong > 0 || record.totalSkipped > 0 || record.lastReviewedAt > 0;
-}
-
 std::string buildDeckSubtitle(const FlashcardDeckRecord& record) {
   const int answered = static_cast<int>(record.totalCorrect + record.totalWrong);
   const int accuracy = answered > 0 ? static_cast<int>((record.totalCorrect * 100) / answered) : 0;
@@ -32,7 +27,7 @@ std::string buildDeckSubtitle(const FlashcardDeckRecord& record) {
 void FlashcardStatsActivity::reloadDecks() {
   decks.clear();
   for (const auto& record : FLASHCARDS.getKnownDecks()) {
-    if (hasStatsToShow(record)) {
+    if (record.hasStats()) {
       decks.push_back(record);
     }
   }

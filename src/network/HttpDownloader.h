@@ -9,8 +9,8 @@
 
 /**
  * HTTP client utility for fetching content and downloading files. Built on
- * esp_http_client: https is verified against the CA bundle, plain http is
- * used for local servers (transport is chosen from the URL scheme).
+ * FreeInk's SecureHttpClient: https is encrypted but the server's certificate is
+ * not checked; plain http is used for local servers (chosen from the URL scheme).
  */
 class HttpDownloader {
  public:

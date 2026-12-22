@@ -4,24 +4,24 @@
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Txt.h>
 #include <Xtc.h>
 #include <strings.h>
 
 #include <cstring>
 
 #include "ClippingStore.h"
+#include "util/SleepImageUtils.h"
+#include "util/SleepScreenCache.h"
 
-namespace {
-std::string getBookCachePath(const std::string& path) {
-  if (FsHelpers::hasReflowableBookExtension(path)) {
-    return Epub::findCachePath(path, "/.crosspoint");
+std::string bookCachePath(const std::string& path) {
+  if (FsHelpers::hasEpubExtension(path)) return Epub::findCachePath(path, "/.crosspoint");
+  if (FsHelpers::hasTxtExtension(path) || FsHelpers::hasMarkdownExtension(path)) {
+    return Txt(path, "/.crosspoint").getCachePath();
   }
-  if (FsHelpers::hasXtcExtension(path)) {
-    return Xtc(path, "/.crosspoint").getCachePath();
-  }
+  if (FsHelpers::hasXtcExtension(path)) return Xtc(path, "/.crosspoint").getCachePath();
   return "";
 }
-}  // namespace
 
 bool isBookCacheDirectoryName(const char* name) {
   if (!name) {
@@ -38,7 +38,7 @@ bool isBookCacheDirectoryName(const char* name) {
 }
 
 void clearBookCache(const std::string& path) {
-  const std::string cachePath = getBookCachePath(path);
+  const std::string cachePath = bookCachePath(path);
   if (cachePath.empty()) return;
   if (Storage.exists(cachePath.c_str()) && !Storage.removeDir(cachePath.c_str())) {
     LOG_ERR("BookCache", "Failed to clear cache: %s", cachePath.c_str());
@@ -49,27 +49,15 @@ void clearBookCache(const std::string& path) {
 void sleepImageChanged(const char* path) {
   while (path[0] == '/' && path[1] == '/') ++path;
   // FAT names are case-insensitive.
-  if (strcasecmp(path, "/sleep.bmp") != 0 && strncasecmp(path, "/sleep/", 7) != 0 &&
-      strncasecmp(path, "/.sleep/", 8) != 0) {
-    return;
+  if (strcasecmp(path, "/sleep.bmp") != 0) {
+    const char* const slash = path[0] == '/' ? strchr(path + 1, '/') : nullptr;
+    if (!slash || !SleepImageUtils::isSleepDirectoryName(std::string(path, slash))) return;
   }
-  auto dir = Storage.open("/.crosspoint");
-  if (!dir || !dir.isDirectory()) return;
-  char cachePath[64] = "/.crosspoint/";
-  constexpr size_t DIR_LEN = 13;
-  char* const name = cachePath + DIR_LEN;
-  for (auto entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
-    name[0] = '\0';
-    entry.getName(name, sizeof(cachePath) - DIR_LEN);
-    entry.close();
-    // Only sleep_<key>.bmp: sleep_frame.bin must stay.
-    const size_t len = strlen(name);
-    if (len > 4 && strncmp(name, "sleep_", 6) == 0 && strcmp(name + len - 4, ".bmp") == 0) Storage.remove(cachePath);
-  }
+  SleepScreenCache::invalidateAll();
 }
 
 bool removeBookFile(const std::string& path) {
-  const std::string cachePath = getBookCachePath(path);
+  const std::string cachePath = bookCachePath(path);
   if (!Storage.remove(path.c_str())) return false;
   sleepImageChanged(path.c_str());
   if (!cachePath.empty() && Storage.exists(cachePath.c_str()) && !Storage.removeDir(cachePath.c_str())) {

@@ -4,7 +4,6 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalDisplay.h>
-#include <HalGPIO.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <PerfLog.h>
@@ -20,7 +19,6 @@
 #include "activities/reader/ReaderUtils.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
-#include "fontIds.h"
 #include "fork/ReaderLightControls.h"
 
 namespace {
@@ -156,6 +154,7 @@ void WikiReaderActivity::showPage(int index) {
   pageIndex_ = std::max(0, std::min(index, static_cast<int>(pages_.size()) - 1));
   pixmaps_.clear();
   pixmapsReady_ = false;
+  matchBarsReady_ = false;
   wiki::Cursor next;
   if (pageIndex_ == aheadIndex_ && layout_) {
     // Laid out ahead while the page before was read.
@@ -254,12 +253,13 @@ bool WikiReaderActivity::handleTap(int x, int y) {
   const int py = y - marginTop_;
   const wiki::HitArea* best = nullptr;
   for (const auto& a : page_.areas) {
-    // A little slack around small targets for fingers.
-    const int slack = a.kind == wiki::HitArea::Link ? 4 : 0;
-    if (px >= a.x - slack && px < a.x + a.w + slack && py >= a.y && py < a.y + a.h) {
+    if (py < a.y || py >= a.y + a.h) continue;
+    if (px >= a.x && px < a.x + a.w) {
       best = &a;
       break;
     }
+    // A little slack around links for fingers, unless the tap is on another.
+    if (!best && a.kind == wiki::HitArea::Link && px >= a.x - 4 && px < a.x + a.w + 4) best = &a;
   }
   if (!best) return false;
   switch (best->kind) {
@@ -356,10 +356,11 @@ void WikiReaderActivity::loop() {
     }
   }
 
-  // Idle: count one more page, so the page total is known soon.
+  // Idle: count one more page, so the page total is known soon. Not while a
+  // page is drawing: waiting for it would leave taps and buttons unread.
   if (!counted_) {
-    RenderLock lock(*this);
-    paginateOne();
+    RenderLock lock(RenderLock::Mode::Try);
+    if (lock.ownsLock()) paginateOne();
   }
 }
 
@@ -504,10 +505,14 @@ void WikiReaderActivity::openLinks() {
   const bool menu = takeFromMenu();
   std::vector<WikiRow> rows;
   std::vector<const wiki::HitArea*> targets;
-  uint32_t lastGroup = UINT32_MAX;
+  const wiki::HitArea* last = nullptr;
   for (const auto& a : page_.areas) {
-    if (a.kind != wiki::HitArea::Link || a.group == lastGroup) continue;
-    lastGroup = a.group;
+    if (a.kind != wiki::HitArea::Link) continue;
+    // A link that wraps has an area on each line. The cells of an infobox
+    // number their links separately, so the group alone does not tell.
+    const bool same = last && a.group == last->group && a.target == last->target && a.place == last->place;
+    last = &a;
+    if (same) continue;
     WikiRow r;
     std::string title;
     session_->archive().title(a.target, title);
@@ -695,6 +700,8 @@ void WikiReaderActivity::openFind() {
 }
 
 void WikiReaderActivity::runFind(const std::string& text) {
+  RenderLock lock(*this);
+  matchBarsReady_ = false;
   findHits_.clear();
   findIndex_ = -1;
   // The needle: folded, its spaces collapsed and trimmed.
@@ -741,18 +748,21 @@ void WikiReaderActivity::showMatch(int index) {
   findIndex_ = ((index % static_cast<int>(findHits_.size())) + static_cast<int>(findHits_.size())) %
                static_cast<int>(findHits_.size());
   const FindHit& hit = findHits_[findIndex_];
-  const int line = std::max(0, layout_->matchLine(hit.block, find_, hit.nth));
-  // The page that starts at or before the match's line: count pages up to it.
-  auto before = [&](const wiki::Cursor& c) {
-    return c.block < hit.block || (c.block == hit.block && c.line <= static_cast<uint32_t>(line));
+  // The last page that starts at or before a line of the match's block:
+  // counts pages up to it.
+  auto pageOf = [&](uint32_t line) {
+    size_t page = 0;
+    for (;;) {
+      if (page + 1 >= pages_.size() && !paginateOne()) break;
+      if (page + 1 >= pages_.size()) break;
+      const wiki::Cursor& c = pages_[page + 1];
+      if (c.block > hit.block || (c.block == hit.block && c.line > line)) break;
+      page++;
+    }
+    return page;
   };
-  int target = 0;
-  for (size_t i = 0;; i++) {
-    if (i + 1 >= pages_.size() && !paginateOne()) break;
-    if (i + 1 >= pages_.size()) break;
-    if (!before(pages_[i + 1])) break;
-    target = static_cast<int>(i + 1);
-  }
+  const int line = std::max(0, layout_->matchLine(pages_[pageOf(0)], hit.block, find_, hit.nth));
+  const int target = static_cast<int>(pageOf(static_cast<uint32_t>(line)));
   showPage(target);
   requestUpdate();
 }
@@ -762,7 +772,7 @@ void WikiReaderActivity::clearFind() {
   find_.clear();
   findHits_.clear();
   findIndex_ = -1;
-  matchBars_.clear();
+  matchBarsReady_ = false;
   requestUpdate();
 }
 
@@ -778,7 +788,7 @@ void WikiReaderActivity::openTables() {
     char label[48];
     snprintf(label, sizeof(label), "%s %u", tr(STR_WIKI_TABLE), static_cast<unsigned>(i + 1));
     row.label = label;
-    if (xwa::readTable(r, header_, i, t)) {
+    if (wiki::readTableBrief(r, header_, i, t)) {
       // The caption, else the first header cells, tell tables apart.
       std::string what = wiki::runText(r, t.captionPos, t.captionLen, 120);
       for (const auto& c : t.cells) {
@@ -820,12 +830,12 @@ void WikiReaderActivity::openPicture(uint32_t image) {
 // ------------------------------------------------------------------ drawing
 
 void WikiReaderActivity::preparePixmaps() {
+  if (!matchBarsReady_) computeMatchBars();
   if (pixmapsReady_) return;
   pixmapsReady_ = true;
   perflog::Scope timing("wiki.pictures", static_cast<int32_t>(page_.items.size()));
   pixmaps_.clear();
   pixmaps_.resize(page_.items.size());
-  computeMatchBars();
   size_t glyphBytes = 0;
   for (size_t i = 0; i < page_.items.size(); i++) {
     const wiki::DrawItem& it = page_.items[i];
@@ -892,48 +902,24 @@ bool WikiReaderActivity::pageHasPictures() const {
 }
 
 // Pages with pictures go out as the book reader sends them: a plain base
-// refresh, then the grey pass for the whole page. On panels with the
-// absolute grey waveform (the X4 Pro's UC8279) the greys are exact; the
-// text anti-aliasing pass alone darkens photos and leaves the last screen
-// showing through them. The next page gets a clean refresh.
+// refresh, then the grey pass for the whole page. The next page gets a clean
+// refresh.
 void WikiReaderActivity::displayPicturePage(bool full) {
-  const bool absolute = !gpio.deviceIsX3() && display.getController() == HalDisplay::Controller::UC8279 &&
-                        renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Absolute).supported();
   const auto mode = full                          ? HalDisplay::FULL_REFRESH
                     : pagesUntilFullRefresh_ <= 1 ? HalDisplay::HALF_REFRESH
                                                   : HalDisplay::FAST_REFRESH;
   pagesUntilFullRefresh_ = 1;
-  if (!absolute) {
-    renderer.displayBuffer(mode);
-    ReaderUtils::renderAntiAliased(renderer, [this]() { drawPage(); });
-    return;
-  }
-  if (!renderer.displayGrayscaleBase(HalDisplay::GrayscaleMode::Absolute, mode)) {
-    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, full);
-    return;
-  }
-  // The absolute planes hold the whole screen: they start white (not 0x00,
-  // which is black in this encoding) and get the status bar too.
-  if (!renderer.storeBwBuffer()) {
-    renderer.setRenderMode(GfxRenderer::BW);
-    return;
-  }
-  renderer.clearScreen(0xFF);
-  renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-  drawPage();
-  drawStatusBar();
-  renderer.copyGrayscaleLsbBuffers();
-  renderer.clearScreen(0xFF);
-  renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
-  drawPage();
-  drawStatusBar();
-  renderer.copyGrayscaleMsbBuffers();
-  renderer.displayGrayBuffer();
-  renderer.setRenderMode(GfxRenderer::BW);
-  renderer.restoreBwBuffer();
+  const bool shown = ReaderUtils::displayAbsoluteGreys(renderer, mode, [this]() {
+    drawPage();
+    drawStatusBar();
+  });
+  if (shown) return;
+  renderer.displayBuffer(mode);
+  ReaderUtils::renderAntiAliased(renderer, [this]() { drawPage(); });
 }
 
 void WikiReaderActivity::computeMatchBars() {
+  matchBarsReady_ = true;
   matchBars_.clear();
   if (find_.empty()) return;
   // The page's words in order, as Find compares text, and where each one is.
@@ -1026,13 +1012,7 @@ void WikiReaderActivity::render(RenderLock&&) {
   } settled{lastRenderMs_};
   renderer.clearScreen();
   if (failed_ || !layout_) {
-    const int y = renderer.getScreenHeight() / 2 - renderer.getLineHeight(UI_12_FONT_ID);
-    const auto lines =
-        renderer.wrappedText(UI_12_FONT_ID, tr(STR_WIKI_ARTICLE_DAMAGED), renderer.getScreenWidth() - 40, 4);
-    for (size_t i = 0; i < lines.size(); i++) {
-      renderer.drawCenteredText(UI_12_FONT_ID, y + static_cast<int>(i) * renderer.getLineHeight(UI_12_FONT_ID),
-                                lines[i].c_str());
-    }
+    wiki::drawMessage(renderer, tr(STR_WIKI_ARTICLE_DAMAGED));
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     return;
   }

@@ -97,9 +97,9 @@ struct Line {
   int16_t h = 0;
   int16_t base = 0;   // baseline below the line's top
   int16_t gap = 0;    // space above, dropped at the top of a page
-  uint16_t item = 0;  // first item in BlockLines::items
+  uint32_t item = 0;  // first item in BlockLines::items
+  uint32_t area = 0;  // first hit area
   uint16_t items = 0;
-  uint16_t area = 0;  // first hit area
   uint16_t areas = 0;
   bool keepWithNext = false;  // a heading: never the last line of a page
 };
@@ -143,8 +143,9 @@ class Layout {
   const TextStyle& style() const { return style_; }
 
   // The line of block `block` (its stream position) that holds the nth
-  // occurrence of `needle` (folded), or -1 (Find in article).
-  int matchLine(uint32_t block, const std::string& needle, uint32_t nth);
+  // occurrence of `needle` (folded), or -1 (Find in article). `from` is a
+  // page start at or before the block.
+  int matchLine(const Cursor& from, uint32_t block, const std::string& needle, uint32_t nth);
 
   // Lays out an inline run at a width (table cells, captions elsewhere).
   bool flowRun(uint32_t pos, uint32_t len, uint8_t font, uint8_t style, int16_t width, uint8_t align, BlockLines& out);
@@ -160,7 +161,7 @@ class Layout {
   void layFormula(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines& out);
   bool layPre(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines& out);
   int16_t indentOf(const Cursor& c) const;
-  void place(const BlockLines& lines, uint16_t index, int16_t y, const Cursor& c, Page& out, uint32_t& groupBase);
+  void place(const BlockLines& lines, size_t index, int16_t y, const Cursor& c, Page& out, uint32_t& groupBase);
   void applyStructure(Cursor& c, const xwa::BlockItem& b) const;
 
   GfxRenderer& renderer_;
@@ -178,11 +179,19 @@ class Layout {
   int16_t cacheIndent_ = -1;
 };
 
-// Text as Find compares it: ASCII letters in lower case and whitespace as
-// spaces, byte for byte (so positions in it are positions in the original).
+// Text as Find compares it: letters in lower case (where that takes as many
+// bytes) and whitespace as spaces, so positions in it are positions in the
+// original.
 std::string foldForFind(std::string text);
 // Finds `needle` (folded) in `hay` (folded) from `from`; npos when absent.
 size_t findFolded(const std::string& hay, const std::string& needle, size_t from = 0);
+
+// A message in the middle of the screen, over as many lines as it needs.
+void drawMessage(GfxRenderer& renderer, const char* message);
+
+// A table's size, caption and cells, to list it or show it in the text. One
+// with more cells than memory allows comes without them. False when damaged.
+bool readTableBrief(xwa::StreamReader& r, const xwa::ArticleHeader& h, uint32_t index, xwa::TableInfo& out);
 
 // The plain text of an inline run (for summaries and labels).
 std::string runText(xwa::StreamReader& r, uint32_t pos, uint32_t len, size_t maxBytes = 200);

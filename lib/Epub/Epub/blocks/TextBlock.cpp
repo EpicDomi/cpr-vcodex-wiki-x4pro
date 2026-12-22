@@ -302,7 +302,13 @@ void TextBlock::recordFontUsage(const GfxRenderer& renderer, FontCacheManager& f
     const EpdFontFamily::Style style = wordStyle(i);
     fontCacheManager.recordText(wordText(i), font, style);
     if (focusBold && focusBoundary(i) > 0) {
-      fontCacheManager.recordStyle(font, static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD));
+      // The start of the word is drawn in bold; load those glyphs with the rest of the page.
+      char prefix[40];
+      const size_t length =
+          std::min<size_t>({static_cast<size_t>(focusBoundary(i)), wordTextLen(i), sizeof(prefix) - 1});
+      memcpy(prefix, wordText(i), length);
+      prefix[length] = '\0';
+      fontCacheManager.recordText(prefix, font, static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD));
     }
     if (i < rubyTexts.size() && !rubyTexts[i].empty()) {
       fontCacheManager.recordText(rubyTexts[i].c_str(), fontId, EpdFontFamily::SUP);
@@ -500,7 +506,9 @@ void TextBlock::render(const GfxRenderer& renderer, const int sectionFontId, con
       const int suffixX = drawX + (rtl ? 0 : focusSplitXArr[i]);
       renderer.drawText(wordFont, prefixX, wordY, boldBuf, true, boldStyle, baseDir, tracking);
       renderer.drawText(wordFont, suffixX, wordY, word + boldLen, true, currentStyle, baseDir, tracking);
-    } else if (subtleFocus && !scanning && (currentStyle & EpdFontFamily::BOLD) == 0 && wordTextLen(i) < 128) {
+    } else if (subtleFocus && !scanning && (currentStyle & EpdFontFamily::BOLD) == 0 && wordTextLen(i) < 128 &&
+               laidOut.display == nullptr && !BidiUtils::startsWithRtl(word)) {
+      // Right-to-left and shaped words are drawn whole: their pieces do not sit left to right.
       drawSubtleFocusWord(renderer, wordFont, drawX, wordY, word, currentStyle, baseDir, tracking);
     } else {
       renderer.drawText(wordFont, drawX, wordY, laidOut, true, currentStyle, baseDir, tracking);

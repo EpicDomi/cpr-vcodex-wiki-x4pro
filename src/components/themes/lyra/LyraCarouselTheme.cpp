@@ -8,29 +8,9 @@
 #include <string>
 #include <vector>
 
-#include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
-#include "components/icons/book.h"
-#include "components/icons/book24.h"
 #include "components/icons/cover.h"
-#include "components/icons/file24.h"
-#include "components/icons/folder.h"
-#include "components/icons/folder24.h"
-#include "components/icons/heart.h"
-#include "components/icons/heart24.h"
-#include "components/icons/hotspot.h"
-#include "components/icons/image24.h"
-#include "components/icons/library.h"
-#include "components/icons/recent.h"
-#include "components/icons/settings.h"
-#include "components/icons/settings2.h"
-#include "components/icons/text24.h"
-#include "components/icons/transfer.h"
-#include "components/icons/trophy.h"
-#include "components/icons/trophy24.h"
-#include "components/icons/wifi.h"
-#include "components/icons/wikipedia.h"
 #include "fontIds.h"
 
 namespace {
@@ -51,85 +31,15 @@ constexpr int kHighlightPad = 12;
 
 int lastCarouselSelectorIndex = -1;
 
-const uint8_t* iconForName(UIIcon icon, int size) {
-  if (size == 24) {
-    switch (icon) {
-      case UIIcon::Folder:
-        return Folder24Icon;
-      case UIIcon::Text:
-        return Text24Icon;
-      case UIIcon::Image:
-        return Image24Icon;
-      case UIIcon::Book:
-        return Book24Icon;
-      case UIIcon::File:
-        return File24Icon;
-      case UIIcon::Trophy:
-        return Trophy24Icon;
-      case UIIcon::Heart:
-        return Heart24Icon;
-      default:
-        return nullptr;
-    }
-  }
-
-  if (size == 32) {
-    switch (icon) {
-      case UIIcon::Folder:
-        return FolderIcon;
-      case UIIcon::Book:
-        return BookIcon;
-      case UIIcon::Recent:
-        return RecentIcon;
-      case UIIcon::Settings:
-        return Settings2Icon;
-      case UIIcon::Apps:
-        return SettingsIcon;
-      case UIIcon::Transfer:
-        return TransferIcon;
-      case UIIcon::Wikipedia:
-        return WikipediaIcon;
-      case UIIcon::Library:
-        return LibraryIcon;
-      case UIIcon::Trophy:
-        return TrophyIcon;
-      case UIIcon::Wifi:
-        return WifiIcon;
-      case UIIcon::Hotspot:
-        return HotspotIcon;
-      case UIIcon::Heart:
-        return HeartIcon;
-      default:
-        return nullptr;
-    }
-  }
-
-  return nullptr;
-}
-
 void drawCarouselPlaceholder(GfxRenderer& renderer, int x, int y, int maxW, int maxH) {
   renderer.drawRoundedRect(x, y, maxW, maxH, 1, kCornerRadius, true);
   renderer.fillRoundedRect(x, y + maxH / 3, maxW, 2 * maxH / 3, kCornerRadius, false, false, true, true, Color::Black);
   renderer.drawIcon(CoverIcon, x + maxW / 2 - 16, y + 8, 32, 32);
 }
 
-uint8_t getBookProgressPercent(const RecentBook& recentBook) {
-  const ReadingBookStats* stats = nullptr;
-  if (!recentBook.bookId.empty()) {
-    stats = READING_STATS.findBook(recentBook.bookId);
-  }
-  if (stats == nullptr) {
-    stats = READING_STATS.findBook(recentBook.path);
-  }
-  if (stats == nullptr) {
-    return 0;
-  }
-  return std::min<uint8_t>(stats->lastProgressPercent, 100);
-}
-
 void drawProgressBadge(GfxRenderer& renderer, const RecentBook& book, const int coverX, const int coverY,
                        const int coverW, const int coverH) {
-  const std::string progressText = std::to_string(getBookProgressPercent(book)) + "%";
+  const std::string progressText = std::to_string(LyraTheme::bookProgressPercent(book)) + "%";
   const int textW = renderer.getTextWidth(SMALL_FONT_ID, progressText.c_str(), EpdFontFamily::BOLD);
   const int textH = renderer.getLineHeight(SMALL_FONT_ID);
   const int badgeW = textW + 2 * kProgressBadgePadX;
@@ -329,16 +239,17 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
     }
 
     if (rowIcon != nullptr) {
-      const uint8_t* bmp = iconForName(rowIcon(i), kMenuIconSize);
-      if (bmp != nullptr) {
-        if (safeSelectedIndex == i) {
-          if (renderer.isDarkMode()) {
-            renderer.drawIconBlack(bmp, iconX, iconY, kMenuIconSize, kMenuIconSize);
-          } else {
-            renderer.drawIconInverted(bmp, iconX, iconY, kMenuIconSize, kMenuIconSize);
-          }
+      const IconBitmap icon = iconBitmap(rowIcon(i), kMenuIconSize);
+      if (icon.bits != nullptr) {
+        const int inset = (kMenuIconSize - icon.size) / 2;
+        const int x = iconX + inset;
+        const int y = iconY + inset;
+        if (safeSelectedIndex != i) {
+          renderer.drawIcon(icon.bits, x, y, icon.size, icon.size);
+        } else if (renderer.isDarkMode()) {
+          renderer.drawIconBlack(icon.bits, x, y, icon.size, icon.size);
         } else {
-          renderer.drawIcon(bmp, iconX, iconY, kMenuIconSize, kMenuIconSize);
+          renderer.drawIconInverted(icon.bits, x, y, icon.size, icon.size);
         }
       }
     }
@@ -355,19 +266,4 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
       renderer.drawLine(screenW - 10, midY, screenW - 20, midY + 9, 2, true);
     }
   }
-}
-
-void LyraCarouselTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                                 const std::function<std::string(int index)>& rowTitle,
-                                 const std::function<std::string(int index)>& rowSubtitle,
-                                 const std::function<UIIcon(int index)>& rowIcon,
-                                 const std::function<std::string(int index)>& rowValue, bool highlightValue,
-                                 const std::function<bool(int index)>& rowCompleted) const {
-  LyraTheme::drawList(renderer, rect, itemCount, selectedIndex, rowTitle, rowSubtitle, rowIcon, rowValue,
-                      highlightValue, rowCompleted);
-}
-
-void LyraCarouselTheme::drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                                   bool selected) const {
-  LyraTheme::drawTabBar(renderer, rect, tabs, selected);
 }

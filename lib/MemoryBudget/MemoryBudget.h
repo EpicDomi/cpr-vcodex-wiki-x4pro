@@ -2,6 +2,9 @@
 
 #include <Arduino.h>
 #include <Logging.h>
+#ifdef BOARD_HAS_PSRAM
+#include <esp_heap_caps.h>
+#endif
 
 #include <cstdint>
 
@@ -18,7 +21,19 @@ constexpr uint32_t OPTIONAL_EPUB_REBUILD_MIN_FREE = 96U * 1024U;
 constexpr uint32_t OPTIONAL_EPUB_REBUILD_MIN_MAX_ALLOC = 48U * 1024U;
 constexpr uint32_t IMAGE_DECODER_HEADROOM = 16U * 1024U;
 
-inline HeapSnapshot snapshot() { return {ESP.getFreeHeap(), ESP.getMaxAllocHeap()}; }
+// The memory that new and malloc can use. ESP.getFreeHeap() and ESP.getMaxAllocHeap()
+// count internal RAM only; on a device with PSRAM ordinary allocations spill over into it,
+// so judging by internal RAM would refuse work that fits easily. The largest-block figure
+// walks the whole heap: don't ask for it in a loop that runs per word or per glyph.
+#ifdef BOARD_HAS_PSRAM
+inline uint32_t freeHeap() { return heap_caps_get_free_size(MALLOC_CAP_DEFAULT); }
+inline uint32_t maxAllocHeap() { return heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT); }
+#else
+inline uint32_t freeHeap() { return ESP.getFreeHeap(); }
+inline uint32_t maxAllocHeap() { return ESP.getMaxAllocHeap(); }
+#endif
+
+inline HeapSnapshot snapshot() { return {freeHeap(), maxAllocHeap()}; }
 
 inline bool hasHeap(const HeapSnapshot heap, const uint32_t minFree, const uint32_t minMaxAlloc) {
   return heap.freeHeap >= minFree && heap.maxAllocHeap >= minMaxAlloc;

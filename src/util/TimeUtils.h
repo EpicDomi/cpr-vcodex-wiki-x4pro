@@ -19,6 +19,7 @@ void registerSdFatDateTimeCallback();
 bool setCurrentDate(int year, unsigned month, unsigned day, uint32_t* epochSeconds = nullptr);
 bool getTimestampForLocalDate(int year, unsigned month, unsigned day, uint32_t* epochSeconds);
 uint32_t getLocalDayOrdinal(uint32_t epochSeconds);
+unsigned getDaysInMonth(int year, unsigned month);
 uint32_t getDayOrdinalForDate(int year, unsigned month, unsigned day);
 bool getDateFromDayOrdinal(uint32_t dayOrdinal, int& year, unsigned& month, unsigned& day);
 bool wasTimeSyncedThisBoot();

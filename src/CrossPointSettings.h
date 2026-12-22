@@ -423,9 +423,8 @@ class CrossPointSettings {
   // Clock display in status bar (any board whose RTC probe succeeds)
   uint8_t statusBarClock = STATUS_BAR_CLOCK_HIDE;
   // Clock UTC offset in quarter-hour steps, biased by 48 so it fits in uint8_t
-  // (48 = UTC+0, 0 = UTC-12:00, 104 = UTC+14:00). The fork's Sync Day timezone
-  // preset (timeZonePreset) drives the on-device clock; this field is kept for
-  // migration and for upstream's ClockOffsetActivity / web settings.
+  // (48 = UTC+0, 0 = UTC-12:00, 104 = UTC+14:00). Retired: clockTimezone below
+  // drives the clock; this is read only to migrate older settings.
   uint8_t clockUtcOffsetQ = 48;
   // Clock display format: 0 = 24-hour, 1 = 12-hour
   uint8_t clockFormat = 0;
@@ -530,9 +529,6 @@ class CrossPointSettings {
   // Reader screen margin settings
   uint8_t screenMargin = SCREEN_MARGIN_MIN;
   // OPDS browser settings
-  char opdsServerUrl[128] = "";
-  char opdsUsername[64] = "";
-  char opdsPassword[64] = "";
   // OPDS download destination folder ("" = SD root). Global default; the fork's
   // per-server directories (OpdsServerStore) take precedence where configured.
   char opdsDownloadFolder[64] = "";
@@ -555,7 +551,6 @@ class CrossPointSettings {
   uint8_t antiGhostingExperimental = 0;
   // Home/apps helpers
   uint8_t displayDay = 1;
-  uint8_t autoSyncDay = 1;
   uint8_t homeBookSource = HOME_BOOKS_RECENTS;
   uint8_t syncDayWifiChoice = SYNC_DAY_WIFI_AUTO;
   uint8_t syncDayReminderStarts = SYNC_DAY_REMINDER_20;
@@ -591,8 +586,6 @@ class CrossPointSettings {
   uint8_t achievementsShortcutOrder = 8;
   uint8_t ifFoundShortcut = SHORTCUT_APPS;
   uint8_t ifFoundShortcutOrder = 9;
-  uint8_t readMeShortcut = SHORTCUT_APPS;
-  uint8_t readMeShortcutOrder = 10;
   uint8_t recentBooksShortcut = SHORTCUT_APPS;
   uint8_t recentBooksShortcutOrder = 11;
   uint8_t bookmarksShortcut = SHORTCUT_APPS;
@@ -625,7 +618,6 @@ class CrossPointSettings {
   uint8_t readingProfileShortcutVisible = 1;
   uint8_t achievementsShortcutVisible = 1;
   uint8_t ifFoundShortcutVisible = 1;
-  uint8_t readMeShortcutVisible = 1;
   uint8_t recentBooksShortcutVisible = 1;
   uint8_t bookmarksShortcutVisible = 1;
   uint8_t favoritesShortcutVisible = 1;
@@ -771,7 +763,6 @@ class CrossPointSettings {
   ReaderRenderSpec readerRenderSpec(uint16_t viewportWidth, uint16_t viewportHeight) const;
 
   // If count_only is true, returns the number of settings items that would be written.
-  uint8_t writeSettings(HalFile& file, bool count_only = false) const;
 
   bool saveToFile() const;
   bool loadFromFile();

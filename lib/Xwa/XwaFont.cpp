@@ -160,6 +160,7 @@ bool FallbackFont::resolve(uint32_t cp, bool bold, bool italic, bool& prevUprigh
   } else {
     take(regular_);
   }
+  if (!out.section) return false;
   out.advance = out.section->advance(out.glyph);
   if (out.embolden && out.advance > 0) {
     out.advance = static_cast<uint16_t>(

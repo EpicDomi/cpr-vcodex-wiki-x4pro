@@ -48,21 +48,8 @@ struct MonthSummary {
   unsigned bestDayOfMonth = 0;
 };
 
-bool isLeapYear(const int year) { return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0); }
-
-unsigned getDaysInMonth(const int year, const unsigned month) {
-  static constexpr unsigned DAYS_PER_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  if (month == 2) {
-    return isLeapYear(year) ? 29U : 28U;
-  }
-  if (month < 1 || month > 12) {
-    return 30;
-  }
-  return DAYS_PER_MONTH[month - 1];
-}
-
 unsigned clampDayToMonth(const int year, const unsigned month, const unsigned preferredDay) {
-  const unsigned daysInMonth = getDaysInMonth(year, month);
+  const unsigned daysInMonth = TimeUtils::getDaysInMonth(year, month);
   if (preferredDay == 0) {
     return 1;
   }
@@ -110,9 +97,6 @@ int getHeatLevel(const uint64_t readingMs) {
   }
 
   const uint64_t totalMinutes = readingMs / 60000ULL;
-  if (totalMinutes < 15ULL) {
-    return 1;
-  }
   if (totalMinutes < 30ULL) {
     return 1;
   }
@@ -267,7 +251,7 @@ uint32_t gridStartOrdinal(const int year, const unsigned month) {
 MonthSummary buildMonthSummary(const int year, const unsigned month) {
   MonthSummary summary;
   const uint32_t monthStart = TimeUtils::getDayOrdinalForDate(year, month, 1);
-  const uint32_t monthEnd = TimeUtils::getDayOrdinalForDate(year, month, getDaysInMonth(year, month));
+  const uint32_t monthEnd = TimeUtils::getDayOrdinalForDate(year, month, TimeUtils::getDaysInMonth(year, month));
   for (const auto& day : READING_STATS.getReadingDays()) {
     if (day.dayOrdinal < monthStart || day.dayOrdinal > monthEnd) {
       continue;
@@ -514,7 +498,7 @@ void ReadingHeatmapActivity::moveSelection(const int delta) {
 
   const uint32_t firstDayOrdinal = TimeUtils::getDayOrdinalForDate(viewedYear, viewedMonth, 1);
   const uint32_t lastDayOrdinal =
-      TimeUtils::getDayOrdinalForDate(viewedYear, viewedMonth, getDaysInMonth(viewedYear, viewedMonth));
+      TimeUtils::getDayOrdinalForDate(viewedYear, viewedMonth, TimeUtils::getDaysInMonth(viewedYear, viewedMonth));
   int32_t nextOrdinal = static_cast<int32_t>(selectedDayOrdinal) + delta;
   if (nextOrdinal < 1) {
     nextOrdinal = 1;

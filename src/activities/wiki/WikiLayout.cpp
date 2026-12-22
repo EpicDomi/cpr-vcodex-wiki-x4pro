@@ -6,7 +6,9 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <MemoryBudget.h>
 #include <PerfLog.h>
+#include <Utf8.h>
 #include <XwaMath.h>
 
 #include <algorithm>
@@ -187,8 +189,8 @@ void BlockLines::copyItems(const BlockLines& src, const Line& line, int16_t dx, 
 
 Line& BlockLines::open(int16_t h) {
   Line ln;
-  ln.item = static_cast<uint16_t>(items.size());
-  ln.area = static_cast<uint16_t>(areas.size());
+  ln.item = static_cast<uint32_t>(items.size());
+  ln.area = static_cast<uint32_t>(areas.size());
   ln.h = h;
   lines.push_back(ln);
   return lines.back();
@@ -235,11 +237,15 @@ void zipColumns(const BlockLines* columns, const int16_t* xs, int count, BlockLi
 }
 
 std::string foldForFind(std::string text) {
-  for (char& c : text) {
-    if (c >= 'A' && c <= 'Z') {
-      c = static_cast<char>(c - 'A' + 'a');
-    } else if (c == '\t' || c == '\n' || c == '\r') {
-      c = ' ';
+  for (size_t i = 0; i < text.size(); i++) {
+    const auto c = static_cast<uint8_t>(text[i]);
+    if (c < 0x80) {
+      text[i] = c == '\t' || c == '\n' || c == '\r' ? ' ' : static_cast<char>(utf8ToLower(c));
+    } else if (c >= 0xC3 && c <= 0xDF && i + 1 < text.size()) {
+      // Accented Latin, Greek and Cyrillic: two bytes in either case.
+      const uint32_t lower = utf8ToLower((c & 0x1Fu) << 6 | (static_cast<uint8_t>(text[i + 1]) & 0x3Fu));
+      text[i] = static_cast<char>(0xC0 | lower >> 6);
+      text[++i] = static_cast<char>(0x80 | (lower & 0x3F));
     }
   }
   return text;
@@ -273,6 +279,20 @@ std::string runText(xwa::StreamReader& r, uint32_t pos, uint32_t len, size_t max
     out += "\xE2\x80\xA6";  // …
   }
   return out;
+}
+
+void drawMessage(GfxRenderer& renderer, const char* message) {
+  const int lineH = renderer.getLineHeight(UI_12_FONT_ID);
+  int y = renderer.getScreenHeight() / 2 - lineH;
+  for (const auto& line : renderer.wrappedText(UI_12_FONT_ID, message, renderer.getScreenWidth() - 40, 4)) {
+    renderer.drawCenteredText(UI_12_FONT_ID, y, line.c_str());
+    y += lineH;
+  }
+}
+
+bool readTableBrief(xwa::StreamReader& r, const xwa::ArticleHeader& h, uint32_t index, xwa::TableInfo& out) {
+  const uint32_t maxCells = std::min<uint32_t>(4096, MemoryBudget::freeHeap() / 64);
+  return xwa::readTable(r, h, index, out, maxCells) || out.cellCount > maxCells;
 }
 
 // ------------------------------------------------------------------ flow
@@ -481,9 +501,11 @@ class Flow {
   void addText(const char* s, size_t n, uint8_t font, uint8_t style, uint16_t link) {
     warmSdFont(s, n, font, style);
     if (!rtlKnown_) {
-      rtlKnown_ = true;
-      std::string probe(s, std::min<size_t>(n, 64));
-      rtl_ = BidiUtils::detectParagraphLevel(probe.c_str(), 0) == 1;
+      // The first letter decides; digits and brackets before it do not.
+      const std::string probe(s, std::min<size_t>(n, 64));
+      const int level = BidiUtils::detectParagraphLevel(probe.c_str(), 0);
+      rtlKnown_ = level == 1 || BidiUtils::detectParagraphLevel(probe.c_str(), 1) == 0;
+      rtl_ = level == 1;
     }
     const uint8_t* p = reinterpret_cast<const uint8_t*>(s);
     const uint8_t* end = p + n;
@@ -625,54 +647,71 @@ class Flow {
   // Splits word_ so its first part (plus a hyphen when needed) fits in
   // `room`; the rest stays in word_. False when no break point fits.
   bool splitWord(int16_t room, bool anyBreak) {
-    if (word_.size() != 1 || word_[0].kind != Atom::Text) {
-      if (!anyBreak || word_.size() < 2) return false;
-      // Several atoms (styles, boxes): break between them.
+    if (anyBreak && word_.size() > 1) {
+      // Several atoms (styles, links, boxes): break between them.
       int w = 0;
       size_t k = 0;
-      while (k < word_.size() && w + word_[k].w <= room) w += word_[k++].w;
-      if (k == 0 || k == word_.size()) return false;
-      for (size_t i = 0; i < k; i++) line_.push_back(word_[i]);
-      word_.erase(word_.begin(), word_.begin() + static_cast<long>(k));
-      word_[0].space = false;
-      word_[0].brk = false;
-      return true;
-    }
-    const Atom whole = word_[0];
-    const std::string text(text_.c_str() + whole.a, whole.b);
-    std::vector<Hyphenator::BreakInfo> breaks;
-    if (st_.hyphenate || anyBreak) breaks = Hyphenator::breakOffsets(text, anyBreak);
-    if (anyBreak && breaks.empty()) {
-      // Any code point boundary will do for a word wider than a line.
-      const uint8_t* p = reinterpret_cast<const uint8_t*>(text.data());
-      const uint8_t* end = p + text.size();
-      while (p < end) {
-        xwa::nextUtf8(p, end);
-        if (p < end) breaks.push_back({static_cast<size_t>(p - reinterpret_cast<const uint8_t*>(text.data())), false});
+      while (k < word_.size()) {
+        const int add = word_[k].w + (k > 0 && word_[k].glue ? word_[k].spaceW : 0);
+        if (w + add > room) break;
+        w += add;
+        k++;
+      }
+      if (k == word_.size()) return false;
+      if (k > 0) {
+        for (size_t i = 0; i < k; i++) line_.push_back(word_[i]);
+        word_.erase(word_.begin(), word_.begin() + static_cast<long>(k));
+        word_[0].space = false;
+        word_[0].brk = false;
+        return true;
       }
     }
-    // The longest first part that fits.
+    // Break inside the first atom, as in a long web address with a full stop
+    // or a note mark after it.
+    if (word_[0].kind != Atom::Text) return false;
+    const std::string text(text_.c_str() + word_[0].a, word_[0].b);
+    if (st_.hyphenate || anyBreak) {
+      if (splitFirstAt(text, Hyphenator::breakOffsets(text, anyBreak), room)) return true;
+    }
+    if (!anyBreak) return false;
+    // Any character boundary will do for a word wider than a line.
+    std::vector<Hyphenator::BreakInfo> breaks;
+    const uint8_t* begin = reinterpret_cast<const uint8_t*>(text.data());
+    const uint8_t* p = begin;
+    const uint8_t* end = begin + text.size();
+    while (p < end) {
+      const size_t at = static_cast<size_t>(p - begin);
+      if (!xwa::isCombining(xwa::nextUtf8(p, end)) && at > 0) breaks.push_back({at, false});
+    }
+    return splitFirstAt(text, breaks, room);
+  }
+
+  // Splits word_'s first atom (its text given) at the last of `breaks` whose
+  // first part fits in `room`.
+  bool splitFirstAt(const std::string& text, const std::vector<Hyphenator::BreakInfo>& breaks, int16_t room) {
     for (auto it = breaks.rbegin(); it != breaks.rend(); ++it) {
       if (it->byteOffset == 0 || it->byteOffset >= text.size()) continue;
       std::string head = text.substr(0, it->byteOffset);
       if (it->requiresInsertedHyphen) head += '-';
-      Atom first = whole;
+      Atom first = word_[0];
       first.a = store(head.data(), head.size());
       first.b = static_cast<uint32_t>(head.size());
       first.w = measure(first);
-      if (first.w > room) continue;
-      Atom rest = whole;
+      if (first.w > room) {
+        text_.resize(first.a);
+        continue;
+      }
+      Atom rest = word_[0];
       rest.space = false;
       rest.brk = false;
+      rest.glue = false;
       rest.spaceW = 0;
-      rest.a = whole.a + static_cast<uint32_t>(it->byteOffset);
-      rest.b = whole.b - static_cast<uint32_t>(it->byteOffset);
       // Measuring needs the rest NUL-terminated on its own.
-      rest.a = store(text_.c_str() + rest.a, rest.b);
+      rest.a = store(text.data() + it->byteOffset, text.size() - it->byteOffset);
+      rest.b = static_cast<uint32_t>(text.size() - it->byteOffset);
       rest.w = measure(rest);
       line_.push_back(first);
-      word_.clear();
-      word_.push_back(rest);
+      word_[0] = rest;
       return true;
     }
     return false;
@@ -681,7 +720,15 @@ class Flow {
   void commitWord() {
     if (word_.empty()) return;
     for (Atom& a : word_) {
-      if (a.kind == Atom::Text) a.w = measure(a);
+      if (a.kind == Atom::Text) {
+        a.w = measure(a);
+      } else if (a.w > width_) {
+        // A formula or icon wider than the column is drawn smaller.
+        const float k = static_cast<float>(width_) / a.w;
+        a.w = width_;
+        a.up = static_cast<int16_t>(a.up * k);
+        a.down = static_cast<int16_t>(a.down * k);
+      }
     }
     for (int guard = 0; guard < 1000 && !word_.empty(); guard++) {
       const int16_t gap = line_.empty() ? 0 : (word_[0].space ? word_[0].spaceW : 0);
@@ -703,14 +750,6 @@ class Flow {
         continue;
       }
       // Alone on a line and still too wide.
-      if (word_.size() == 1 && word_[0].kind != Atom::Text) {
-        Atom& box = word_[0];
-        const float k = static_cast<float>(width_) / box.w;
-        box.w = width_;
-        box.up = static_cast<int16_t>(box.up * k);
-        box.down = static_cast<int16_t>(box.down * k);
-        continue;
-      }
       if (splitWord(width_, true)) {
         emitLine(false);
         continue;
@@ -724,8 +763,8 @@ class Flow {
   void emitLine(bool last) {
     BlockLines& out = *out_;
     Line ln;
-    ln.item = static_cast<uint16_t>(out.items.size());
-    ln.area = static_cast<uint16_t>(out.areas.size());
+    ln.item = static_cast<uint32_t>(out.items.size());
+    ln.area = static_cast<uint32_t>(out.areas.size());
     int16_t above = st_.ascent[lineFont_];
     int16_t below = static_cast<int16_t>(st_.lineHeight[lineFont_] - st_.ascent[lineFont_]);
     for (const Atom& a : line_) {
@@ -981,13 +1020,20 @@ void Layout::applyStructure(Cursor& c, const xwa::BlockItem& b) const {
   }
 }
 
-int Layout::matchLine(uint32_t block, const std::string& needle, uint32_t nth) {
+int Layout::matchLine(const Cursor& from, uint32_t block, const std::string& needle, uint32_t nth) {
   xwa::BlockItem b;
-  if (needle.empty() || !reader_.seek(block) || !xwa::readBlock(reader_, header_.bodyEnd(), b) || b.op == 0) {
-    return -1;
+  if (needle.empty()) return -1;
+  // Walk to the block, keeping count of the lists and quotes around it: they
+  // indent it, which decides where its lines end.
+  Cursor c = from;
+  for (;;) {
+    if (c.block > block || !reader_.seek(c.block) || !xwa::readBlock(reader_, header_.bodyEnd(), b) || b.op == 0) {
+      return -1;
+    }
+    if (c.block == block) break;
+    applyStructure(c, b);
+    c.block = b.next;
   }
-  Cursor c;
-  c.block = block;
   BlockLines lines;
   if (!layBlock(c, b, lines)) return -1;
   // The block's words line by line, as the page shows them.
@@ -1037,8 +1083,8 @@ void Layout::layPicture(uint32_t image, int16_t x, int16_t w, int16_t maxH, Bloc
     dh = maxH;
   }
   Line ln;
-  ln.item = static_cast<uint16_t>(out.items.size());
-  ln.area = static_cast<uint16_t>(out.areas.size());
+  ln.item = static_cast<uint32_t>(out.items.size());
+  ln.area = static_cast<uint32_t>(out.areas.size());
   DrawItem it;
   it.kind = DrawItem::Image;
   it.flags = rec.kind;
@@ -1075,7 +1121,7 @@ void Layout::layFormula(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockL
   const float fh = std::max<int32_t>(1, f.ascent + f.descent) * ppu;
   const int16_t pad = static_cast<int16_t>(style_.lineHeight[FONT_BODY] / 4);
   Line ln;
-  ln.item = static_cast<uint16_t>(out.items.size());
+  ln.item = static_cast<uint32_t>(out.items.size());
   DrawItem it;
   it.kind = DrawItem::Formula;
   it.font = FONT_BODY;
@@ -1160,7 +1206,7 @@ bool Layout::layPre(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines
         while (fit < rest.size() && (static_cast<uint8_t>(rest[fit]) & 0xC0) == 0x80) fit++;
       }
       Line ln;
-      ln.item = static_cast<uint16_t>(out.items.size());
+      ln.item = static_cast<uint32_t>(out.items.size());
       if (fit > 0) {
         const std::string line = rest.substr(0, fit);
         int16_t px = x;
@@ -1194,7 +1240,7 @@ bool Layout::layPre(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines
 
 bool Layout::layTablePlaceholder(uint32_t index, int16_t x, int16_t w, BlockLines& out) {
   xwa::TableInfo t;
-  if (!xwa::readTable(reader_, header_, index, t)) return true;  // left out rather than failing the page
+  if (!readTableBrief(reader_, header_, index, t)) return true;  // left out rather than failing the page
   // A summary from the header row, so a reader can tell tables apart.
   std::string summary;
   for (const auto& c : t.cells) {
@@ -1578,7 +1624,7 @@ bool Layout::layBlock(const Cursor& at, const xwa::BlockItem& b, BlockLines& out
       break;
     case xwa::block_op::RULE: {
       Line ln;
-      ln.item = static_cast<uint16_t>(out.items.size());
+      ln.item = static_cast<uint32_t>(out.items.size());
       DrawItem rule;
       rule.kind = DrawItem::Fill;
       rule.x = static_cast<int16_t>(x + w / 6);
@@ -1621,8 +1667,7 @@ bool Layout::layBlock(const Cursor& at, const xwa::BlockItem& b, BlockLines& out
   return true;
 }
 
-void Layout::place(const BlockLines& lines, uint16_t index, int16_t y, const Cursor& c, Page& out,
-                   uint32_t& groupBase) {
+void Layout::place(const BlockLines& lines, size_t index, int16_t y, const Cursor& c, Page& out, uint32_t& groupBase) {
   const Line& ln = lines.lines[index];
   for (uint16_t k = 0; k < ln.items; k++) {
     DrawItem it = lines.items[ln.item + k];
@@ -1711,7 +1756,7 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       last.items = static_cast<uint16_t>(last.items + 1);
       last.h = static_cast<int16_t>(last.h + 6);
     }
-    for (uint16_t i = 0; i < t.lines.size(); i++) {
+    for (size_t i = 0; i < t.lines.size(); i++) {
       place(t, i, y, c, out, groupBase);
       y = static_cast<int16_t>(y + t.lines[i].h);
     }
@@ -1726,7 +1771,7 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       f.text(hint.c_str(), FONT_SMALL, EpdFontFamily::ITALIC);
       f.finish();
       int16_t top = y;
-      for (uint16_t i = 0; i < h.lines.size() && i < 2; i++) {
+      for (size_t i = 0; i < h.lines.size() && i < 2; i++) {
         place(h, i, y, c, out, groupBase);
         y = static_cast<int16_t>(y + h.lines[i].h);
       }
@@ -1741,6 +1786,13 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
     y = static_cast<int16_t>(y + style_.lineHeight[FONT_BODY] / 2);
     c.title = false;
   }
+  // What the page held before a heading at its foot: the heading moves to the
+  // next page when nothing of its section fits under it.
+  struct {
+    bool set = false;
+    Cursor at;
+    size_t items = 0, areas = 0, text = 0;
+  } heading;
   for (int guard = 0; guard < 100000; guard++) {
     if (c.end || c.block >= header_.bodyEnd()) {
       c.end = true;
@@ -1773,7 +1825,16 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       cacheBlock_ = c.block;
       cacheIndent_ = indent;
     }
-    for (uint16_t i = c.line; i < cache_.lines.size(); i++) {
+    if (b.op != xwa::block_op::HEADING) {
+      if (c.line > 0 || cache_.lines.empty()) heading.set = false;
+    } else if (!heading.set && c.line == 0 && y > 0) {
+      heading.set = true;
+      heading.at = c;
+      heading.items = out.items.size();
+      heading.areas = out.areas.size();
+      heading.text = out.text.size();
+    }
+    for (size_t i = c.line; i < cache_.lines.size(); i++) {
       const Line& ln = cache_.lines[i];
       const int16_t gap = y > 0 ? ln.gap : 0;
       int need = gap + ln.h;
@@ -1782,13 +1843,20 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
         need += i + 1 < cache_.lines.size() ? cache_.lines[i + 1].h : style_.lineHeight[FONT_BODY];
       }
       if (y > 0 && y + need > height_) {
-        c.line = i;
+        c.line = static_cast<uint16_t>(i);
+        if (heading.set) {
+          out.items.erase(out.items.begin() + static_cast<long>(heading.items), out.items.end());
+          out.areas.erase(out.areas.begin() + static_cast<long>(heading.areas), out.areas.end());
+          out.text.resize(heading.text);
+          c = heading.at;
+        }
         next = c;
         out.endPos = bodyPos(c);
         return true;
       }
       place(cache_, i, static_cast<int16_t>(y + gap), c, out, groupBase);
       y = static_cast<int16_t>(y + gap + ln.h);
+      if (b.op != xwa::block_op::HEADING) heading.set = false;
       if (i == 0 && c.depth > 0 && c.depth <= Cursor::MAX_LEVELS) c.levels[c.depth - 1].marker = 0;
     }
     // Links of the next block are told apart from this one's.

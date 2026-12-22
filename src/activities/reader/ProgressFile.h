@@ -67,6 +67,21 @@ inline bool writeAtomicPath(const char* moduleName, const std::string& finalPath
   return true;
 }
 
+// The file to read progress from: the book's own one, else the older one in its
+// cache folder. The save above replaces a file in two steps, so a save cut off
+// between them is finished here: by then the temporary file was complete.
+inline std::string pathForReading(const std::string& stablePath, const std::string& cacheFolderPath) {
+  const auto existsAfterRecovery = [](const std::string& path) {
+    if (path.empty()) return false;
+    if (Storage.exists(path.c_str())) return true;
+    const std::string tmpPath = path + ".tmp";
+    return Storage.exists(tmpPath.c_str()) && Storage.rename(tmpPath.c_str(), path.c_str());
+  };
+  if (existsAfterRecovery(stablePath)) return stablePath;
+  existsAfterRecovery(cacheFolderPath);
+  return cacheFolderPath;
+}
+
 // Writes reader progress to `<cachePath>/progress.bin` (see writeAtomicPath).
 inline bool writeAtomic(const char* moduleName, const std::string& cachePath, const uint8_t* data, size_t len) {
   return writeAtomicPath(moduleName, cachePath + "/progress.bin", data, len);

@@ -172,7 +172,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--repository",
-        default=os.environ.get("GITHUB_REPOSITORY", "crosspoint-reader/crosspoint-reader"),
+        default=os.environ.get("GITHUB_REPOSITORY", "EpicDomi/cpr-vcodex-wiki-x4pro"),
     )
     args = parser.parse_args()
     text = build_license(args.env, args.repository, args.packages_dir)

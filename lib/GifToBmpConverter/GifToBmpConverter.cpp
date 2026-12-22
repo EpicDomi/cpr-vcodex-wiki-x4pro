@@ -7,6 +7,7 @@
 #include <HalDisplay.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <MemoryBudget.h>
 
 #include <cstring>
 
@@ -130,8 +131,8 @@ bool GifToBmpConverter::gifFileToBmpStreamInternal(HalFile& gifFile, Print& bmpO
                                                    bool oneBit, bool crop, bool originalThresholds) {
   LOG_DBG("GIF", "Converting GIF to %s BMP (target: %dx%d)", oneBit ? "1-bit" : "2-bit", targetWidth, targetHeight);
 
-  if (ESP.getFreeHeap() < MIN_FREE_HEAP) {
-    LOG_ERR("GIF", "Not enough heap for GIF decoder (%u free, need %u)", ESP.getFreeHeap(), MIN_FREE_HEAP);
+  if (MemoryBudget::freeHeap() < MIN_FREE_HEAP) {
+    LOG_ERR("GIF", "Not enough heap for GIF decoder (%u free, need %u)", MemoryBudget::freeHeap(), MIN_FREE_HEAP);
     return false;
   }
 

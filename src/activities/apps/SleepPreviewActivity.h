@@ -13,9 +13,9 @@ class SleepPreviewActivity final : public Activity {
   int selectedIndex = 0;
 
   void loadImages();
-  void renderPreview(bool showLoadingPopup);
+  void selectImage(int index);
   void selectDirectory();
-  void showLoadError(const char* message);
+  bool drawImage(const std::string& imagePath);
 
  public:
   SleepPreviewActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string directoryPath)

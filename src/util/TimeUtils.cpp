@@ -10,10 +10,11 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
-#include "util/TimeZoneRegistry.h"
 #include "util/Timezones.h"
 
 namespace {
+bool isLeapYear(const int year) { return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0); }
+
 constexpr uint32_t VALID_CLOCK_THRESHOLD = 1704067200UL;  // 2024-01-01 UTC
 bool syncedThisBoot = false;
 int lastBridgedRtcUtcHour = -1;
@@ -26,19 +27,6 @@ bool writeRtcFromUtcEpoch(const uint32_t epochSeconds) {
   struct tm utc{};
   gmtime_r(&utcTime, &utc);
   return halClock.writeUtcTm(utc);
-}
-
-bool isLeapYear(const int year) { return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0); }
-
-unsigned getDaysInMonth(const int year, const unsigned month) {
-  static constexpr unsigned DAYS_PER_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  if (month == 2) {
-    return isLeapYear(year) ? 29U : 28U;
-  }
-  if (month < 1 || month > 12) {
-    return 0;
-  }
-  return DAYS_PER_MONTH[month - 1];
 }
 
 std::string formatDateBuffer(const int year, const unsigned month, const unsigned day, const bool appendBang) {
@@ -158,25 +146,22 @@ uint32_t TimeUtils::getBestEffortFileTimestamp() {
 }
 
 bool TimeUtils::setCurrentDate(const int year, const unsigned month, const unsigned day, uint32_t* epochSeconds) {
-  configureTimezone();
-
-  const unsigned daysInMonth = getDaysInMonth(year, month);
-  if (day < 1 || daysInMonth == 0 || day > daysInMonth) {
+  uint32_t epoch = 0;
+  if (!getTimestampForLocalDate(year, month, day, &epoch)) {
     return false;
   }
-
-  tm localTime = {};
-  localTime.tm_year = year - 1900;
-  localTime.tm_mon = static_cast<int>(month) - 1;
-  localTime.tm_mday = static_cast<int>(day);
-  localTime.tm_hour = 12;
-  localTime.tm_min = 0;
-  localTime.tm_sec = 0;
-  localTime.tm_isdst = -1;
-
-  const time_t epoch = mktime(&localTime);
-  if (epoch < 0 || !isClockValid(static_cast<uint32_t>(epoch))) {
-    return false;
+  // Midday stands in for an unknown time; a running clock keeps its own.
+  const time_t now = static_cast<time_t>(getAuthoritativeTimestamp());
+  tm current = {};
+  tm target = {};
+  const time_t midday = static_cast<time_t>(epoch);
+  if (now > 0 && localtime_r(&now, &current) && localtime_r(&midday, &target)) {
+    target.tm_hour = current.tm_hour;
+    target.tm_min = current.tm_min;
+    target.tm_sec = current.tm_sec;
+    target.tm_isdst = -1;
+    const time_t kept = mktime(&target);
+    if (kept > 0 && isClockValid(static_cast<uint32_t>(kept))) epoch = static_cast<uint32_t>(kept);
   }
 
   timeval tv{};
@@ -187,9 +172,9 @@ bool TimeUtils::setCurrentDate(const int year, const unsigned month, const unsig
 
   syncedThisBoot = true;
   if (epochSeconds) {
-    *epochSeconds = static_cast<uint32_t>(epoch);
+    *epochSeconds = epoch;
   }
-  writeRtcFromUtcEpoch(static_cast<uint32_t>(epoch));
+  writeRtcFromUtcEpoch(epoch);
   return true;
 }
 
@@ -220,6 +205,17 @@ bool TimeUtils::getTimestampForLocalDate(const int year, const unsigned month, c
     *epochSeconds = static_cast<uint32_t>(epoch);
   }
   return true;
+}
+
+unsigned TimeUtils::getDaysInMonth(const int year, const unsigned month) {
+  static constexpr unsigned DAYS_PER_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  if (month == 2) {
+    return isLeapYear(year) ? 29U : 28U;
+  }
+  if (month < 1 || month > 12) {
+    return 0;
+  }
+  return DAYS_PER_MONTH[month - 1];
 }
 
 uint32_t TimeUtils::getLocalDayOrdinal(const uint32_t epochSeconds) {
@@ -338,16 +334,8 @@ bool TimeUtils::applySystemClockFromRtc(const bool forceRefresh) {
     return false;
   }
 
-  struct tm utc{};
-  if (!halClock.readUtcTm(utc, forceRefresh)) {
-    return false;
-  }
-
-  setenv("TZ", "UTC0", 1);
-  tzset();
-  const time_t epoch = mktime(&utc);
-  configureTimezone();
-  if (epoch < 0 || !isClockValid(static_cast<uint32_t>(epoch))) {
+  uint32_t epoch = 0;
+  if (!halClock.readUtcEpoch(epoch, forceRefresh) || !isClockValid(epoch)) {
     return false;
   }
 
@@ -359,8 +347,8 @@ bool TimeUtils::applySystemClockFromRtc(const bool forceRefresh) {
   }
 
   syncedThisBoot = true;
-  lastBridgedRtcUtcHour = utc.tm_hour;
-  APP_STATE.registerValidTimeSync(static_cast<uint32_t>(epoch));
+  lastBridgedRtcUtcHour = static_cast<int>(epoch / 3600 % 24);
+  APP_STATE.registerValidTimeSync(epoch);
   return true;
 }
 

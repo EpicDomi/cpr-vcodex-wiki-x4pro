@@ -384,6 +384,7 @@ bool readTable(StreamReader& r, const ArticleHeader& h, uint32_t index, TableInf
   if (index >= h.tables.size() || !r.seek(h.at(h.tables[index]))) return false;
   uint32_t count = 0;
   if (!r.varint32(out.rows) || !r.varint32(out.cols) || !r.u8(out.flags) || !r.varint32(count)) return false;
+  out.cellCount = count;
   if (count > maxCells || out.rows > 0xFFFF || out.cols > 0xFFFF) return false;
   const uint64_t slots = static_cast<uint64_t>(out.rows) * out.cols;
   if (slots > 262144) return false;

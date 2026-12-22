@@ -41,12 +41,6 @@ class KeyboardEntryActivity : public Activity {
         maxLength(maxLength),
         inputType(inputType) {}
 
-  // Backward-compatible constructor for older callers still using isPassword.
-  explicit KeyboardEntryActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string title,
-                                 std::string initialText, const size_t maxLength, const bool isPassword)
-      : KeyboardEntryActivity(renderer, mappedInput, std::move(title), std::move(initialText), maxLength,
-                              isPassword ? InputType::Password : InputType::Text) {}
-
   void onEnter() override;
   void onExit() override;
   void loop() override;

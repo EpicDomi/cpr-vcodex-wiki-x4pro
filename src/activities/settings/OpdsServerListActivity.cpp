@@ -145,6 +145,7 @@ void OpdsServerListActivity::handleSelection() {
         return;
       }
       startActivityForResult(std::move(editor), [this](const ActivityResult&) {
+        RenderLock lock(*this);  // the rows point into the store's texts
         OPDS_STORE.loadFromFile();
         rebuildRowItems();
       });
@@ -187,6 +188,7 @@ void OpdsServerListActivity::handleSelection() {
   // Settings mode: open editor for selected server, or create a new one
   auto resultHandler = [this](const ActivityResult&) {
     // Reload server list when returning from editor
+    RenderLock lock(*this);  // the rows point into the store's texts
     OPDS_STORE.loadFromFile();
     nav.selected = 0;
     rebuildRowItems();

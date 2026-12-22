@@ -1,6 +1,7 @@
 #include "SyncDayActivity.h"
 
 #include <GfxRenderer.h>
+#include <HalClock.h>
 #include <I18n.h>
 #include <WiFi.h>
 
@@ -10,7 +11,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
-#include "ManualDateActivity.h"
+#include "ReadingDateSelectionActivity.h"
 #include "ReadingStatsStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/settings/TimezonePickerActivity.h"
@@ -19,7 +20,6 @@
 #include "fontIds.h"
 #include "util/HeaderDateUtils.h"
 #include "util/TimeUtils.h"
-#include "util/TimeZoneRegistry.h"
 
 namespace fui = freeink::ui;
 
@@ -199,6 +199,11 @@ void SyncDayActivity::buildScreen(UiScreen& screen) {
   fui::TextStyle title = body;
   title.bold = true;
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_TITLE), title, static_cast<int16_t>(screen.theme().spaceSm));
+  if (halClock.isAvailable()) {
+    addParagraph(screen, tr(STR_SYNC_DAY_CLOCK_INFO_1), body, static_cast<int16_t>(screen.theme().spaceXs));
+    addParagraph(screen, tr(STR_SYNC_DAY_CLOCK_INFO_2), body, 0);
+    return;
+  }
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_1), body, static_cast<int16_t>(screen.theme().spaceXs));
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_2), body, static_cast<int16_t>(screen.theme().spaceXs));
   addParagraph(screen, tr(STR_SYNC_DAY_INFO_3), body, 0);
@@ -229,10 +234,19 @@ void SyncDayActivity::openTimeZoneSelection() {
 }
 
 void SyncDayActivity::openManualDateSelection() {
-  const uint32_t previousValidTimestamp = APP_STATE.lastKnownValidTimestamp;
-  startActivityForResult(std::make_unique<ManualDateActivity>(renderer, mappedInput),
-                         [this, previousValidTimestamp](const ActivityResult&) {
-                           if (APP_STATE.lastKnownValidTimestamp != previousValidTimestamp) {
+  const uint32_t displayed = HeaderDateUtils::getDisplayDateInfo().timestamp;
+  const uint32_t initialDay = TimeUtils::isClockValid(displayed) ? TimeUtils::getLocalDayOrdinal(displayed) : 0;
+  startActivityForResult(std::make_unique<ReadingDateSelectionActivity>(renderer, mappedInput, initialDay),
+                         [this](const ActivityResult& result) {
+                           const auto* picked = result.isCancelled ? nullptr : std::get_if<PageResult>(&result.data);
+                           int year = 0;
+                           unsigned month = 0;
+                           unsigned day = 0;
+                           uint32_t epoch = 0;
+                           if (picked && TimeUtils::getDateFromDayOrdinal(picked->page, year, month, day) &&
+                               TimeUtils::setCurrentDate(year, month, day, &epoch)) {
+                             APP_STATE.registerValidTimeSync(epoch);
+                             APP_STATE.saveToFile();
                              createDueReadingStatsBackupWithFeedback();
                            }
                            requestUpdate();
@@ -281,18 +295,7 @@ void SyncDayActivity::syncTime() {
 
 void SyncDayActivity::showTransientPopup(const char* message, const int progress, const unsigned long delayMs) {
   requestUpdateAndWait();
-
-  {
-    RenderLock lock(*this);
-    const Rect popupRect = GUI.drawPopup(renderer, message);
-    if (progress >= 0) {
-      GUI.fillPopupProgress(renderer, popupRect, progress);
-    }
-  }
-
-  if (delayMs > 0) {
-    delay(delayMs);
-  }
+  showPopupMessage(message, delayMs, progress);
 }
 
 void SyncDayActivity::createDueReadingStatsBackupWithFeedback() {

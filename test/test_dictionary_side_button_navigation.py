@@ -76,6 +76,7 @@ bool MappedInputManager::wasPressed(Button button) const { return mapButton(butt
 bool MappedInputManager::wasReleased(Button button) const { return mapButton(button, &HalGPIO::wasReleased); }
 bool MappedInputManager::isPressed(Button button) const { return mapButton(button, &HalGPIO::isPressed); }
 unsigned long MappedInputManager::getHeldTime() const { return gpio.heldMs; }
+bool MappedInputManager::wasLongPressed(Button, unsigned long) const { return false; }
 
 struct DictionaryProbe {
   struct Selection { bool valid = true; };

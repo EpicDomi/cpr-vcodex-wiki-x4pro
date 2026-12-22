@@ -63,6 +63,10 @@ class Activity {
   virtual bool handleHomeGesture() { return false; }
   virtual ScreenshotInfo getScreenshotInfo() const { return {}; }
 
+  // Shows a message over the current screen for delayMs, with a progress bar when progress is
+  // 0 or more. drawPopup() refreshes the panel itself. Not for code that holds the render lock.
+  void showPopupMessage(const char* message, unsigned long delayMs, int progress = -1);
+
   // Start a new activity without destroying the current one
   // Note: requestUpdate() will be invoked automatically once resultHandler finishes
   void startActivityForResult(std::unique_ptr<Activity>&& activity, ActivityResultHandler resultHandler);

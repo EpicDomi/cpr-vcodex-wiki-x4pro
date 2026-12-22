@@ -258,6 +258,9 @@ class ChapterHtmlSlimParser {
   bool attemptedTextLayoutFontCacheRelease = false;
   bool loggedSoftLowMemoryContinuation = false;
   uint32_t lastLongParseServiceMs = 0;
+  // The last heap check that passed (shouldAbortForLowMemory).
+  uint32_t lastGoodHeapFree = 0;
+  uint32_t lastGoodHeapMs = 0;
   // Anchors that some link in the book targets; recorded even on inline elements.
   std::vector<std::string> referencedAnchors;
   bool shouldAbortForLowMemory(const char* stage);

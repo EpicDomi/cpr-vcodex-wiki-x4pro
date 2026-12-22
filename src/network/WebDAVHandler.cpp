@@ -5,17 +5,26 @@
 #include <HiddenItems.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include "ClippingStore.h"
 #include "ProtectedPaths.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookMove.h"
 #include "util/TaskWatchdog.h"
 
 namespace {
+// WebServer::urlDecode() is for form data, where '+' stands for a space. In a
+// path it is a plus sign ("C++ Primer.epub").
+String decodePath(String path) {
+  path.replace("+", "%2B");
+  return WebServer::urlDecode(path);
+}
+
 // RFC 1123 date format helper: "Sun, 06 Nov 1994 08:49:37 GMT"
 // ESP32 doesn't have real-time clock set by default, so we use a fixed epoch date
 // as a fallback. The date is not critical for WebDAV Class 1 operations.
-const char* FIXED_DATE = "Thu, 01 Jan 2024 00:00:00 GMT";
+const char* FIXED_DATE = "Mon, 01 Jan 2024 00:00:00 GMT";
 }  // namespace
 
 // ── RequestHandler interface ─────────────────────────────────────────────────
@@ -563,12 +572,12 @@ void WebDAVHandler::handleMove(WebServer& s) {
     return;
   }
 
-  clearBookCache(srcPath.c_str());
+  const bool directory = file.isDirectory();
   file.close();
-  const bool success = ClippingStore::moveBook(srcPath.c_str(), dstPath.c_str());
+  const bool success = directory ? ClippingStore::moveBook(srcPath.c_str(), dstPath.c_str())
+                                 : BookMove::moveFile(srcPath.c_str(), dstPath.c_str());
 
   if (success) {
-    if (!dstExists) sleepImageChanged(dstPath.c_str());
     s.send(dstExists ? 204 : 201);
   } else {
     s.send(500, "text/plain", "Move failed");
@@ -635,27 +644,34 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   }
 
   if (dstExists) {
-    Storage.remove(dstPath.c_str());
+    HalFile existing = Storage.open(dstPath.c_str());
+    if (existing && existing.isDirectory()) {
+      s.send(409, "text/plain", "Destination is a folder");
+      return;
+    }
   }
 
+  // Copy beside the destination first: a copy that fails must not cost the old file.
+  const String tempPath = dstPath + ".davtmp";
   HalFile dstFile;
-  if (!Storage.openFileForWrite("DAV", dstPath, dstFile)) {
+  if (!Storage.openFileForWrite("DAV", tempPath, dstFile)) {
     srcFile.close();
     s.send(500, "text/plain", "Failed to create destination");
     return;
   }
 
-  // Streaming copy with 4KB buffer on stack
-  uint8_t buf[4096];
-  bool copyOk = true;
-  while (srcFile.available()) {
+  constexpr size_t COPY_BUFFER_SIZE = 4096;
+  auto buf = makeUniqueNoThrow<uint8_t[]>(COPY_BUFFER_SIZE);
+  if (!buf) LOG_ERR("DAV", "OOM: copy buffer");
+  bool copyOk = buf != nullptr;
+  while (copyOk && srcFile.available()) {
     resetTaskWatchdogIfSubscribed();
-    int bytesRead = srcFile.read(buf, sizeof(buf));
+    int bytesRead = srcFile.read(buf.get(), COPY_BUFFER_SIZE);
     if (bytesRead <= 0) {
       copyOk = bytesRead == 0;
       break;
     }
-    size_t written = dstFile.write(buf, bytesRead);
+    size_t written = dstFile.write(buf.get(), bytesRead);
     if (written != (size_t)bytesRead) {
       copyOk = false;
       break;
@@ -663,7 +679,8 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   }
 
   srcFile.close();
-  dstFile.close();
+  if (!dstFile.close()) copyOk = false;
+  if (copyOk) copyOk = Storage.replaceFile(tempPath.c_str(), dstPath.c_str());
 
   if (copyOk) {
     sleepImageChanged(dstPath.c_str());
@@ -671,7 +688,8 @@ void WebDAVHandler::handleCopy(WebServer& s) {
     if (library::isLibraryBookFile(dstPath.c_str())) library::markLibraryIndexDirty();
     s.send(dstExists ? 204 : 201);
   } else {
-    Storage.remove(dstPath.c_str());
+    // A failed replace may already have removed the original; the copy is then the only one left.
+    if (!dstExists || Storage.exists(dstPath.c_str())) Storage.remove(tempPath.c_str());
     s.send(500, "text/plain", "Copy failed - disk full?");
   }
 }
@@ -710,7 +728,7 @@ void WebDAVHandler::handleUnlock(WebServer& s) {
 
 String WebDAVHandler::getRequestPath(WebServer& s) const {
   String uri = s.uri();
-  String decoded = WebServer::urlDecode(uri);
+  String decoded = decodePath(uri);
 
   // Normalize using FsHelpers
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
@@ -743,7 +761,7 @@ String WebDAVHandler::getDestinationPath(WebServer& s) const {
     }
   }
 
-  String decoded = WebServer::urlDecode(dest);
+  String decoded = decodePath(dest);
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
   String result = normalized.c_str();
 

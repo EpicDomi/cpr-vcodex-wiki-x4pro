@@ -46,11 +46,6 @@ class ImageBlock final : public Block {
   std::string srcPath;  // book-internal source href; empty once known-extracted
   int16_t width;
   int16_t height;
-  // Suppress duplicate decode attempts across the many BW/grayscale passes of
-  // one loaded page. This deliberately is not global/session state: leaving
-  // and revisiting the page creates a new block and retries transient OOM/SD
-  // failures instead of pinning the placeholder until the reader is reopened.
-  bool renderFailed = false;
 
   static void* extractCtx;
   static ExtractFn extractFn;

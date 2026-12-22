@@ -11,6 +11,7 @@
 
 #include "BookIdentity.h"
 #include "ReadingStatsStore.h"
+#include "activities/reader/ProgressFile.h"
 
 namespace {
 uint32_t readLe32(const uint8_t* p) {
@@ -25,9 +26,8 @@ int loadBookProgress(const std::string& path) {
   }
   const std::string bookId = BookIdentity::resolveStableBookId(path);
   const auto openProgress = [&](const char* name, const std::string& cache, HalFile& file) {
-    const auto stable = BookIdentity::getStableDataFilePath(bookId, name);
-    if (!bookId.empty() && Storage.exists(stable.c_str())) return Storage.openFileForRead("HOME", stable, file);
-    return Storage.openFileForRead("HOME", cache + "/progress.bin", file);
+    const auto stable = bookId.empty() ? std::string{} : BookIdentity::getStableDataFilePath(bookId, name);
+    return Storage.openFileForRead("HOME", ProgressFile::pathForReading(stable, cache + "/progress.bin"), file);
   };
   uint8_t data[10]{};
   if (FsHelpers::hasEpubExtension(path)) {

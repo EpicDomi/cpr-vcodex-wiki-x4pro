@@ -309,6 +309,13 @@ TEST(ClippingHighlight, LegacySignatureIncludesCharacterAndWordSpacing) {
   EXPECT_NE(readerRenderSpecSignature(spec), original);
 }
 
+TEST(ClippingHighlight, LegacySignatureIncludesParagraphIndent) {
+  ReaderRenderSpec spec;
+  const auto original = readerRenderSpecSignature(spec);
+  spec.paragraphIndentSpaces = 4;
+  EXPECT_NE(readerRenderSpecSignature(spec), original);
+}
+
 TEST(ClippingHighlight, LegacySignatureIncludesPublisherFontMode) {
   ReaderRenderSpec spec;
   const auto off = readerRenderSpecSignature(spec);

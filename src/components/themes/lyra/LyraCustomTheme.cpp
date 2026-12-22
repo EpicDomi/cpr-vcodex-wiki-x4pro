@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
 #include "components/icons/cover.h"
@@ -23,22 +22,6 @@ constexpr int PROGRESS_ROW_GAP = 8;
 constexpr int PROGRESS_BAR_HEIGHT = 8;
 constexpr int TITLE_TOP_GAP = 10;
 
-uint8_t getBookProgressPercent(const RecentBook& recentBook) {
-  for (const auto& book : READING_STATS.getBooks()) {
-    if (book.path == recentBook.path) {
-      return book.lastProgressPercent;
-    }
-  }
-  return 0;
-}
-
-void drawMiniProgressBar(GfxRenderer& renderer, const Rect& rect, const uint8_t progressPercent) {
-  renderer.drawRect(rect.x, rect.y, rect.width, rect.height, true);
-  const int fillWidth = std::max(0, (rect.width - 4) * std::min<int>(progressPercent, 100) / 100);
-  if (fillWidth > 0) {
-    renderer.fillRect(rect.x + 2, rect.y + 2, fillWidth, std::max(0, rect.height - 4), true);
-  }
-}
 }  // namespace
 
 void LyraCustomTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
@@ -52,7 +35,7 @@ void LyraCustomTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, cons
     if (!coverRendered) {
       for (int i = 0;
            i < std::min(static_cast<int>(recentBooks.size()), LyraCustomMetrics::values.homeRecentBooksCount); ++i) {
-        std::string coverPath = recentBooks[i].coverBmpPath;
+        const std::string& coverPath = recentBooks[i].coverBmpPath;
         bool hasCover = true;
         const int tileX = LyraCustomMetrics::values.contentSidePadding + tileWidth * i;
         if (coverPath.empty()) {
@@ -65,15 +48,9 @@ void LyraCustomTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, cons
           if (Storage.openFileForRead("HOME", coverBmpPath, file)) {
             Bitmap bitmap(file);
             if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-              const float coverHeight = static_cast<float>(bitmap.getHeight());
-              const float coverWidth = static_cast<float>(bitmap.getWidth());
-              const float ratio = coverWidth / coverHeight;
-              const float tileRatio = static_cast<float>(tileWidth - 2 * H_PADDING) /
-                                      static_cast<float>(LyraCustomMetrics::values.homeCoverHeight);
-              const float cropX = 1.0f - (tileRatio / ratio);
-
-              renderer.drawBitmap(bitmap, tileX + H_PADDING, tileY + H_PADDING, tileWidth - 2 * H_PADDING,
-                                  LyraCustomMetrics::values.homeCoverHeight, cropX);
+              drawCoverThumbFill(renderer, bitmap,
+                                 Rect{tileX + H_PADDING, tileY + H_PADDING, tileWidth - 2 * H_PADDING,
+                                      LyraCustomMetrics::values.homeCoverHeight});
             } else {
               hasCover = false;
             }
@@ -106,7 +83,7 @@ void LyraCustomTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, cons
       const auto titleLines = renderer.wrappedText(SMALL_FONT_ID, recentBooks[i].title.c_str(), maxLineWidth, 3);
       const int titleLineHeight = renderer.getLineHeight(SMALL_FONT_ID);
       const int titleBlockHeight = static_cast<int>(titleLines.size()) * titleLineHeight;
-      const uint8_t progressPercent = getBookProgressPercent(recentBooks[i]);
+      const uint8_t progressPercent = bookProgressPercent(recentBooks[i]);
       const std::string progressText = std::to_string(progressPercent) + "%";
       const int progressTextWidth = renderer.getTextWidth(SMALL_FONT_ID, progressText.c_str(), EpdFontFamily::BOLD);
       const int progressRowHeight = std::max(titleLineHeight, PROGRESS_BAR_HEIGHT);

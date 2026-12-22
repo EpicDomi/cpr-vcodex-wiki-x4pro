@@ -12,28 +12,14 @@
 #include "OpdsServerStore.h"
 #include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
+#include "util/ReadingStatsAnalytics.h"
 #include "util/SleepImageUtils.h"
 #include "util/TimeUtils.h"
 
 namespace {
-bool hasFlashcardStatsToShow(const FlashcardDeckRecord& record) {
-  return record.sessionCount > 0 || record.seenCards > 0 || record.totalReviewed > 0 || record.totalCorrect > 0 ||
-         record.totalWrong > 0 || record.totalSkipped > 0 || record.lastReviewedAt > 0;
-}
-
-std::string formatDurationHmCompact(const uint64_t totalMs) {
-  const uint64_t totalMinutes = totalMs / 60000ULL;
-  const uint64_t hours = totalMinutes / 60ULL;
-  const uint64_t minutes = totalMinutes % 60ULL;
-  if (hours == 0) {
-    return std::to_string(minutes) + "m";
-  }
-  return std::to_string(hours) + "h " + std::to_string(minutes) + "m";
-}
-
 std::string getStatsShortcutSubtitle() {
-  const std::string todayValue = formatDurationHmCompact(READING_STATS.getTodayReadingMs());
-  const std::string goalValue = formatDurationHmCompact(getDailyReadingGoalMs());
+  const std::string todayValue = ReadingStatsAnalytics::formatDurationHm(READING_STATS.getTodayReadingMs());
+  const std::string goalValue = ReadingStatsAnalytics::formatDurationHm(getDailyReadingGoalMs());
   return todayValue + " / " + goalValue + " | " + std::to_string(READING_STATS.getCurrentStreakDays());
 }
 
@@ -57,7 +43,7 @@ std::string getFlashcardsShortcutSubtitle() {
   const int recentCount = static_cast<int>(FLASHCARDS.getRecentDecks().size());
   int statsCount = 0;
   for (const auto& record : FLASHCARDS.getKnownDecks()) {
-    if (hasFlashcardStatsToShow(record)) {
+    if (record.hasStats()) {
       statsCount++;
     }
   }
@@ -76,7 +62,7 @@ std::string getFileTransferShortcutSubtitle() {
   const bool isStaConnected = (wifiMode & WIFI_MODE_STA) != 0 && WiFi.status() == WL_CONNECTED;
 
   if (isApMode) {
-    return "AP";
+    return tr(STR_HOTSPOT_MODE);
   }
   if (isStaConnected) {
     const String ip = WiFi.localIP().toString();
@@ -91,9 +77,6 @@ std::string getFileTransferShortcutSubtitle() {
 }  // namespace
 
 std::string ShortcutUiMetadata::getName(const ShortcutDefinition& definition) {
-  if (definition.id == ShortcutId::Wiki) {
-    return "Wikipedia";
-  }
   if (definition.id == ShortcutId::SyncDay && SETTINGS.isHardwareRtcAutoDayClockActive()) {
     return I18N.get(StrId::STR_CLOCK_SYNC_NOW);
   }
@@ -123,8 +106,6 @@ std::string ShortcutUiMetadata::getSubtitle(const ShortcutDefinition& definition
       return getFileTransferShortcutSubtitle();
     case ShortcutId::OpdsBrowser:
       return std::to_string(OPDS_STORE.getCount());
-    case ShortcutId::Wiki:
-      return "Offline wiki";
     default:
       return (definition.descriptionId == StrId::STR_NONE_OPT) ? "" : std::string(I18N.get(definition.descriptionId));
   }

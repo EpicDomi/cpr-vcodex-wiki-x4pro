@@ -9,6 +9,7 @@
 #include <IndicScripts.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <MemoryBudget.h>
 #include <TtfEpdFont.h>
 #include <esp_heap_caps.h>
 
@@ -652,9 +653,9 @@ bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, con
   // Each size keeps its interval tables resident (small for Latin, tens of KB for broad
   // CJK subsets), so skip it on a tight heap: the text then stays at the reader size.
   static constexpr size_t MIN_VARIANT_FREE_BLOCK = 48 * 1024;
-  if (ESP.getMaxAllocHeap() < MIN_VARIANT_FREE_BLOCK) {
+  if (MemoryBudget::maxAllocHeap() < MIN_VARIANT_FREE_BLOCK) {
     LOG_DBG("SDFS", "Skipping %upt variant: largest free block %u", pointSize,
-            static_cast<unsigned>(ESP.getMaxAllocHeap()));
+            static_cast<unsigned>(MemoryBudget::maxAllocHeap()));
     return false;
   }
   if (cpfontVariants_.size() >= MAX_CPFONT_VARIANTS) {
@@ -667,7 +668,7 @@ bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, con
   if (cpfontVariants_.capacity() < MAX_CPFONT_VARIANTS) cpfontVariants_.reserve(MAX_CPFONT_VARIANTS);
   cpfontVariants_.push_back({fontId, ++variantClock_});
   LOG_DBG("SDFS", "Loaded %s %upt variant (heap free %u)", family.name.c_str(), pointSize,
-          static_cast<unsigned>(ESP.getFreeHeap()));
+          static_cast<unsigned>(MemoryBudget::freeHeap()));
   return true;
 }
 
@@ -957,7 +958,7 @@ void SdCardFontSystem::setupTtfUiFallbacks(GfxRenderer& renderer) {
     const bool ok =
         f->loadVariantOf(*ttf_, ui.pointSize, /*twoBit=*/true, /*glyphCacheBytes=*/16 * 1024, /*maxGlyphs=*/384);
     if (!ok) continue;
-    LOG_DBG("SDFS", "TTF UI fallback @%upt loaded (heap free %u)", ui.pointSize, (unsigned)ESP.getFreeHeap());
+    LOG_DBG("SDFS", "TTF UI fallback @%upt loaded (heap free %u)", ui.pointSize, (unsigned)MemoryBudget::freeHeap());
     // Separate reader and UI identities even when their point sizes match.
     const int id = computeTtfFontId(ttfFamily_.c_str(), contentKey, ui.pointSize, /*uiFallback=*/true);
     renderer.insertFont(id, f->family());
@@ -1055,8 +1056,8 @@ void SdCardFontSystem::loadTtfFamily(const SdCardFontFamilyInfo& family, GfxRend
   renderer.registerTtfFont(ttfFontId_, ttf_.get());
   ttfFamily_ = family.name;
   ttfPointSize_ = size;
-  LOG_DBG("SDFS", "Reader TTF face loaded (heap free %u, max block %u)", (unsigned)ESP.getFreeHeap(),
-          (unsigned)ESP.getMaxAllocHeap());
+  LOG_DBG("SDFS", "Reader TTF face loaded (heap free %u, max block %u)", (unsigned)MemoryBudget::freeHeap(),
+          (unsigned)MemoryBudget::maxAllocHeap());
   if (setupFallbacks) setupTtfUiFallbacks(renderer);
   LOG_DBG("SDFS", "Loaded TTF font: %s @ %upt (id %d)", family.name.c_str(), size, ttfFontId_);
 }

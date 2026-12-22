@@ -1,6 +1,5 @@
 #include "FileBrowserActivity.h"
 
-#include <Epub.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -11,21 +10,18 @@
 #include <algorithm>
 #include <functional>
 
-#include "ClippingStore.h"
 #include "CrossPointSettings.h"
-#include "CrossPointState.h"
-#include "FavoritesStore.h"
 #include "MappedInputManager.h"
 #include "ReadingStatsStore.h"
-#include "RecentBooksStore.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "completedBadgeIcon.h"
+#include "components/PathBand.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
-#include "util/BookIdentity.h"
+#include "util/BookMove.h"
 
 namespace fui = freeink::ui;
 
@@ -33,37 +29,6 @@ namespace {
 constexpr unsigned long GO_HOME_MS = 1000;
 constexpr size_t NAME_BUFFER_SIZE = 500;
 
-std::string getBookCachePath(const std::string& path) {
-  const char* prefix = nullptr;
-  if (FsHelpers::hasEpubExtension(path)) {
-    return Epub::findCachePath(path, "/.crosspoint");
-  } else if (FsHelpers::hasTxtExtension(path) || FsHelpers::hasMarkdownExtension(path)) {
-    prefix = "txt_";
-  } else if (FsHelpers::hasXtcExtension(path)) {
-    prefix = "xtc_";
-  } else {
-    return "";
-  }
-  return std::string("/.crosspoint/") + prefix + std::to_string(std::hash<std::string>{}(path));
-}
-
-bool moveStatePath(const std::string& oldPath, const std::string& newPath, bool& moved) {
-  moved = false;
-  if (oldPath.empty() || !Storage.exists(oldPath.c_str())) return true;
-  if (Storage.exists(newPath.c_str())) {
-    LOG_ERR("FileBrowser", "Rename state target already exists: %s", newPath.c_str());
-    return false;
-  }
-  moved = Storage.rename(oldPath.c_str(), newPath.c_str());
-  if (!moved) LOG_ERR("FileBrowser", "Failed to move rename state: %s -> %s", oldPath.c_str(), newPath.c_str());
-  return moved;
-}
-
-void rollBackStatePath(const std::string& oldPath, const std::string& newPath, const bool moved) {
-  if (moved && !Storage.rename(newPath.c_str(), oldPath.c_str())) {
-    LOG_ERR("FileBrowser", "Failed to roll back rename state: %s -> %s", newPath.c_str(), oldPath.c_str());
-  }
-}
 }  // namespace
 
 std::string getFileExtension(const std::string& filename);
@@ -519,54 +484,9 @@ void FileBrowserActivity::renameSelectedFile(const std::string& oldPath, const s
     return;
   }
 
-  const std::string oldCachePath = getBookCachePath(oldPath);
-  // Key only: an old path-only cache for newPath belongs to a different book.
-  const std::string newCachePath = FsHelpers::hasEpubExtension(newPath)
-                                       ? Epub::makeCachePath(newPath, "/.crosspoint", oldPath)
-                                       : getBookCachePath(newPath);
-  // Stable progress/highlights are keyed by content, not the filename. Legacy
-  // bookmarks travel inside the cache directory until the next reader migration.
-  const std::string bookId = BookIdentity::resolveStableBookId(oldPath);
-  if (!oldCachePath.empty() && BookIdentity::isLegacyBookId(bookId)) {
-    LOG_ERR("FileBrowser", "Cannot safely rename book without a content identity: %s", oldPath.c_str());
-    return;
-  }
-  const auto movedCover = [&](const std::string& cover) {
-    const std::string prefix = oldCachePath + "/";
-    return !oldCachePath.empty() && cover.rfind(prefix, 0) == 0 ? newCachePath + cover.substr(oldCachePath.size())
-                                                                : cover;
-  };
-  std::string statsCover, favoriteCover;
-  if (const auto* book = READING_STATS.findBook(oldPath)) statsCover = movedCover(book->coverBmpPath);
-  for (const auto& book : FAVORITES.getBooks()) {
-    if (book.path == oldPath || book.bookId == bookId) {
-      favoriteCover = movedCover(book.coverBmpPath);
-      break;
-    }
-  }
-  const std::string oldMetadata = oldPath + ".metadata.json";
-  const std::string newMetadata = newPath + ".metadata.json";
-  bool cacheMoved = false;
-  bool metadataMoved = false;
-  if (!moveStatePath(oldCachePath, newCachePath, cacheMoved)) return;
-  if (!moveStatePath(oldMetadata, newMetadata, metadataMoved)) {
-    rollBackStatePath(oldCachePath, newCachePath, cacheMoved);
-    return;
-  }
-  if (!ClippingStore::moveBook(oldPath, newPath)) {
+  if (!BookMove::moveFile(oldPath, newPath)) {
     LOG_ERR("FileBrowser", "Failed to rename file: %s -> %s", oldPath.c_str(), newPath.c_str());
-    rollBackStatePath(oldMetadata, newMetadata, metadataMoved);
-    rollBackStatePath(oldCachePath, newCachePath, cacheMoved);
     return;
-  }
-
-  sleepImageChanged(newPath.c_str());
-  RECENT_BOOKS.updatePath(oldPath, newPath, oldCachePath, newCachePath);
-  READING_STATS.updateBookPath(oldPath, newPath, "", "", statsCover, bookId);
-  FAVORITES.updateBookPath(oldPath, newPath, "", "", favoriteCover, bookId);
-  if (APP_STATE.openEpubPath == oldPath) {
-    APP_STATE.openEpubPath = newPath;
-    if (!APP_STATE.saveToFile()) LOG_ERR("FileBrowser", "Failed to save renamed open-book path");
   }
 
   {
@@ -675,33 +595,8 @@ void FileBrowserActivity::buildScreen(UiScreen& screen) {
   // name (the list row already shows its beginning, so keep the suffix here:
   // books whose distinguishing text is near the end stay tellable apart), or
   // the current path when the folder is empty. Left-truncated either way.
-  {
-    const int pathLineHeight = renderer.getLineHeight(SMALL_FONT_ID);
-    const fui::Rect band = screen.takeBottom(static_cast<int16_t>(pathLineHeight + metrics.verticalSpacing));
-    screen.target().fill(fui::Rect{band.x, band.y, band.width, 3}, fui::Paint::solid(fui::Color::Black));
-    const int pathY =
-        band.y + metrics.verticalSpacing / 2 + (band.height - metrics.verticalSpacing / 2 - pathLineHeight) / 2;
-    const int pathMaxWidth = band.width - metrics.contentSidePadding * 2;
-    const bool hasSelection = !files.empty() && nav.selected >= 0 && nav.selected < listCount();
-    const char* pathStr = hasSelection ? files[nav.selected].c_str() : basepath.c_str();
-    const char* pathDisplay = pathStr;
-    char leftTruncBuf[256];
-    if (renderer.getTextWidth(SMALL_FONT_ID, pathStr) > pathMaxWidth) {
-      const char ellipsis[] = "\xe2\x80\xa6";  // UTF-8 ellipsis (…)
-      const int ellipsisWidth = renderer.getTextWidth(SMALL_FONT_ID, ellipsis);
-      const int available = pathMaxWidth - ellipsisWidth;
-      // Walk forward from the start until the suffix fits, skipping UTF-8 continuation bytes
-      const char* p = pathStr;
-      while (*p) {
-        if (renderer.getTextWidth(SMALL_FONT_ID, p) <= available) break;
-        ++p;
-        while (*p && (static_cast<unsigned char>(*p) & 0xC0) == 0x80) ++p;
-      }
-      snprintf(leftTruncBuf, sizeof(leftTruncBuf), "%s%s", ellipsis, p);
-      pathDisplay = leftTruncBuf;
-    }
-    renderer.drawText(SMALL_FONT_ID, band.x + metrics.contentSidePadding, pathY, pathDisplay);
-  }
+  const bool hasSelection = !files.empty() && nav.selected >= 0 && nav.selected < listCount();
+  pathBand(screen, renderer, hasSelection ? files[nav.selected].c_str() : basepath.c_str());
 
   if (files.empty()) {
     screen.centeredText(mode == Mode::PickFirmware ? tr(STR_NO_BIN_FILES) : tr(STR_NO_FILES_FOUND),

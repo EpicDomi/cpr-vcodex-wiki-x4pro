@@ -1068,86 +1068,10 @@ void showRestorableSleepPopup(GfxRenderer& renderer) {
   free(savedPixels);
 }
 
-BitmapPlacement getBitmapPlacement(const Bitmap& bitmap, const Rect& target, const bool crop) {
-  BitmapPlacement placement;
-  placement.x = target.x;
-  placement.y = target.y;
-
-  float sourceW = static_cast<float>(bitmap.getWidth());
-  float sourceH = static_cast<float>(bitmap.getHeight());
-  if (sourceW <= 0.0f || sourceH <= 0.0f || target.width <= 0 || target.height <= 0) {
-    return placement;
-  }
-
-  if (crop) {
-    const float sourceRatio = sourceW / sourceH;
-    const float targetRatio = static_cast<float>(target.width) / static_cast<float>(target.height);
-    if (sourceRatio > targetRatio) {
-      placement.cropX = 1.0f - (targetRatio / sourceRatio);
-      sourceW *= 1.0f - placement.cropX;
-    } else if (sourceRatio < targetRatio) {
-      placement.cropY = 1.0f - (sourceRatio / targetRatio);
-      sourceH *= 1.0f - placement.cropY;
-    }
-  }
-
-  const float scale =
-      std::min({1.0f, static_cast<float>(target.width) / sourceW, static_cast<float>(target.height) / sourceH});
-  const int drawnW = static_cast<int>(std::round(sourceW * scale));
-  const int drawnH = static_cast<int>(std::round(sourceH * scale));
-  placement.x = target.x + std::max(0, (target.width - drawnW) / 2);
-  placement.y = target.y + std::max(0, (target.height - drawnH) / 2);
-  return placement;
-}
-
-void drawCoverBitmapInRect(const GfxRenderer& renderer, const Bitmap& bitmap, const Rect& target) {
-  const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
-  const BitmapPlacement placement = getBitmapPlacement(bitmap, target, crop);
-  renderer.drawBitmap(bitmap, placement.x, placement.y, target.width, target.height, placement.cropX, placement.cropY);
-}
-
-BitmapPlacement getFullScreenBitmapPlacement(const Bitmap& bitmap, const int pageWidth, const int pageHeight) {
-  BitmapPlacement placement;
-  float cropX = 0.0f;
-  float cropY = 0.0f;
-  int x = 0;
-  int y = 0;
-
-  if (bitmap.getWidth() > pageWidth || bitmap.getHeight() > pageHeight) {
-    float ratio = static_cast<float>(bitmap.getWidth()) / static_cast<float>(bitmap.getHeight());
-    const float screenRatio = static_cast<float>(pageWidth) / static_cast<float>(pageHeight);
-
-    if (ratio > screenRatio) {
-      if (SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP) {
-        cropX = 1.0f - (screenRatio / ratio);
-        ratio = (1.0f - cropX) * static_cast<float>(bitmap.getWidth()) / static_cast<float>(bitmap.getHeight());
-      }
-      x = 0;
-      y = std::round((static_cast<float>(pageHeight) - static_cast<float>(pageWidth) / ratio) / 2);
-    } else {
-      if (SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP) {
-        cropY = 1.0f - (ratio / screenRatio);
-        ratio = static_cast<float>(bitmap.getWidth()) / ((1.0f - cropY) * static_cast<float>(bitmap.getHeight()));
-      }
-      x = std::round((static_cast<float>(pageWidth) - static_cast<float>(pageHeight) * ratio) / 2);
-      y = 0;
-    }
-  } else {
-    x = (pageWidth - bitmap.getWidth()) / 2;
-    y = (pageHeight - bitmap.getHeight()) / 2;
-  }
-
-  placement.x = x;
-  placement.y = y;
-  placement.cropX = cropX;
-  placement.cropY = cropY;
-  return placement;
-}
-
 void drawFullScreenCoverBitmap(const GfxRenderer& renderer, const Bitmap& bitmap) {
   const int pageWidth = renderer.getScreenWidth();
   const int pageHeight = renderer.getScreenHeight();
-  const BitmapPlacement placement = getFullScreenBitmapPlacement(bitmap, pageWidth, pageHeight);
+  const BitmapPlacement placement = calculateBitmapPlacement(bitmap.getWidth(), bitmap.getHeight(), renderer);
   renderer.drawBitmap(bitmap, placement.x, placement.y, pageWidth, pageHeight, placement.cropX, placement.cropY);
 }
 
@@ -1180,21 +1104,10 @@ bool selectConfiguredCustomSleepImage(CustomSleepImage& selected) {
       continue;
     }
 
-    const bool isBmp = FsHelpers::hasBmpExtension(filename);
-    const bool isPng = FsHelpers::hasPngExtension(filename);
-    if (!isBmp && !isPng) {
+    if (!FsHelpers::hasBmpExtension(filename) && !FsHelpers::hasPngExtension(filename)) {
       LOG_DBG("SLP", "Skipping unsupported sleep image: %s", name);
       file.close();
       continue;
-    }
-
-    if (isBmp) {
-      Bitmap bitmap(file);
-      if (bitmap.parseHeaders() != BmpReaderError::Ok) {
-        LOG_DBG("SLP", "Skipping invalid BMP file: %s", name);
-        file.close();
-        continue;
-      }
     }
 
     files.emplace_back(filename);
@@ -1210,6 +1123,8 @@ bool selectConfiguredCustomSleepImage(CustomSleepImage& selected) {
   uint16_t fileIndex = 0;
   const uint16_t fileCount = static_cast<uint16_t>(std::min(numFiles, static_cast<size_t>(UINT16_MAX)));
   if (SETTINGS.sleepImageOrder == CrossPointSettings::SLEEP_IMAGE_SEQUENTIAL) {
+    // By name, as the sleep picture preview lists them.
+    std::sort(files.begin(), files.end(), FsHelpers::naturalLess);
     const uint16_t lastIndex = APP_STATE.lastSleepImageIndex;
     fileIndex = (lastIndex == UINT16_MAX || lastIndex + 1 >= fileCount) ? 0 : static_cast<uint16_t>(lastIndex + 1);
   } else {
@@ -1222,6 +1137,26 @@ bool selectConfiguredCustomSleepImage(CustomSleepImage& selected) {
   selected.isPng = FsHelpers::hasPngExtension(files[static_cast<size_t>(fileIndex)]);
   selected.index = fileIndex;
   return !selected.path.empty();
+}
+
+// Offers sleep pictures to `render` until one could be shown. A picture that
+// cannot be read is marked as used, so it is passed over instead of being
+// chosen again each time.
+template <typename Render>
+bool showConfiguredCustomSleepImage(const Render& render) {
+  constexpr int MAX_TRIES = 4;
+  std::string failedPath;
+  for (int attempt = 0; attempt < MAX_TRIES; ++attempt) {
+    CustomSleepImage selected;
+    if (!selectConfiguredCustomSleepImage(selected)) return false;
+    if (selected.path == failedPath) return false;  // the only picture
+    const bool shown = render(selected);
+    commitCustomSleepImage(selected);
+    if (shown) return true;
+    LOG_ERR("SLP", "Cannot show sleep picture: %s", selected.path.c_str());
+    failedPath = std::move(selected.path);
+  }
+  return false;
 }
 
 bool drawPngSleepBackground(const GfxRenderer& renderer, const std::string& sourcePath) {
@@ -1387,36 +1322,27 @@ void SleepActivity::renderCustomSleepScreen() const {
   // contiguous block PNGdec needs after leaving a book.
   releasePngSleepMemory(renderer, true);
 
-  CustomSleepImage selected;
-  if (selectConfiguredCustomSleepImage(selected)) {
+  const bool shown = showConfiguredCustomSleepImage([this](const CustomSleepImage& selected) {
     if (selected.isPng) {
       showRestorableSleepPopup(renderer);
-      if (renderPngSleepScreen(selected.path)) {
-        commitCustomSleepImage(selected);
-        return;
-      }
-    } else {
-      GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
-      HalFile file;
-      if (SleepScreenCache::load(renderer, selected.path)) {
-        displaySleepBuffer(renderer);
-        commitCustomSleepImage(selected);
-        return;
-      }
-      if (Storage.openFileForRead("SLP", selected.path, file)) {
-        LOG_DBG("SLP", "Loading sleep image: %s", selected.path.c_str());
-        delay(100);
-        Bitmap bitmap(file, true);
-        if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-          renderBitmapSleepScreen(bitmap, selected.path);
-          file.close();
-          commitCustomSleepImage(selected);
-          return;
-        }
-        file.close();
-      }
+      return renderPngSleepScreen(selected.path);
     }
-  }
+    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+    if (SleepScreenCache::load(renderer, selected.path)) {
+      displaySleepBuffer(renderer);
+      return true;
+    }
+    HalFile file;
+    if (!Storage.openFileForRead("SLP", selected.path, file)) return false;
+    LOG_DBG("SLP", "Loading sleep image: %s", selected.path.c_str());
+    delay(100);
+    Bitmap bitmap(file, true);
+    const bool valid = bitmap.parseHeaders() == BmpReaderError::Ok;
+    if (valid) renderBitmapSleepScreen(bitmap, selected.path);
+    file.close();
+    return valid;
+  });
+  if (shown) return;
 
   HalFile file;
   if (Storage.openFileForRead("SLP", "/sleep.bmp", file)) {
@@ -1473,43 +1399,10 @@ void SleepActivity::renderDefaultSleepScreen() const {
 
 void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const std::string& sourcePath,
                                             const bool preserveBackground) const {
-  int x, y;
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
-  float cropX = 0;
-  float cropY = 0;
-
-  LOG_DBG("SLP", "bitmap %d x %d, screen %d x %d", bitmap.getWidth(), bitmap.getHeight(), pageWidth, pageHeight);
-  if (bitmap.getWidth() > pageWidth || bitmap.getHeight() > pageHeight) {
-    float ratio = static_cast<float>(bitmap.getWidth()) / static_cast<float>(bitmap.getHeight());
-    const float screenRatio = static_cast<float>(pageWidth) / static_cast<float>(pageHeight);
-
-    LOG_DBG("SLP", "bitmap ratio: %f, screen ratio: %f", ratio, screenRatio);
-    if (ratio > screenRatio) {
-      if (SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP) {
-        cropX = 1.0f - (screenRatio / ratio);
-        LOG_DBG("SLP", "Cropping bitmap x: %f", cropX);
-        ratio = (1.0f - cropX) * static_cast<float>(bitmap.getWidth()) / static_cast<float>(bitmap.getHeight());
-      }
-      x = 0;
-      y = std::round((static_cast<float>(pageHeight) - static_cast<float>(pageWidth) / ratio) / 2);
-      LOG_DBG("SLP", "Centering with ratio %f to y=%d", ratio, y);
-    } else {
-      if (SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP) {
-        cropY = 1.0f - (ratio / screenRatio);
-        LOG_DBG("SLP", "Cropping bitmap y: %f", cropY);
-        ratio = static_cast<float>(bitmap.getWidth()) / ((1.0f - cropY) * static_cast<float>(bitmap.getHeight()));
-      }
-      x = std::round((static_cast<float>(pageWidth) - static_cast<float>(pageHeight) * ratio) / 2);
-      y = 0;
-      LOG_DBG("SLP", "Centering with ratio %f to x=%d", ratio, x);
-    }
-  } else {
-    x = (pageWidth - bitmap.getWidth()) / 2;
-    y = (pageHeight - bitmap.getHeight()) / 2;
-  }
-
-  LOG_DBG("SLP", "drawing to %d x %d", x, y);
+  const auto [x, y, cropX, cropY] = calculateBitmapPlacement(bitmap.getWidth(), bitmap.getHeight(), renderer);
+  LOG_DBG("SLP", "bitmap %d x %d drawn at %d, %d", bitmap.getWidth(), bitmap.getHeight(), x, y);
   // Overlays draw over the retained frame: drawBitmap leaves white pixels
   // untouched, so skipping the clear makes them transparent.
   if (!preserveBackground) renderer.clearScreen();
@@ -1681,7 +1574,8 @@ bool SleepActivity::resolveLastBookCoverPath(std::string& coverBmpPath) const {
     }
 
     coverBmpPath = lastXtc.getCoverBmpPath();
-  } else if (FsHelpers::hasTxtExtension(APP_STATE.openEpubPath)) {
+  } else if (FsHelpers::hasTxtExtension(APP_STATE.openEpubPath) ||
+             FsHelpers::hasMarkdownExtension(APP_STATE.openEpubPath)) {
     Txt lastTxt(APP_STATE.openEpubPath, "/.crosspoint");
     if (!lastTxt.load()) {
       LOG_ERR("SLP", "Failed to load last TXT");
@@ -1801,46 +1695,15 @@ void SleepActivity::renderCoverStatsSleepScreen(bool footerOnly) const {
     return;
   }
 
-  HalFile file;
-  if (!Storage.openFileForRead("SLP", coverBmpPath, file)) {
-    renderReadingDashboardSleepScreen();
-    return;
-  }
-
-  Bitmap bitmap(file);
-  if (bitmap.parseHeaders() != BmpReaderError::Ok) {
-    file.close();
-    renderReadingDashboardSleepScreen();
-    return;
-  }
-
   const int pageWidth = renderer.getScreenWidth();
   const int pageHeight = renderer.getScreenHeight();
   const int overlayWidth = std::min(pageWidth - 156, 430);
   const int overlayHeight = footerOnly ? 84 : 318;
   const Rect statsPanel{(pageWidth - overlayWidth) / 2, pageHeight - overlayHeight - 42, overlayWidth, overlayHeight};
   const ReadingBookStats* book = footerOnly ? nullptr : getCurrentSleepBook();
-  const bool hasGreyscale = bitmap.hasGreyscale() &&
-                            SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
-
-  renderer.clearScreen();
-  drawFullScreenCoverBitmap(renderer, bitmap);
-  if (SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::INVERTED_BLACK_AND_WHITE) {
-    renderer.invertScreen();
+  if (!renderBitmapStatsSleepScreen(renderer, coverBmpPath, statsPanel, book, footerOnly)) {
+    renderReadingDashboardSleepScreen();
   }
-  drawCoverStatsPanel(renderer, statsPanel, book, footerOnly);
-
-  if (hasGreyscale) {
-    renderSleepGrayscaleOverlay(renderer, [&]() {
-      bitmap.rewindToData();
-      drawFullScreenCoverBitmap(renderer, bitmap);
-      drawCoverStatsPanel(renderer, statsPanel, book, footerOnly);
-    });
-  } else {
-    displaySleepBuffer(renderer);
-  }
-
-  file.close();
 }
 
 void SleepActivity::renderCustomStatsSleepScreen(bool footerOnly) const {
@@ -1851,24 +1714,16 @@ void SleepActivity::renderCustomStatsSleepScreen(bool footerOnly) const {
   const Rect statsPanel{(pageWidth - overlayWidth) / 2, pageHeight - overlayHeight - 42, overlayWidth, overlayHeight};
   const ReadingBookStats* book = footerOnly ? nullptr : getCurrentSleepBook();
 
-  CustomSleepImage selected;
-  if (selectConfiguredCustomSleepImage(selected)) {
-    if (selected.isPng) {
-      renderer.clearScreen();
-      releasePngSleepMemory(renderer, false);
-      if (drawPngSleepBackground(renderer, selected.path)) {
-        drawCoverStatsPanel(renderer, statsPanel, book, footerOnly);
-        displaySleepBuffer(renderer);
-        commitCustomSleepImage(selected);
-        return;
-      }
-    } else {
-      if (renderBitmapStatsSleepScreen(renderer, selected.path, statsPanel, book, footerOnly)) {
-        commitCustomSleepImage(selected);
-        return;
-      }
-    }
-  }
+  const bool shown = showConfiguredCustomSleepImage([&](const CustomSleepImage& selected) {
+    if (!selected.isPng) return renderBitmapStatsSleepScreen(renderer, selected.path, statsPanel, book, footerOnly);
+    renderer.clearScreen();
+    releasePngSleepMemory(renderer, false);
+    if (!drawPngSleepBackground(renderer, selected.path)) return false;
+    drawCoverStatsPanel(renderer, statsPanel, book, footerOnly);
+    displaySleepBuffer(renderer);
+    return true;
+  });
+  if (shown) return;
 
   if (renderBitmapStatsSleepScreen(renderer, "/sleep.bmp", statsPanel, book, footerOnly)) {
     return;

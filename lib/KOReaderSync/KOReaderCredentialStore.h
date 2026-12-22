@@ -24,8 +24,6 @@ enum class KOReaderServerType : uint8_t {
   OTHER = 2,       // Compatible custom servers that accept CrossPoint-style extensions.
 };
 
-// Extra HTTP headers per profile (e.g. a Cloudflare Access service token).
-
 // One saved KoReader server credential set.
 struct KOReaderProfile {
   uint8_t serverType = 255;  // Legacy profiles infer protocol from the configured URL.

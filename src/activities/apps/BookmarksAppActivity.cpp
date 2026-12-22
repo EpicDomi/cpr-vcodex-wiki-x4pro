@@ -91,6 +91,14 @@ std::vector<std::string> getBookIdLoadOrder(const std::string& path, const std::
     }
   };
 
+  // Working out a book's id reads the book itself, which adds up over a whole
+  // library; a known id that is already content-based needs no second look.
+  if (!preferredBookId.empty() && !BookIdentity::isLegacyBookId(preferredBookId)) {
+    addId(preferredBookId);
+    addId("legacy:" + path);
+    return ids;
+  }
+
   const std::string resolvedBookId = BookIdentity::resolveStableBookId(path);
   if (!resolvedBookId.empty() && !BookIdentity::isLegacyBookId(resolvedBookId)) {
     addId(resolvedBookId);

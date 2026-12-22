@@ -84,8 +84,7 @@ inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
 // Build the font size setting dynamically: the options are the point sizes the
 // active family actually ships, so an SD family built at 10/12/14 offers three
 // sizes and a family built at 8..18 offers six. The selected point size persists
-// in SETTINGS.fontPointSize (saved/loaded manually in CrossPointSettings::
-// toJson/fromJson — the generic loop skips dynamic entries), while the ENUM
+// in SETTINGS.fontPointSize (saved and loaded by JsonSettingsIO), while the ENUM
 // contract shared with the web UI stays index-based.
 inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
   // Captured by copy so the indexes keep matching the option labels built here,
@@ -127,8 +126,7 @@ inline constexpr char DICTIONARY_SETTING_KEY[] = "dictionaryName";
 
 // Build the dictionary selection setting dynamically from the folders discovered
 // under /dictionaries. "None" plus one option per dictionary; the selected folder
-// name persists in SETTINGS.dictionaryName (saved/loaded manually in
-// CrossPointSettings::toJson/fromJson — the generic loop skips dynamic entries).
+// name persists in SETTINGS.dictionaryName (saved and loaded by JsonSettingsIO).
 inline SettingInfo buildDictionarySetting(const std::vector<DictionaryEntry>& dictionaries) {
   // Every listed folder name must fit the settings field whole: a name stored
   // cut short no longer names a folder, so its dictionary is never found.
@@ -141,7 +139,7 @@ inline SettingInfo buildDictionarySetting(const std::vector<DictionaryEntry>& di
 
   SettingInfo s;
   s.nameId = StrId::STR_DICTIONARY;
-  s.key = DICTIONARY_SETTING_KEY;  // web settings API; persisted by name, not by the generic loop
+  s.key = DICTIONARY_SETTING_KEY;  // web settings API; persisted by name
   s.type = SettingType::ENUM;
   s.enumStringValues.reserve(folderNames.size() + 1);
   s.enumStringValues.push_back(I18N.get(StrId::STR_NONE_OPT));
@@ -278,13 +276,6 @@ inline SettingInfo buildDoublePowerButtonSetting() {
         SETTINGS.doublePwrBtn = value < options.size() ? options[value].value : CrossPointSettings::IGNORE;
       },
       "doublePwrBtn", StrId::STR_CAT_CONTROLS);
-}
-
-inline std::vector<StrId> homeThemeValues() {
-  static constexpr StrId VALUES[] = {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED,
-                                     StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID};
-  const size_t count = UITheme::supportsCoverGrid() ? std::size(VALUES) : std::size(VALUES) - 1;
-  return {VALUES, VALUES + count};
 }
 
 using SettingVisitor = void (*)(void* context, SettingInfo& info);

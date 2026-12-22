@@ -88,7 +88,14 @@ void WikiSearch::listAll(const std::string& text, std::vector<WikiRow>& rows, st
   h.header = true;
   rows.push_back(h);
   hits.emplace_back();
+  const size_t before = rows.size();
   listMore(rows, hits);
+  if (best.empty() && rows.size() == before) {
+    WikiRow none;
+    none.label = tr(STR_WIKI_NO_MATCHES);
+    rows.assign(1, none);
+    hits.assign(1, xwa::Hit());
+  }
 }
 
 bool WikiSearch::listMore(std::vector<WikiRow>& rows, std::vector<xwa::Hit>& hits) {

@@ -315,7 +315,6 @@ void XtcReaderActivity::loop() {
                          heldMs >= ReaderUtils::SKIP_HOLD_MS;
   const int skipAmount = skipPages ? 10 : 1;
   RenderLock turnLock(*this);
-  const uint32_t previousPage = currentPage;
 
   if (prevTriggered) {
     READING_STATS.noteActivity();
@@ -521,24 +520,19 @@ void XtcReaderActivity::renderPage() {
     const xtc::XtcError streamResult = xtc->loadPageStreaming(
         currentPage,
         [&](const uint8_t* data, size_t size, size_t offset) {
-          for (size_t i = 0; i < size; i++) {
-            const size_t absoluteOffset = offset + i;
-            const uint16_t srcY = static_cast<uint16_t>(absoluteOffset / srcRowBytes);
-            if (srcY >= pageHeight) {
-              continue;
+          size_t srcY = offset / srcRowBytes;
+          size_t byteX = offset % srcRowBytes;
+          for (size_t i = 0; i < size && srcY < pageHeight; i++) {
+            // XTC: 0 = black, 1 = white. Most bytes are all white.
+            for (uint8_t black = static_cast<uint8_t>(~data[i]); black != 0;) {
+              const int bit = __builtin_clz(static_cast<unsigned>(black)) - 24;
+              black &= static_cast<uint8_t>(~(0x80 >> bit));
+              const size_t srcX = byteX * 8 + bit;
+              if (srcX < pageWidth) renderer.drawPixel(static_cast<int>(srcX), static_cast<int>(srcY), true);
             }
-            const uint16_t byteX = static_cast<uint16_t>(absoluteOffset % srcRowBytes);
-            const uint16_t baseX = static_cast<uint16_t>(byteX * 8);
-            const uint8_t packed = data[i];
-            for (uint8_t bit = 0; bit < 8; bit++) {
-              const uint16_t srcX = static_cast<uint16_t>(baseX + bit);
-              if (srcX >= pageWidth) {
-                break;
-              }
-              const bool isBlack = !((packed >> (7 - bit)) & 1);  // XTC: 0 = black, 1 = white
-              if (isBlack) {
-                renderer.drawPixel(srcX, srcY, true);
-              }
+            if (++byteX == srcRowBytes) {
+              byteX = 0;
+              ++srcY;
             }
           }
         },
@@ -560,15 +554,10 @@ void XtcReaderActivity::renderPage() {
     return;
   }
 
-  // Calculate buffer size for one page
-  // XTG (1-bit): Row-major, ((width+7)/8) * height bytes
-  // XTH (2-bit): Two bit planes, column-major, ((width * height + 7) / 8) * 2 bytes
-  size_t pageBufferSize;
-  if (bitDepth == 2) {
-    pageBufferSize = static_cast<size_t>(pageWidth) * ((static_cast<size_t>(pageHeight) + 7) / 8) * 2;
-  } else {
-    pageBufferSize = ((pageWidth + 7) / 8) * pageHeight;
-  }
+  // XTH (2-bit): two bit planes, column-major.
+  const size_t colBytes = (static_cast<size_t>(pageHeight) + 7) / 8;  // 100 for 800 rows
+  const size_t planeSize = static_cast<size_t>(pageWidth) * colBytes;
+  const size_t pageBufferSize = planeSize * 2;
 
   // Allocate page buffer
   uint8_t* pageBuffer = static_cast<uint8_t*>(malloc(pageBufferSize));
@@ -597,139 +586,81 @@ void XtcReaderActivity::renderPage() {
   // Clear screen first
   renderer.clearScreen();
 
-  // Copy page bitmap using GfxRenderer's drawPixel
-  // XTC/XTCH pages are pre-rendered with status bar included, so render full page
-  const uint16_t maxSrcY = pageHeight;
-
-  if (bitDepth == 2) {
-    // XTH 2-bit mode: Two bit planes, column-major order
-    // - Columns scanned right to left (x = width-1 down to 0)
-    // - 8 vertical pixels per byte (MSB = topmost pixel in group)
-    // - First plane: Bit1, Second plane: Bit2
-    // - Pixel value = (bit1 << 1) | bit2
-    // - Grayscale: 0=White, 1=Dark Grey, 2=Light Grey, 3=Black
-
-    const size_t planeSize = static_cast<size_t>(pageWidth) * ((static_cast<size_t>(pageHeight) + 7) / 8);
-    const uint8_t* plane1 = pageBuffer;              // Bit1 plane
-    const uint8_t* plane2 = pageBuffer + planeSize;  // Bit2 plane
-    const size_t colBytes = (pageHeight + 7) / 8;    // Bytes per column (100 for 800 height)
-
-    // Lambda to get pixel value at (x, y)
-    auto getPixelValue = [&](uint16_t x, uint16_t y) -> uint8_t {
-      const size_t colIndex = pageWidth - 1 - x;
-      const size_t byteInCol = y / 8;
-      const size_t bitInByte = 7 - (y % 8);
-      const size_t byteOffset = colIndex * colBytes + byteInCol;
-      const uint8_t bit1 = (plane1[byteOffset] >> bitInByte) & 1;
-      const uint8_t bit2 = (plane2[byteOffset] >> bitInByte) & 1;
-      return (bit1 << 1) | bit2;
-    };
-
-    // Optimized grayscale rendering without storeBwBuffer (saves 48KB peak memory)
-    // Flow: BW display → LSB/MSB passes → grayscale display → re-render BW for next frame
-
-    // Pass 1: BW buffer - draw all non-white pixels as black
-    for (uint16_t y = 0; y < pageHeight; y++) {
-      for (uint16_t x = 0; x < pageWidth; x++) {
-        if (getPixelValue(x, y) >= 1) {
-          renderer.drawPixel(x, y, true);
+  // - Columns run right to left (x = width-1 down to 0)
+  // - 8 vertical pixels per byte (MSB = topmost pixel in group)
+  // - Pixel value = (bit from plane 1 << 1) | bit from plane 2:
+  //   0 = White, 1 = Dark Grey, 2 = Light Grey, 3 = Black
+  // Whole bytes are tested at once, so white areas cost almost nothing.
+  const uint8_t* const plane1 = pageBuffer;
+  const uint8_t* const plane2 = pageBuffer + planeSize;
+  const auto drawWhere = [&](const auto selectPixels, const bool state) {
+    for (size_t column = 0; column < pageWidth; ++column) {
+      const uint8_t* const p1 = plane1 + column * colBytes;
+      const uint8_t* const p2 = plane2 + column * colBytes;
+      const int x = static_cast<int>(pageWidth - 1 - column);
+      for (size_t byte = 0; byte < colBytes; ++byte) {
+        for (uint8_t pixels = selectPixels(p1[byte], p2[byte]); pixels != 0;) {
+          const int bit = __builtin_clz(static_cast<unsigned>(pixels)) - 24;
+          pixels &= static_cast<uint8_t>(~(0x80 >> bit));
+          const int y = static_cast<int>(byte * 8) + bit;
+          if (y < pageHeight) renderer.drawPixel(x, y, state);
         }
       }
     }
+  };
+  const auto notWhite = [](const uint8_t bit1, const uint8_t bit2) { return static_cast<uint8_t>(bit1 | bit2); };
+  const auto darkGrey = [](const uint8_t bit1, const uint8_t bit2) { return static_cast<uint8_t>(~bit1 & bit2); };
+  const auto anyGrey = [](const uint8_t bit1, const uint8_t bit2) { return static_cast<uint8_t>(bit1 ^ bit2); };
 
-    // Base refresh. Periodic / forced / configured clean refreshes scrub via the
-    // normal path and then precondition the panel for the gray planes; the
-    // ordinary cadence displays the grayscale base directly.
-    HalDisplay::RefreshMode configuredRefreshMode = HalDisplay::FAST_REFRESH;
-    const bool hasConfiguredRefreshMode = ReaderUtils::getConfiguredReaderRefreshMode(configuredRefreshMode);
-    const bool cleanBase = forceFullRefresh || hasConfiguredRefreshMode || pagesUntilFullRefresh <= 1;
-    if (cleanBase) {
-      const auto mode = forceFullRefresh           ? HalDisplay::FULL_REFRESH
-                        : hasConfiguredRefreshMode ? configuredRefreshMode
-                                                   : HalDisplay::HALF_REFRESH;
-      renderer.displayBuffer(mode);
-      renderer.preconditionGrayscale();
-      pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
-    } else {
-      renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
-      pagesUntilFullRefresh--;
-    }
+  // Optimized grayscale rendering without storeBwBuffer (saves 48KB peak memory)
+  // Flow: BW display → LSB/MSB passes → grayscale display → re-render BW for next frame
 
-    // Pass 2: LSB buffer - mark DARK gray only (XTH value 1)
-    // In LUT: 0 bit = apply gray effect, 1 bit = untouched
-    renderer.clearScreen(0x00);
-    for (uint16_t y = 0; y < pageHeight; y++) {
-      for (uint16_t x = 0; x < pageWidth; x++) {
-        if (getPixelValue(x, y) == 1) {  // Dark grey only
-          renderer.drawPixel(x, y, false);
-        }
-      }
-    }
-    renderer.copyGrayscaleLsbBuffers();
+  // Pass 1: BW buffer - draw all non-white pixels as black
+  drawWhere(notWhite, true);
 
-    // Pass 3: MSB buffer - mark LIGHT AND DARK gray (XTH value 1 or 2)
-    // In LUT: 0 bit = apply gray effect, 1 bit = untouched
-    renderer.clearScreen(0x00);
-    for (uint16_t y = 0; y < pageHeight; y++) {
-      for (uint16_t x = 0; x < pageWidth; x++) {
-        const uint8_t pv = getPixelValue(x, y);
-        if (pv == 1 || pv == 2) {  // Dark grey or Light grey
-          renderer.drawPixel(x, y, false);
-        }
-      }
-    }
-    renderer.copyGrayscaleMsbBuffers();
-
-    // Display grayscale overlay
-    renderer.displayGrayBuffer();
-
-    // Pass 4: Re-render BW to framebuffer (restore for next frame, instead of restoreBwBuffer)
-    renderer.clearScreen();
-    for (uint16_t y = 0; y < pageHeight; y++) {
-      for (uint16_t x = 0; x < pageWidth; x++) {
-        if (getPixelValue(x, y) >= 1) {
-          renderer.drawPixel(x, y, true);
-        }
-      }
-    }
-
-    // Cleanup grayscale buffers with current frame buffer
-    renderer.cleanupGrayscaleWithFrameBuffer();
-
-    free(pageBuffer);
-
-    LOG_DBG("XTR", "Rendered page %lu/%lu (2-bit grayscale)", currentPage + 1, xtc->getPageCount());
-    return;
+  // Base refresh. Periodic / forced / configured clean refreshes scrub via the
+  // normal path and then precondition the panel for the gray planes; the
+  // ordinary cadence displays the grayscale base directly.
+  HalDisplay::RefreshMode configuredRefreshMode = HalDisplay::FAST_REFRESH;
+  const bool hasConfiguredRefreshMode = ReaderUtils::getConfiguredReaderRefreshMode(configuredRefreshMode);
+  const bool cleanBase = forceFullRefresh || hasConfiguredRefreshMode || pagesUntilFullRefresh <= 1;
+  if (cleanBase) {
+    const auto mode = forceFullRefresh           ? HalDisplay::FULL_REFRESH
+                      : hasConfiguredRefreshMode ? configuredRefreshMode
+                                                 : HalDisplay::HALF_REFRESH;
+    renderer.displayBuffer(mode);
+    renderer.preconditionGrayscale();
+    pagesUntilFullRefresh = SETTINGS.getRefreshFrequency();
   } else {
-    // 1-bit mode: 8 pixels per byte, MSB first
-    const size_t srcRowBytes = (pageWidth + 7) / 8;  // 60 bytes for 480 width
-
-    for (uint16_t srcY = 0; srcY < maxSrcY; srcY++) {
-      const size_t srcRowStart = srcY * srcRowBytes;
-
-      for (uint16_t srcX = 0; srcX < pageWidth; srcX++) {
-        // Read source pixel (MSB first, bit 7 = leftmost pixel)
-        const size_t srcByte = srcRowStart + srcX / 8;
-        const size_t srcBit = 7 - (srcX % 8);
-        const bool isBlack = !((pageBuffer[srcByte] >> srcBit) & 1);  // XTC: 0 = black, 1 = white
-
-        if (isBlack) {
-          renderer.drawPixel(srcX, srcY, true);
-        }
-      }
-    }
+    renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+    pagesUntilFullRefresh--;
   }
-  // White pixels are already cleared by clearScreen()
+
+  // Pass 2: LSB buffer - mark DARK gray only (XTH value 1)
+  // In LUT: 0 bit = apply gray effect, 1 bit = untouched
+  renderer.clearScreen(0x00);
+  drawWhere(darkGrey, false);
+  renderer.copyGrayscaleLsbBuffers();
+
+  // Pass 3: MSB buffer - mark LIGHT AND DARK gray (XTH value 1 or 2)
+  // In LUT: 0 bit = apply gray effect, 1 bit = untouched
+  renderer.clearScreen(0x00);
+  drawWhere(anyGrey, false);
+  renderer.copyGrayscaleMsbBuffers();
+
+  // Display grayscale overlay
+  renderer.displayGrayBuffer();
+
+  // Pass 4: Re-render BW to framebuffer (restore for next frame, instead of restoreBwBuffer)
+  renderer.clearScreen();
+  drawWhere(notWhite, true);
+
+  // Cleanup grayscale buffers with current frame buffer
+  renderer.cleanupGrayscaleWithFrameBuffer();
 
   free(pageBuffer);
 
-  // Optional CrossPoint status bar overlay on top of the pre-rendered page (upstream setting).
-  drawStatusBarOverlays();
-
-  // Display with the configured reader refresh policy
-  ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh, forceFullRefresh);
-
-  LOG_DBG("XTR", "Rendered page %lu/%lu (%u-bit)", currentPage + 1, xtc->getPageCount(), bitDepth);
+  LOG_DBG("XTR", "Rendered page %lu/%lu (2-bit grayscale)", currentPage + 1, xtc->getPageCount());
 }
 
 void XtcReaderActivity::saveProgress() const {
@@ -760,9 +691,7 @@ void XtcReaderActivity::loadProgress() {
   bool loadedFromLegacy = false;
   const std::string stableProgressPath = getStableProgressPath(stableBookId);
   const std::string legacyProgressPath = getLegacyProgressPath(*xtc);
-  const std::string progressPath = (!stableProgressPath.empty() && Storage.exists(stableProgressPath.c_str()))
-                                       ? stableProgressPath
-                                       : legacyProgressPath;
+  const std::string progressPath = ProgressFile::pathForReading(stableProgressPath, legacyProgressPath);
   if (progressPath == legacyProgressPath) {
     loadedFromLegacy = !stableProgressPath.empty() && Storage.exists(legacyProgressPath.c_str());
   }

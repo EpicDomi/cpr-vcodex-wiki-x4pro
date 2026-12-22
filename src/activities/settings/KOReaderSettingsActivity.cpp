@@ -218,7 +218,7 @@ void KOReaderSettingsActivity::buildScreen(UiScreen& screen) {
     } else if (i == ROW_SERVER_TYPE) {
       const auto type = KOREADER_STORE.getServerType();
       rowValues_[i] = type == KOReaderServerType::CROSSPOINT ? tr(STR_CROSSPOINT)
-                      : type == KOReaderServerType::KOSYNC   ? tr(STR_KOSYNC)
+                      : type == KOReaderServerType::KOSYNC   ? tr(STR_KOSYNC_SERVER)
                                                              : tr(STR_OTHER);
     } else if (i == ROW_DOCUMENT_MATCHING) {
       rowValues_[i] =

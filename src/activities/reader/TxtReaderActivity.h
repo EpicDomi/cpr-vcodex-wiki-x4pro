@@ -34,7 +34,9 @@ class TxtReaderActivity final : public Activity {
   int pagesUntilFullRefresh = 0;
 
   // Streaming text reader - stores file offsets for each page
-  std::vector<size_t> pageOffsets;  // File offset for start of each page
+  std::vector<uint32_t> pageOffsets;  // File offset for start of each page
+  // Markdown only: characters of the first line, as displayed, that the page before already showed.
+  std::vector<uint16_t> pageSkips;
   std::vector<TextLine> currentPageLines;
   int linesPerPage = 0;
   int viewportWidth = 0;
@@ -64,12 +66,28 @@ class TxtReaderActivity final : public Activity {
   void renderEndOfBook();
 
   void initializeReader();
-  bool loadPageAtOffset(size_t offset, std::vector<TextLine>& outLines, size_t& nextOffset);
+  struct PageStart {
+    uint32_t offset = 0;
+    uint16_t skip = 0;
+    bool operator<(const PageStart& other) const {
+      return offset != other.offset ? offset < other.offset : skip < other.skip;
+    }
+  };
+  PageStart pageStart(const int page) const {
+    return {pageOffsets[page], pageSkips.empty() ? uint16_t{0} : pageSkips[page]};
+  }
+  void addPage(const PageStart& start);
+  // The last page that starts at or before `position`.
+  int pageAt(const PageStart& position) const;
+  size_t fittingLength(const TextLine& line, size_t start, int maxWidth) const;
+  bool loadPageAtOffset(const PageStart& start, std::vector<TextLine>& outLines, PageStart& next);
+  bool offsetInOldIndex(int page, uint32_t& offset) const;
   void buildPageIndex();
   bool loadPageIndexCache();
   void savePageIndexCache() const;
   void saveProgress() const;
-  void loadProgress();
+  // False when the record only holds a page number and its text cannot be found.
+  bool readProgress(PageStart& position, int& page);
   bool skipPages(int amount);
   bool isAtEndOfBook() const { return initialized && currentPage >= totalPages; }
   void returnFromEndOfBook();

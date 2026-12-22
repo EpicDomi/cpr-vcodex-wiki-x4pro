@@ -75,7 +75,9 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "fork/PerfLogWriter.h"
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
 #include "network/CrossPointWebServer.h"
+#endif
 #include "network/KOReaderSyncRecovery.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "sync/SyncEngine.h"
@@ -107,6 +109,7 @@ SdCardFontSystem sdFontSystem;
 FontCacheManager fontCacheManager(renderer.getFontMap(), renderer.getSdCardFonts(), renderer.getTtfFonts());
 static unsigned long allowSleepAt = 0;
 
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
 // Debug hook: CMD:WIFI:<ssid>:<password> over serial joins WiFi and starts
 // the web server directly, bypassing on-device button navigation. Useful for
 // exercising the web server (e.g. reproducing network-related bugs) without
@@ -117,6 +120,7 @@ static unsigned long debugWifiStartedAt = 0;
 // hook gives up so the device can return to its normal sleep behavior.
 static constexpr unsigned long kWifiDebugConnectTimeoutMs = 30000;
 static std::unique_ptr<CrossPointWebServer> debugWebServer;
+#endif
 
 // Fonts: built-in reader families (Bookerly default, Noto Sans). 14 pt always;
 // the other sizes are left out of OMIT_FONTS builds.
@@ -641,8 +645,10 @@ void enterDeepSleep(bool fromTimeout = false) {
   // floor now so a later cold boot resumes from it.
   trustedtime::note();
 
-  // Stop Bluetooth before Sync On Sleep can start WiFi; a timeout skips the sync.
+  // Commit to sleeping before goToSleep() runs the outgoing activity's onExit():
+  // a WiFi activity would otherwise silentRestart() there and reboot instead.
   deepSleepInProgress = true;
+  // Stop Bluetooth before Sync On Sleep can start WiFi; a timeout skips the sync.
   const bool bluetoothStopped = bleturner::beforeSleep(2000);
   if (!bluetoothStopped) LOG_ERR("SLP", "Bluetooth did not stop; skipping network work on sleep");
   sleepJoinFailed = false;
@@ -658,9 +664,6 @@ void enterDeepSleep(bool fromTimeout = false) {
   // it visible until the first useful reader or home paint replaces it.
   APP_STATE.showBootScreen = false;
 
-  // Commit to sleeping before goToSleep() runs the outgoing activity's onExit():
-  // a WiFi activity would otherwise silentRestart() here and reboot instead.
-  deepSleepInProgress = true;
   activityManager.goToSleep(fromTimeout);
 
   // Persist only after the sleep screen has been rendered. Serializing state
@@ -1422,6 +1425,7 @@ void loop() {
   }
 #endif
 
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
   // Debug hook: poll WiFi connection state and start the web server once
   // joined, then pump handleClient() every loop tick.
   if (debugWifiConnecting) {
@@ -1454,6 +1458,10 @@ void loop() {
       if ((i & 0x3F) == 0x3F) yield();
     }
   }
+  const bool debugHookBusy = debugWifiConnecting || (debugWebServer && debugWebServer->isRunning());
+#else
+  constexpr bool debugHookBusy = false;
+#endif
 
   // Check for any user activity (button press or release) or active background work
   static unsigned long lastActivityTime = millis();
@@ -1461,8 +1469,7 @@ void loop() {
                          halTiltSensor.hadActivity() || remoteActed;
   if (userInput) lastInputTime = millis();
   idleDisplayWhileAwake();
-  if (userInput || activityManager.preventAutoSleep() || debugWifiConnecting ||
-      (debugWebServer && debugWebServer->isRunning())) {
+  if (userInput || activityManager.preventAutoSleep() || debugHookBusy) {
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
     if (gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity()) perflog::markInput();
@@ -1559,10 +1566,10 @@ void loop() {
     return;
   }
 
-  // Refresh screen when power button is short-pressed with FORCE_REFRESH setting.
   if (mappedInputManager.homeButtonAction() == HomeButtonAction::ToggleFrontlight) {
     toggleFrontlight();
   }
+  // Refresh screen when power button is short-pressed with FORCE_REFRESH setting.
   if (mappedInputManager.homeButtonAction() == HomeButtonAction::Refresh ||
       (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FORCE_REFRESH &&
        mappedInputManager.wasPowerSingleClick())) {

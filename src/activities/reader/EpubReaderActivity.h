@@ -177,16 +177,16 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   int currentPageLinkMarginLeft = 0;
   int currentPageLinkMarginTop = 0;
   struct SavedPosition {
-    int spineIndex;
-    int pageNumber;
+    int spineIndex = 0;
+    int pageNumber = 0;
+    int pageCount = 0;
+    std::optional<uint32_t> visibleTextOffset;
   };
   static constexpr int MAX_FOOTNOTE_DEPTH = 3;
   SavedPosition savedPositions[MAX_FOOTNOTE_DEPTH] = {};
   int footnoteDepth = 0;
-  // The back-stack outlives the reader (sleep, home) in links.bin so Back
-  // still returns to where a followed link was tapped.
-  void saveLinkStack() const;
-  void loadLinkStack();
+  // A forward turn went past the pages laid out so far; it may prove to be the chapter's end.
+  bool turnedPastBuiltPages = false;
 
   int lastSavedSpineIndex = -1;
   int lastSavedPage = -1;
@@ -286,7 +286,6 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   bool handleEndOfBookMenu();
   void clearEndOfBookOptionsIfNeeded();
   bool handleBackNavigation();
-  void openFootnotesFromPowerButton();
 
   // Toolbar reader menu (see Overlay above).
   bool usesToolbarMenu() const;
@@ -316,6 +315,8 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   // Footnote navigation
   void navigateToHref(const std::string& href, bool savePosition = false);
   void restoreSavedPosition();
+  // Back to `position`; the caller holds the render lock.
+  void showSavedPosition(const SavedPosition& position);
   // TOC entry under the current page (sub-chapters too); reads the cached section when released.
   int currentTocIndex() const;
 

@@ -13,6 +13,7 @@
 #include "FlashcardReviewActivity.h"
 #include "FlashcardSessionSummaryActivity.h"
 #include "MappedInputManager.h"
+#include "components/PathBand.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
@@ -35,44 +36,6 @@ bool hasCsvExtension(const std::string_view filename) {
   std::transform(extension.begin(), extension.end(), extension.begin(),
                  [](const unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
   return extension == ".csv";
-}
-
-void sortFileList(std::vector<std::string>& strs) {
-  std::sort(begin(strs), end(strs), [](const std::string& str1, const std::string& str2) {
-    const bool isDir1 = !str1.empty() && str1.back() == '/';
-    const bool isDir2 = !str2.empty() && str2.back() == '/';
-    if (isDir1 != isDir2) return isDir1;
-
-    const char* s1 = str1.c_str();
-    const char* s2 = str2.c_str();
-    while (*s1 && *s2) {
-      if (isdigit(*s1) && isdigit(*s2)) {
-        const char* start1 = s1;
-        const char* start2 = s2;
-        while (*s1 == '0') s1++;
-        while (*s2 == '0') s2++;
-        const char* num1 = s1;
-        const char* num2 = s2;
-        while (isdigit(*s1)) s1++;
-        while (isdigit(*s2)) s2++;
-        const int len1 = s1 - num1;
-        const int len2 = s2 - num2;
-        if (len1 != len2) return len1 < len2;
-        const int cmp = strncmp(num1, num2, len1);
-        if (cmp != 0) return cmp < 0;
-        const int leading1 = num1 - start1;
-        const int leading2 = num2 - start2;
-        if (leading1 != leading2) return leading1 < leading2;
-      } else {
-        const char c1 = static_cast<char>(tolower(*s1));
-        const char c2 = static_cast<char>(tolower(*s2));
-        if (c1 != c2) return c1 < c2;
-        ++s1;
-        ++s2;
-      }
-    }
-    return *s1 < *s2;
-  });
 }
 
 std::string getFileName(std::string filename) {
@@ -115,7 +78,7 @@ void FlashcardBrowserActivity::loadFiles() {
     file.close();
   }
   root.close();
-  sortFileList(files);
+  FsHelpers::sortFileList(files);
   rebuildRowItems();
 }
 
@@ -284,32 +247,7 @@ void FlashcardBrowserActivity::buildScreen(UiScreen& screen) {
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
-  // Current-path band at the bottom (separator on top, left-truncated path).
-  {
-    const int pathLineHeight = renderer.getLineHeight(SMALL_FONT_ID);
-    const fui::Rect band = screen.takeBottom(static_cast<int16_t>(pathLineHeight + metrics.verticalSpacing));
-    screen.target().fill(fui::Rect{band.x, band.y, band.width, 3}, fui::Paint::solid(fui::Color::Black));
-    const int pathY =
-        band.y + metrics.verticalSpacing / 2 + (band.height - metrics.verticalSpacing / 2 - pathLineHeight) / 2;
-    const int pathMaxWidth = band.width - metrics.contentSidePadding * 2;
-    const char* pathStr = basepath.c_str();
-    const char* pathDisplay = pathStr;
-    char leftTruncBuf[256];
-    if (renderer.getTextWidth(SMALL_FONT_ID, pathStr) > pathMaxWidth) {
-      const char ellipsis[] = "\xe2\x80\xa6";
-      const int ellipsisWidth = renderer.getTextWidth(SMALL_FONT_ID, ellipsis);
-      const int available = pathMaxWidth - ellipsisWidth;
-      const char* p = pathStr;
-      while (*p) {
-        if (renderer.getTextWidth(SMALL_FONT_ID, p) <= available) break;
-        ++p;
-        while (*p && (static_cast<unsigned char>(*p) & 0xC0) == 0x80) ++p;
-      }
-      snprintf(leftTruncBuf, sizeof(leftTruncBuf), "%s%s", ellipsis, p);
-      pathDisplay = leftTruncBuf;
-    }
-    renderer.drawText(SMALL_FONT_ID, band.x + metrics.contentSidePadding, pathY, pathDisplay);
-  }
+  pathBand(screen, renderer, basepath.c_str());
 
   if (files.empty()) {
     screen.centeredText(tr(STR_NO_FILES_FOUND), screen.theme().bodyText);

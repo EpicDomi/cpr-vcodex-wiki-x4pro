@@ -26,7 +26,7 @@ class WikiTableActivity final : public Activity {
 
  private:
   struct Cell {
-    int16_t x = 0, y = 0, w = 0, h = 0;  // in table coordinates
+    int32_t x = 0, y = 0, w = 0, h = 0;  // in table coordinates
     bool header = false;
     bool frame = true;  // false for the caption above the table
     uint32_t firstItem = 0, items = 0;
@@ -44,18 +44,19 @@ class WikiTableActivity final : public Activity {
   wiki::TextStyle style_;
   std::unique_ptr<wiki::Layout> layout_;
   std::vector<Cell> cells_;
-  // All cells' items and link areas, positioned in table coordinates.
+  // All cells' items and link areas, positioned from their cell's top left:
+  // a long table is taller than their 16-bit positions reach.
   std::vector<wiki::DrawItem> items_;
   std::vector<wiki::HitArea> areas_;
   std::string text_;
   std::map<uint32_t, wiki::Pixmap> pixmaps_;  // by item index, decoded when first seen
-  std::vector<int16_t> rowTops_;              // row boundaries, for scrolling by whole rows
-  std::vector<int16_t> colLefts_;
+  std::vector<int32_t> rowTops_;              // row boundaries, for scrolling by whole rows
+  std::vector<int32_t> colLefts_;
   int tableW_ = 0;
   int tableH_ = 0;
   int scrollX_ = 0;
   int scrollY_ = 0;
   int viewX_ = 0, viewY_ = 0, viewW_ = 0, viewH_ = 0;
   bool failed_ = false;
-  bool truncated_ = false;
+  bool tooBig_ = false;
 };

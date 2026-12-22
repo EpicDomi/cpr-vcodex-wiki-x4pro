@@ -15,13 +15,14 @@
 namespace fui = freeink::ui;
 
 namespace {
-constexpr const char* PAGE_LABEL = "Page ";
 constexpr unsigned long DELETE_BOOKMARK_HOLD_MS = 1000;
 }  // namespace
 
 std::string BookmarksActivity::getItemLabel(const int index) const {
   const auto& bookmark = bookmarks[index];
   char buffer[64];
+  char page[32];
+  snprintf(page, sizeof(page), tr(STR_PAGE_NUMBER_FORMAT), static_cast<int>(bookmark.pageNumber) + 1);
 
   if (bookmark.isTextHighlight) {
     snprintf(buffer, sizeof(buffer), "%d. %s", index + 1, tr(STR_TEXT_HIGHLIGHT_PREFIX));
@@ -38,15 +39,14 @@ std::string BookmarksActivity::getItemLabel(const int index) const {
     if (tocIndex != -1) {
       const auto tocItem = epub->getTocItem(tocIndex);
       snprintf(buffer, sizeof(buffer), "%d. ", index + 1);
-      return std::string(buffer) + tocItem.title + " - " + PAGE_LABEL + std::to_string(bookmark.pageNumber + 1);
+      return std::string(buffer) + tocItem.title + " - " + page;
     }
 
-    snprintf(buffer, sizeof(buffer), "%d. %s%d, %s%d", index + 1, tr(STR_SECTION_PREFIX), bookmark.spineIndex + 1,
-             PAGE_LABEL, bookmark.pageNumber + 1);
+    snprintf(buffer, sizeof(buffer), "%d. %s%d, %s", index + 1, tr(STR_SECTION_PREFIX), bookmark.spineIndex + 1, page);
     return buffer;
   }
 
-  snprintf(buffer, sizeof(buffer), "%d. %s%d", index + 1, PAGE_LABEL, bookmark.pageNumber + 1);
+  snprintf(buffer, sizeof(buffer), "%d. %s", index + 1, page);
   return buffer;
 }
 
@@ -92,7 +92,7 @@ void BookmarksActivity::provideRow(void* ctx, const uint16_t index, fui::ListIte
 }
 
 const char* BookmarksActivity::headerTitle() const {
-  return headerTitleText.empty() ? tr(STR_HIGHLIGHTS) : headerTitleText.c_str();
+  return headerTitleText.empty() ? tr(STR_PAGE_MARKS) : headerTitleText.c_str();
 }
 
 void BookmarksActivity::onEnter() {
@@ -169,7 +169,7 @@ void BookmarksActivity::confirmDeleteBookmark(const int index) {
   const auto bookmark = bookmarks[index];
   const std::string body = getItemLabel(index);
   startActivityForResult(
-      std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_HIGHLIGHT), body),
+      std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_DELETE_PAGE_MARK), body),
       [this, bookmark](const ActivityResult& result) {
         if (result.isCancelled) {
           requestUpdate();
@@ -221,7 +221,7 @@ void BookmarksActivity::buildScreen(UiScreen& screen) {
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
   if (bookmarks.empty()) {
-    screen.centeredText(tr(STR_NO_HIGHLIGHTS), screen.theme().bodyText);
+    screen.centeredText(tr(STR_NO_PAGE_MARKS), screen.theme().bodyText);
     return;
   }
 

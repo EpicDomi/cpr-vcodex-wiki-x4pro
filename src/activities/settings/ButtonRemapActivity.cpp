@@ -226,14 +226,13 @@ const char* ButtonRemapActivity::getRoleName(const uint8_t roleIndex) {
 }
 
 const char* ButtonRemapActivity::getHardwareName(const uint8_t buttonIndex) const {
-  static constexpr StrId standardNames[] = {StrId::STR_HW_BACK_LABEL, StrId::STR_HW_CONFIRM_LABEL,
-                                            StrId::STR_HW_LEFT_LABEL, StrId::STR_HW_RIGHT_LABEL};
+  static constexpr StrId names[] = {StrId::STR_HW_BACK_LABEL, StrId::STR_HW_CONFIRM_LABEL, StrId::STR_HW_LEFT_LABEL,
+                                    StrId::STR_HW_RIGHT_LABEL};
   const auto buttons = MappedInputManager::frontButtonsInPhysicalOrder();
-  const auto* names = standardNames;
   for (size_t i = 0; i < buttons.size(); ++i) {
     if (buttons[i] == buttonIndex) {
       return I18N.get(names[i]);
     }
   }
-  return "Unknown";
+  return "";
 }

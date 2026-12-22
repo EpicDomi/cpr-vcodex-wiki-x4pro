@@ -13,6 +13,15 @@
 #include "util/ButtonNavigator.h"
 
 struct Rect;
+struct ShortcutDefinition;
+
+// One shortcut row or icon on Home; definition is null for the Apps entry.
+struct HomeShortcutEntry {
+  const ShortcutDefinition* definition = nullptr;
+  bool isAppsHub = false;
+  std::string subtitle;    // some read the card, so not on every drawing
+  bool accessory = false;  // the daily goal tick
+};
 
 class HomeActivity final : public Activity {
   std::unique_ptr<CoverGridHomeUi> coverGridUi;
@@ -27,7 +36,6 @@ class HomeActivity final : public Activity {
   bool hasLibrarySlot() const { return hasOpdsServers; }
   HomeMenuItem slotItem() const { return hasOpdsServers ? HomeMenuItem::OPDS_BROWSER : HomeMenuItem::NONE; }
   bool hasContinueReading = false;
-  int continueReadingProgress = -1;
   bool coverRendered = false;      // Track if cover has been rendered once
   bool coverBufferStored = false;  // Track if cover buffer is stored
   uint8_t* coverBuffer = nullptr;  // HomeActivity's own buffer for cover image
@@ -54,6 +62,9 @@ class HomeActivity final : public Activity {
   std::string carouselCoverLoadAttemptPath;
   bool carouselFramesReady = false;
   std::vector<RecentBook> recentBooks;
+  // Built once per visit: Settings and Apps replace this screen, so the order
+  // cannot change while it is open.
+  std::vector<HomeShortcutEntry> homeEntries;
   // Menu entry to pre-select on entry (set by ActivityManager::goHome when
   // returning from a sub-screen) and whether the first paint should be a
   // HALF refresh (wake from sleep / home gesture) instead of the default.
@@ -65,8 +76,6 @@ class HomeActivity final : public Activity {
   void onReadingStatsOpen();
   void onSyncDayOpen();
   void onLibraryOpen();
-  void onSettingsOpen();
-  void onFileTransferOpen();
   void onOpdsBrowserOpen();
 
   int getMenuItemCount() const;
@@ -80,6 +89,7 @@ class HomeActivity final : public Activity {
   void invalidateResidentCarouselFrame();
   void invalidateCarouselFrameHash();
   void requestFreshHomeRender(bool immediate = false);
+  void refreshShortcutTexts();
   uint32_t getCachedCarouselFrameHash(int bookIndex);
   void scheduleCarouselCoverLoadIfNeeded();
   void loadRecentBooks(int maxBooks);
@@ -95,6 +105,7 @@ class HomeActivity final : public Activity {
   // Returns whether a cover-grid book's cover changed (made, or found missing).
   bool loadRecentCovers(int coverHeight);
   bool needsRecentCoverLoad(int coverHeight) const;
+  int homeThumbHeight() const;
   void fillCoverGridFromLibrary();
   void resolveGridCoverPaths();
   void loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect);

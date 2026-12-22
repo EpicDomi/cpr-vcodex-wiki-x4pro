@@ -2,11 +2,10 @@
 
 #include <ArduinoJson.h>
 #include <HalStorage.h>
-#include <NetworkUdp.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 
-#include <array>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -16,7 +15,6 @@ struct FileInfo {
   size_t size;
   bool isEpub;
   bool isDirectory;
-  bool completed;
 };
 
 class GfxRenderer;
@@ -74,18 +72,17 @@ class CrossPointWebServer {
   // Returning true drops the client: the upload aborts and its partial file is removed.
   void setUploadCancelCheck(std::function<bool()> check) { uploadCancelCheck = std::move(check); }
 
-  // Get the port number
-  uint16_t getPort() const { return port; }
-
  private:
   std::unique_ptr<WebServer> server = nullptr;
   std::unique_ptr<WebSocketsServer> wsServer = nullptr;
   bool running = false;
   bool apMode = false;  // true when running in AP mode, false for STA mode
   uint16_t port = 80;
-  uint16_t wsPort = 81;  // WebSocket port
-  NetworkUDP udp;
-  bool udpActive = false;
+  uint16_t wsPort = 81;      // WebSocket port
+  int discoverySocket = -1;  // UDP discovery, -1 when closed
+  void openDiscoverySocket();
+  void closeDiscoverySocket();
+  void answerDiscovery() const;
   std::function<bool()> uploadCancelCheck;
   bool dropUploadIfCancelled() const;
 
@@ -95,10 +92,11 @@ class CrossPointWebServer {
   void abortWsUpload(const char* tag);
 
   // File scanning
-  using FileVisitor = void (*)(const FileInfo& info, void* context);
-  void scanFiles(const char* path, FileVisitor visitor, void* context) const;
-  String formatFileSize(size_t bytes) const;
+  void scanFiles(const char* path, const std::function<void(FileInfo)>& callback) const;
   bool isEpubFile(const String& filename) const;
+
+  // Dispatches every route from one table, defined in the .cpp file.
+  class RouteHandler;
 
   // Request handlers
   void handleRoot() const;
@@ -160,15 +158,4 @@ class CrossPointWebServer {
   void handleGetOpdsServers() const;
   void handlePostOpdsServer();
   void handleDeleteOpdsServer();
-
-  // Missing or malformed JSON sends a 400 response and returns false.
-  bool readJsonBody(JsonDocument& out) const;
-  void sendJson(const JsonDocument& doc) const;
-
-  // An outbound transfer blocks the serving task for its whole duration, so
-  // the WebSocket server and discovery UDP cannot answer anyone until it
-  // finishes; their buffers are worth more as TLS headroom (4.4KB heap floor
-  // measured with them resident during a large transfer).
-  void suspendTransferServices();
-  void resumeTransferServices();
 };

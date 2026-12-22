@@ -46,6 +46,7 @@ class HalStorage {
     std::filesystem::rename(resolve(from), resolve(to));
     return true;
   }
+  bool replaceFile(const char* from, const char* to) { return rename(from, to); }
   bool openFileForWrite(const char*, const char* path, HalFile& file) {
     file.path = resolve(path);
     file.stream.open(file.path, std::ios::binary | std::ios::out | std::ios::trunc);

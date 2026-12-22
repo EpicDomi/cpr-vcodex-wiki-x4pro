@@ -5,7 +5,6 @@
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
-#include <Utf8.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -48,83 +47,11 @@ namespace {
 constexpr int hPaddingInSelection = 8;
 constexpr int cornerRadius = 6;
 constexpr int topHintButtonY = 345;
-constexpr int maxListValueWidth = 200;
 constexpr int mainMenuIconSize = 32;
-constexpr int listIconSize = 24;
 constexpr int mainMenuColumns = 2;
 constexpr int progressRowGap = 8;
 constexpr int progressBarHeight = 8;
 int coverWidth = 0;
-
-std::vector<int> allocateTabTextWidths(const std::vector<int>& desiredWidths, int textBudget) {
-  const int tabCount = static_cast<int>(desiredWidths.size());
-  std::vector<int> widths(tabCount, 0);
-  if (tabCount == 0 || textBudget <= 0) {
-    return widths;
-  }
-
-  std::vector<bool> fixed(tabCount, false);
-  int remainingBudget = textBudget;
-  int remainingCount = tabCount;
-  while (remainingCount > 0) {
-    const int fairWidth = std::max(0, remainingBudget / remainingCount);
-    bool fixedAny = false;
-    for (int i = 0; i < tabCount; ++i) {
-      if (!fixed[i] && desiredWidths[i] <= fairWidth) {
-        widths[i] = desiredWidths[i];
-        fixed[i] = true;
-        remainingBudget -= desiredWidths[i];
-        --remainingCount;
-        fixedAny = true;
-      }
-    }
-    if (!fixedAny) {
-      break;
-    }
-  }
-
-  if (remainingCount > 0) {
-    const int fairWidth = std::max(0, remainingBudget / remainingCount);
-    for (int i = 0; i < tabCount; ++i) {
-      if (!fixed[i]) {
-        widths[i] = fairWidth;
-      }
-    }
-  }
-  return widths;
-}
-
-std::string fitTabTextToWidth(const GfxRenderer& renderer, const int fontId, const char* text, const int maxWidth,
-                              const EpdFontFamily::Style style) {
-  if (!text || maxWidth <= 0) {
-    return {};
-  }
-  if (renderer.getTextWidth(fontId, text, style) <= maxWidth) {
-    return text;
-  }
-
-  std::vector<size_t> charEnds;
-  const auto* start = reinterpret_cast<const unsigned char*>(text);
-  const auto* cursor = start;
-  while (*cursor != '\0') {
-    utf8NextCodepoint(&cursor);
-    charEnds.push_back(static_cast<size_t>(cursor - start));
-  }
-
-  size_t low = 0;
-  size_t high = charEnds.size();
-  while (low < high) {
-    const size_t mid = low + (high - low + 1) / 2;
-    const std::string candidate(text, charEnds[mid - 1]);
-    if (renderer.getTextWidth(fontId, candidate.c_str(), style) <= maxWidth) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  return low == 0 ? std::string() : std::string(text, charEnds[low - 1]);
-}
 
 const uint8_t* iconForName(UIIcon icon, int size) {
   if (size == 24) {
@@ -187,58 +114,26 @@ const uint8_t* iconForName(UIIcon icon, int size) {
   return nullptr;
 }
 
-bool drawUiIcon(const GfxRenderer& renderer, const UIIcon icon, const int x, const int y, const int size) {
-  if (const uint8_t* iconBitmap = iconForName(icon, size); iconBitmap != nullptr) {
-    renderer.drawIcon(iconBitmap, x, y, size, size);
-    return true;
-  }
+}  // namespace
 
-  if (size > 24) {
-    if (const uint8_t* fallbackBitmap = iconForName(icon, 24); fallbackBitmap != nullptr) {
-      const int inset = (size - 24) / 2;
-      renderer.drawIcon(fallbackBitmap, x + inset, y + inset, 24, 24);
-      return true;
-    }
-  }
-
-  return false;
+LyraTheme::IconBitmap LyraTheme::iconBitmap(const UIIcon icon, const int size) {
+  if (const uint8_t* bits = iconForName(icon, size)) return {bits, size};
+  if (size > 24) return {iconForName(icon, 24), 24};
+  return {};
 }
 
-void drawCompletedListBadge(const GfxRenderer& renderer, const int x, const int y, const int size) {
-  const int safeSize = std::max(12, size);
-  const int strokeWidth = safeSize >= 16 ? 2 : 1;
-
-  renderer.fillRect(x, y, safeSize, safeSize, true);
-  renderer.drawRect(x, y, safeSize, safeSize, false);
-
-  const int leftX = x + safeSize * 3 / 16;
-  const int midX = x + safeSize * 7 / 16;
-  const int rightX = x + safeSize * 13 / 16;
-  const int leftY = y + safeSize * 9 / 16;
-  const int midY = y + safeSize * 12 / 16;
-  const int rightY = y + safeSize * 4 / 16;
-
-  renderer.drawLine(leftX, leftY, midX, midY, strokeWidth, false);
-  renderer.drawLine(midX, midY, rightX, rightY, strokeWidth, false);
+uint8_t LyraTheme::bookProgressPercent(const RecentBook& book) {
+  const ReadingBookStats* stats = READING_STATS.findBook(book.bookId, book.path);
+  return stats ? std::min<uint8_t>(stats->lastProgressPercent, 100) : 0;
 }
 
-const ReadingBookStats* getRecentBookStats(const RecentBook& recentBook) {
-  if (!recentBook.bookId.empty()) {
-    if (const ReadingBookStats* stats = READING_STATS.findBook(recentBook.bookId)) {
-      return stats;
-    }
-  }
-  return READING_STATS.findBook(recentBook.path);
-}
-
-void drawLyraProgressBar(GfxRenderer& renderer, const Rect& rect, const uint8_t progressPercent) {
+void LyraTheme::drawMiniProgressBar(GfxRenderer& renderer, const Rect& rect, const uint8_t progressPercent) {
   renderer.drawRect(rect.x, rect.y, rect.width, rect.height, true);
   const int fillWidth = std::max(0, (rect.width - 4) * std::min<int>(progressPercent, 100) / 100);
   if (fillWidth > 0) {
     renderer.fillRect(rect.x + 2, rect.y + 2, fillWidth, std::max(0, rect.height - 4), true);
   }
 }
-}  // namespace
 
 void LyraTheme::fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage) const {
   const bool charging = gpio.isUsbConnected();
@@ -279,170 +174,6 @@ void LyraTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char
   }
 
   renderer.drawLine(rect.x, rect.y + rect.height - 1, rect.x + rect.width - 1, rect.y + rect.height - 1, true);
-}
-
-void LyraTheme::drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                           bool selected) const {
-  const int tabCount = static_cast<int>(tabs.size());
-  if (tabCount == 0) {
-    return;
-  }
-
-  std::vector<int> fontIds;
-  std::vector<int> desiredWidths;
-  fontIds.reserve(tabCount);
-  desiredWidths.reserve(tabCount);
-
-  for (const auto& tab : tabs) {
-    const int fontId = tab.compact ? SMALL_FONT_ID : UI_10_FONT_ID;
-    fontIds.push_back(fontId);
-    desiredWidths.push_back(renderer.getTextWidth(fontId, tab.label, EpdFontFamily::REGULAR));
-  }
-
-  const int availableWidth = std::max(0, rect.width - LyraMetrics::values.contentSidePadding * 2);
-  const int totalGapWidth = LyraMetrics::values.tabSpacing * std::max(0, tabCount - 1);
-  const int totalPaddingWidth = 2 * hPaddingInSelection * tabCount;
-  const std::vector<int> textWidths =
-      allocateTabTextWidths(desiredWidths, availableWidth - totalGapWidth - totalPaddingWidth);
-
-  int currentX = rect.x + LyraMetrics::values.contentSidePadding;
-
-  if (selected) {
-    renderer.fillRectDither(rect.x, rect.y, rect.width, rect.height, Color::LightGray);
-  }
-
-  for (int i = 0; i < tabCount; ++i) {
-    const auto& tab = tabs[i];
-    const int fontId = fontIds[i];
-    const std::string label =
-        textWidths[i] > 0 ? fitTabTextToWidth(renderer, fontId, tab.label, textWidths[i], EpdFontFamily::REGULAR)
-                          : std::string();
-    const int textWidth = label.empty() ? 0 : renderer.getTextWidth(fontId, label.c_str(), EpdFontFamily::REGULAR);
-
-    if (tab.selected) {
-      if (selected) {
-        renderer.fillRoundedRect(currentX, rect.y + 1, textWidth + 2 * hPaddingInSelection, rect.height - 4,
-                                 cornerRadius, Color::Black);
-      } else {
-        renderer.fillRectDither(currentX, rect.y, textWidth + 2 * hPaddingInSelection, rect.height - 3,
-                                Color::LightGray);
-        renderer.drawLine(currentX, rect.y + rect.height - 3, currentX + textWidth + 2 * hPaddingInSelection,
-                          rect.y + rect.height - 3, 2, true);
-      }
-    }
-
-    if (!label.empty()) {
-      renderer.drawText(fontId, currentX + hPaddingInSelection, rect.y + (tab.compact ? 8 : 6), label.c_str(),
-                        !(tab.selected && selected), EpdFontFamily::REGULAR);
-    }
-
-    currentX += textWidth + 2 * hPaddingInSelection;
-    if (i < tabCount - 1) {
-      currentX += LyraMetrics::values.tabSpacing;
-    }
-  }
-
-  renderer.drawLine(rect.x, rect.y + rect.height - 1, rect.x + rect.width - 1, rect.y + rect.height - 1, true);
-}
-
-void LyraTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                         const std::function<std::string(int index)>& rowTitle,
-                         const std::function<std::string(int index)>& rowSubtitle,
-                         const std::function<UIIcon(int index)>& rowIcon,
-                         const std::function<std::string(int index)>& rowValue, bool highlightValue,
-                         const std::function<bool(int index)>& rowCompleted) const {
-  int rowHeight =
-      (rowSubtitle != nullptr) ? LyraMetrics::values.listWithSubtitleRowHeight : LyraMetrics::values.listRowHeight;
-  int pageItems = rect.height / rowHeight;
-
-  const int totalPages = (itemCount + pageItems - 1) / pageItems;
-  if (totalPages > 1) {
-    const int scrollAreaHeight = rect.height;
-
-    // Draw scroll bar
-    const int scrollBarHeight = (scrollAreaHeight * pageItems) / itemCount;
-    const int currentPage = selectedIndex / pageItems;
-    const int scrollBarY = rect.y + ((scrollAreaHeight - scrollBarHeight) * currentPage) / (totalPages - 1);
-    const int scrollBarX = rect.x + rect.width - LyraMetrics::values.scrollBarRightOffset;
-    renderer.drawLine(scrollBarX, rect.y, scrollBarX, rect.y + scrollAreaHeight, true);
-    renderer.fillRect(scrollBarX - LyraMetrics::values.scrollBarWidth, scrollBarY, LyraMetrics::values.scrollBarWidth,
-                      scrollBarHeight, true);
-  }
-
-  // Draw selection
-  int contentWidth =
-      rect.width -
-      (totalPages > 1 ? (LyraMetrics::values.scrollBarWidth + LyraMetrics::values.scrollBarRightOffset) : 1);
-  if (selectedIndex >= 0) {
-    renderer.fillRoundedRect(LyraMetrics::values.contentSidePadding, rect.y + selectedIndex % pageItems * rowHeight,
-                             contentWidth - LyraMetrics::values.contentSidePadding * 2, rowHeight, cornerRadius,
-                             Color::LightGray);
-  }
-
-  int textX = rect.x + LyraMetrics::values.contentSidePadding + hPaddingInSelection;
-  int textWidth = contentWidth - LyraMetrics::values.contentSidePadding * 2 - hPaddingInSelection * 2;
-  int iconSize;
-  if (rowIcon != nullptr) {
-    iconSize = (rowSubtitle != nullptr) ? mainMenuIconSize : listIconSize;
-    textX += iconSize + hPaddingInSelection;
-    textWidth -= iconSize + hPaddingInSelection;
-  }
-
-  // Draw all items
-  const auto pageStartIndex = selectedIndex / pageItems * pageItems;
-  int iconY = (rowSubtitle != nullptr) ? 16 : 10;
-  for (int i = pageStartIndex; i < itemCount && i < pageStartIndex + pageItems; i++) {
-    const int itemY = rect.y + (i % pageItems) * rowHeight;
-    int rowTextWidth = textWidth;
-
-    // Draw name
-    int valueWidth = 0;
-    std::string valueText = "";
-    if (rowValue != nullptr) {
-      valueText = rowValue(i);
-      valueText = renderer.truncatedText(UI_10_FONT_ID, valueText.c_str(), maxListValueWidth);
-      valueWidth = renderer.getTextWidth(UI_10_FONT_ID, valueText.c_str()) + hPaddingInSelection;
-      rowTextWidth -= valueWidth;
-    }
-
-    auto itemName = rowTitle(i);
-    auto item = renderer.truncatedText(UI_10_FONT_ID, itemName.c_str(), rowTextWidth);
-    renderer.drawText(UI_10_FONT_ID, textX, itemY + 7, item.c_str(), true);
-
-    if (rowIcon != nullptr) {
-      const int iconBaseX = rect.x + LyraMetrics::values.contentSidePadding + hPaddingInSelection;
-      const int iconBaseY = itemY + iconY;
-
-      if (rowCompleted != nullptr && rowCompleted(i)) {
-        const int badgeSize = iconSize >= 32 ? 18 : 14;
-        const int badgeX = iconBaseX + std::max(0, (iconSize - badgeSize) / 2);
-        const int badgeY = iconBaseY + std::max(0, (iconSize - badgeSize) / 2);
-        drawCompletedListBadge(renderer, badgeX, badgeY, badgeSize);
-      } else {
-        UIIcon icon = rowIcon(i);
-        (void)drawUiIcon(renderer, icon, iconBaseX, iconBaseY, iconSize);
-      }
-    }
-
-    if (rowSubtitle != nullptr) {
-      // Draw subtitle
-      std::string subtitleText = rowSubtitle(i);
-      auto subtitle = renderer.truncatedText(SMALL_FONT_ID, subtitleText.c_str(), rowTextWidth);
-      renderer.drawText(SMALL_FONT_ID, textX, itemY + 30, subtitle.c_str(), true);
-    }
-
-    // Draw value
-    if (!valueText.empty()) {
-      if (i == selectedIndex && highlightValue) {
-        renderer.fillRoundedRect(
-            contentWidth - LyraMetrics::values.contentSidePadding - hPaddingInSelection - valueWidth, itemY,
-            valueWidth + hPaddingInSelection, rowHeight, cornerRadius, Color::Black);
-      }
-
-      renderer.drawText(UI_10_FONT_ID, rect.x + contentWidth - LyraMetrics::values.contentSidePadding - valueWidth,
-                        itemY + 6, valueText.c_str(), !(i == selectedIndex && highlightValue));
-    }
-  }
 }
 
 void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const char* btn2, const char* btn3,
@@ -558,9 +289,9 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
   // Draw cover image as background if available (inside the box)
   // Only load from SD on first render, then use stored buffer
   if (hasContinueReading) {
-    RecentBook book = recentBooks[0];
+    const RecentBook& book = recentBooks[0];
     if (!coverRendered) {
-      std::string coverPath = book.coverBmpPath;
+      const std::string& coverPath = book.coverBmpPath;
       bool hasCover = true;
       int tileX = rect.x + LyraMetrics::values.contentSidePadding;
       if (coverPath.empty()) {
@@ -583,8 +314,11 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
             hasCover = false;
           }
           file.close();
+        } else {
+          hasCover = false;
         }
       }
+      if (!hasCover) coverWidth = LyraMetrics::values.homeCoverHeight * 0.6;
 
       // Draw either way
       renderer.drawRect(tileX + hPaddingInSelection, tileY + hPaddingInSelection, coverWidth,
@@ -617,7 +351,7 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
                                hPaddingInSelection, cornerRadius, false, false, true, true, Color::LightGray);
     }
 
-    const ReadingBookStats* stats = getRecentBookStats(book);
+    const ReadingBookStats* stats = READING_STATS.findBook(book.bookId, book.path);
     const uint8_t progressPercent =
         stats != nullptr ? (stats->completed ? 100 : std::min<uint8_t>(stats->lastProgressPercent, 100)) : 0;
     const std::string progressText = std::to_string(progressPercent) + "%";
@@ -654,7 +388,7 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
     const int progressTextWidth = renderer.getTextWidth(SMALL_FONT_ID, progressText.c_str(), EpdFontFamily::BOLD);
     const int progressBarWidth = std::max(24, textWidth - progressTextWidth - progressRowGap);
     const int progressBarY = currentY + std::max(0, (smallLineHeight - progressBarHeight) / 2);
-    drawLyraProgressBar(renderer, Rect{textX, progressBarY, progressBarWidth, progressBarHeight}, progressPercent);
+    drawMiniProgressBar(renderer, Rect{textX, progressBarY, progressBarWidth, progressBarHeight}, progressPercent);
     renderer.drawText(SMALL_FONT_ID, textX + progressBarWidth + progressRowGap, currentY, progressText.c_str(), true,
                       EpdFontFamily::BOLD);
 
@@ -702,9 +436,11 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
 
     if (rowIcon != nullptr) {
-      UIIcon icon = rowIcon(i);
-      const int iconY = tileRect.y + (tileRect.height - mainMenuIconSize) / 2 + 1;
-      if (drawUiIcon(renderer, icon, textX, iconY, mainMenuIconSize)) {
+      const IconBitmap icon = iconBitmap(rowIcon(i), mainMenuIconSize);
+      if (icon.bits) {
+        const int inset = (mainMenuIconSize - icon.size) / 2;
+        const int iconY = tileRect.y + (tileRect.height - mainMenuIconSize) / 2 + 1;
+        renderer.drawIcon(icon.bits, textX + inset, iconY + inset, icon.size, icon.size);
         textX += mainMenuIconSize + hPaddingInSelection + 2;
       }
     }
@@ -734,57 +470,5 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
       const int textY = tileRect.y + (rowHeight - titleLineHeight) / 2;
       renderer.drawText(UI_12_FONT_ID, textX, textY, label, true);
     }
-  }
-}
-
-void LyraTheme::drawKeyboardKey(const GfxRenderer& renderer, Rect rect, const char* label, const bool isSelected,
-                                const char* secondaryLabel, const KeyboardKeyType keyType,
-                                const bool inactiveSelection) const {
-  if (isSelected) {
-    if (inactiveSelection) {
-      renderer.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, cornerRadius, Color::LightGray);
-    } else if (keyType == KeyboardKeyType::Disabled) {
-      renderer.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, cornerRadius, Color::LightGray);
-    } else {
-      renderer.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, cornerRadius, Color::Black);
-    }
-  } else if (keyType == KeyboardKeyType::Shift || keyType == KeyboardKeyType::Mode || keyType == KeyboardKeyType::Del ||
-             keyType == KeyboardKeyType::Space || keyType == KeyboardKeyType::Ok ||
-             keyType == KeyboardKeyType::Disabled) {
-    renderer.drawRoundedRect(rect.x, rect.y, rect.width, rect.height, 1, cornerRadius, true);
-  }
-
-  const bool invert = isSelected && !inactiveSelection;
-
-  if (keyType == KeyboardKeyType::Space) {
-    const int lineHalfWidth = rect.width * 3 / 10;
-    const int centerX = rect.x + rect.width / 2;
-    const int lineY = rect.y + rect.height / 2 + 3;
-    renderer.drawLine(centerX - lineHalfWidth, lineY, centerX + lineHalfWidth, lineY, 3, !invert);
-    return;
-  }
-
-  if (keyType == KeyboardKeyType::Del) {
-    const int centerX = rect.x + rect.width / 2;
-    const int centerY = rect.y + rect.height / 2;
-    const int arrowLen = rect.width / 4;
-    const int arrowHead = arrowLen / 2;
-    renderer.drawLine(centerX - arrowLen / 2, centerY, centerX + arrowLen / 2, centerY, 3, !invert);
-    renderer.drawLine(centerX - arrowLen / 2, centerY, centerX - arrowLen / 2 + arrowHead, centerY - arrowHead, 3,
-                      !invert);
-    renderer.drawLine(centerX - arrowLen / 2, centerY, centerX - arrowLen / 2 + arrowHead, centerY + arrowHead, 3,
-                      !invert);
-    return;
-  }
-
-  const bool hasSecondary = secondaryLabel != nullptr && secondaryLabel[0] != '\0';
-  const int textWidth = renderer.getTextWidth(UI_12_FONT_ID, label);
-  const int textX = rect.x + (rect.width - textWidth) / 2;
-  const int textY = rect.y + (rect.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
-  renderer.drawText(UI_12_FONT_ID, textX, textY, label, !invert);
-
-  if (hasSecondary) {
-    const int secWidth = renderer.getTextWidth(SMALL_FONT_ID, secondaryLabel);
-    renderer.drawText(SMALL_FONT_ID, rect.x + rect.width - secWidth - 1, rect.y, secondaryLabel, !invert);
   }
 }

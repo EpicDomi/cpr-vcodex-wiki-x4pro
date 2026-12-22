@@ -1235,13 +1235,13 @@ void GfxRenderer::fillRectDither(const int x, const int y, const int width, cons
       fillRectImpl<Color::LightGray>(x, y, width, height, mode);
       break;
     case Color::MediumGray:
-      fillRectImpl<Color::MediumGray>(x, y, width, height);
+      fillRectImpl<Color::MediumGray>(x, y, width, height, mode);
       break;
     case Color::DarkGray:
       fillRectImpl<Color::DarkGray>(x, y, width, height, mode);
       break;
     case Color::ExtraDarkGray:
-      fillRectImpl<Color::ExtraDarkGray>(x, y, width, height);
+      fillRectImpl<Color::ExtraDarkGray>(x, y, width, height, mode);
       break;
   }
 }
@@ -1435,7 +1435,7 @@ void GfxRenderer::maskRoundedRectOutsideCorners(const int x, const int y, const 
     for (int dx = 0; dx < radius; dx++) {
       const int tx = rr - dx;
       const int ty = rr - dy;
-      if (tx * tx + ty <= rr2) {
+      if (tx * tx + ty * ty <= rr2) {
         continue;
       }
 

@@ -5,6 +5,7 @@
 #include <ImageOpsConfig.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <MemoryBudget.h>
 #include <Serialization.h>
 
 #include <algorithm>
@@ -216,7 +217,8 @@ bool loadPxcSlot(uint64_t cacheHash, HalFile& cacheFile, uint16_t cachedWidth, u
   }
   for (size_t i = 0; i < chunkCount; i++) {
     const size_t want = remaining < PXC_CHUNK_SIZE ? remaining : PXC_CHUNK_SIZE;
-    if (ESP.getFreeHeap() < remaining + PXC_HEAP_RESERVE || ESP.getMaxAllocHeap() < want + PXC_MAX_ALLOC_RESERVE) {
+    if (MemoryBudget::freeHeap() < remaining + PXC_HEAP_RESERVE ||
+        MemoryBudget::maxAllocHeap() < want + PXC_MAX_ALLOC_RESERVE) {
       releasePxcSlot();
       return false;
     }
@@ -473,7 +475,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
   HalFile file;
   if (!Storage.openFileForRead("IMG", imagePath, file)) {
     LOG_ERR("IMG", "Image file not found: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }
@@ -482,7 +484,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
 
   if (fileSize == 0) {
     LOG_ERR("IMG", "Image file is empty: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }
@@ -504,7 +506,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
   ImageToFramebufferDecoder* decoder = ImageDecoderFactory::getDecoder(imagePath);
   if (!decoder) {
     LOG_ERR("IMG", "No decoder found for image: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }
@@ -514,7 +516,7 @@ void ImageBlock::render(GfxRenderer& renderer, const int x, const int y) {
   bool success = decoder->decodeToFramebuffer(imagePath, renderer, config);
   if (!success) {
     LOG_ERR("IMG", "Failed to decode image: %s", imagePath.c_str());
-    renderFailed = true;
+    rememberImageFailure(imagePath);
     renderPlaceholder(renderer, x, y);
     return;
   }

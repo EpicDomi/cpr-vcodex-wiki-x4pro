@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HalStorage.h>
+#include <I18n.h>
 #include <Logging.h>
 #include <MemoryBudget.h>
 
@@ -62,7 +63,7 @@ bool hasFlashcardAllocationHeadroom(const char* stage, const size_t bytes) {
 }
 
 void setDeckTooLargeError(std::string* error) {
-  if (error) *error = "Deck too large for device memory";
+  if (error) *error = tr(STR_FLASHCARDS_TOO_LARGE);
 }
 
 std::string trimAscii(const std::string& value) {
@@ -225,7 +226,7 @@ bool parseCsvRows(HalFile& file, RowCallback&& callback, std::string* error, boo
 
   auto pushField = [&]() {
     if (currentRow.size() >= MAX_FLASHCARD_COLUMNS) {
-      if (error) *error = "Flashcard row has too many columns";
+      if (error) *error = tr(STR_FLASHCARDS_ROW_TOO_LONG);
       aborted = true;
       return;
     }
@@ -253,12 +254,19 @@ bool parseCsvRows(HalFile& file, RowCallback&& callback, std::string* error, boo
 
   auto appendChar = [&](const char value) {
     if (currentField.size() >= MAX_FLASHCARD_FIELD_BYTES) {
-      if (error) *error = "Flashcard field is too large";
+      if (error) *error = tr(STR_FLASHCARDS_ROW_TOO_LONG);
       aborted = true;
       return;
     }
     currentField.push_back(value);
   };
+
+  // Spreadsheets save CSV with a byte order mark, which would hide a header in
+  // the first column.
+  uint8_t bom[3] = {};
+  if (file.read(bom, sizeof(bom)) != sizeof(bom) || bom[0] != 0xEF || bom[1] != 0xBB || bom[2] != 0xBF) {
+    file.seek(0);
+  }
 
   while (bufferedChar >= 0 || file.available()) {
     if (aborted || (stopRequested && *stopRequested)) {
@@ -330,8 +338,6 @@ int getConfiguredSessionLimit() {
       return 0;
   }
 }
-
-bool isScheduledMode() { return SETTINGS.flashcardStudyMode == CrossPointSettings::FLASHCARD_STUDY_SCHEDULED; }
 
 bool isDueMode() { return SETTINGS.flashcardStudyMode == CrossPointSettings::FLASHCARD_STUDY_DUE; }
 
@@ -570,13 +576,13 @@ bool FlashcardsStore::loadDeck(const std::string& path, FlashcardDeck& deck, std
   deck = {};
   const std::string normalizedPath = BookIdentity::normalizePath(path);
   if (normalizedPath.empty() || !Storage.exists(normalizedPath.c_str())) {
-    if (error) *error = "Deck file not found";
+    if (error) *error = tr(STR_FLASHCARDS_OPEN_FAILED);
     return false;
   }
 
   HalFile file;
   if (!Storage.openFileForRead("FCS", normalizedPath, file)) {
-    if (error) *error = "Could not open deck";
+    if (error) *error = tr(STR_FLASHCARDS_OPEN_FAILED);
     return false;
   }
 
@@ -695,17 +701,17 @@ bool FlashcardsStore::loadDeck(const std::string& path, FlashcardDeck& deck, std
   }
 
   if (!parsedAnyRow) {
-    if (error) *error = "Deck is empty";
+    if (error) *error = tr(STR_FLASHCARDS_NO_CARDS);
     return false;
   }
 
   if (invalidColumns) {
-    if (error) *error = "Deck needs front and back columns";
+    if (error) *error = tr(STR_FLASHCARDS_NEED_COLUMNS);
     return false;
   }
 
   if (deck.cards.empty()) {
-    if (error) *error = "No valid cards found";
+    if (error) *error = tr(STR_FLASHCARDS_NO_CARDS);
     return false;
   }
 
@@ -716,13 +722,13 @@ bool FlashcardsStore::loadDeckCard(const FlashcardDeck& deck, const int cardInde
                                    std::string* error) const {
   card = {};
   if (cardIndex < 0 || cardIndex >= static_cast<int>(deck.cards.size())) {
-    if (error) *error = "Card not found";
+    if (error) *error = tr(STR_FLASHCARDS_NO_CARDS);
     return false;
   }
 
   HalFile file;
   if (!Storage.openFileForRead("FCS", deck.path, file)) {
-    if (error) *error = "Could not open deck";
+    if (error) *error = tr(STR_FLASHCARDS_OPEN_FAILED);
     return false;
   }
 
@@ -804,12 +810,12 @@ bool FlashcardsStore::loadDeckCard(const FlashcardDeck& deck, const int cardInde
   }
   if (invalidColumns) {
     card = {};
-    if (error) *error = "Deck needs front and back columns";
+    if (error) *error = tr(STR_FLASHCARDS_NEED_COLUMNS);
     return false;
   }
   if (!found) {
     card = {};
-    if (error) *error = "Card not found";
+    if (error) *error = tr(STR_FLASHCARDS_NO_CARDS);
     return false;
   }
   return true;

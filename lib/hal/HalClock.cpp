@@ -14,38 +14,18 @@ HalClock halClock;  // Singleton instance
 namespace {
 constexpr time_t VALID_UTC_EPOCH = static_cast<time_t>(1704067200UL);  // 2024-01-01 UTC
 
-class ScopedTimezone {
- public:
-  explicit ScopedTimezone(const char* tz) {
-    const char* current = getenv("TZ");
-    if (current) {
-      hadPrevious = true;
-      strncpy(previous, current, sizeof(previous) - 1);
-      previous[sizeof(previous) - 1] = '\0';
-    }
-    setenv("TZ", tz, 1);
-    tzset();
-  }
-
-  ~ScopedTimezone() {
-    if (hadPrevious) {
-      setenv("TZ", previous, 1);
-    } else {
-      unsetenv("TZ");
-    }
-    tzset();
-  }
-
- private:
-  char previous[96] = {};
-  bool hadPrevious = false;
-};
-
+// Seconds since 1970 for a UTC calendar time. Plain arithmetic: mktime() works in
+// the TZ of the environment, and switching that to UTC and back here would let
+// the other task format a local time in UTC.
 time_t utcTmToEpoch(const struct tm& utc) {
-  struct tm copy = utc;
-  copy.tm_isdst = 0;
-  ScopedTimezone timezone("UTC0");
-  return mktime(&copy);
+  const int month = utc.tm_mon + 1;
+  const int year = utc.tm_year + 1900 - (month <= 2 ? 1 : 0);
+  const int era = year / 400;
+  const int yearOfEra = year - era * 400;
+  const int dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + utc.tm_mday - 1;
+  const int dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
+  const time_t days = static_cast<time_t>(era) * 146097 + dayOfEra - 719468;
+  return days * 86400 + utc.tm_hour * 3600 + utc.tm_min * 60 + utc.tm_sec;
 }
 
 bool isValidEpoch(const time_t epoch) { return epoch >= VALID_UTC_EPOCH; }
@@ -208,7 +188,11 @@ bool HalClock::writeUtcTm(const struct tm& utc) {
 }
 
 void HalClock::setTimezone(const char* posixTz) {
-  setenv("TZ", posixTz && posixTz[0] != '\0' ? posixTz : "UTC0", 1);
+  const char* const wanted = posixTz && posixTz[0] != '\0' ? posixTz : "UTC0";
+  // Called before nearly every date that is drawn: do nothing when it is already set.
+  const char* const current = getenv("TZ");
+  if (current && strcmp(current, wanted) == 0) return;
+  setenv("TZ", wanted, 1);
   tzset();
 }
 

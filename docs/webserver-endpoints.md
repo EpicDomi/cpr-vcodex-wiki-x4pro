@@ -1,7 +1,7 @@
 # Webserver Endpoints
 
 This document describes the HTTP, WebSocket, WebDAV, and discovery endpoints
-available while CrossPoint Reader is in File Transfer or Calibre Wireless mode.
+available while the reader is in File Transfer or Calibre Wireless mode.
 
 - HTTP server: port 80
 - WebSocket upload server: port 81
@@ -19,6 +19,7 @@ the IP address shown on the device screen.
 | `GET` | `/files` | File manager page |
 | `GET` | `/settings` | Web settings page |
 | `GET` | `/fonts` | SD-card font manager page |
+| `GET` | `/if-found` | Editor for the `if_found.txt` text |
 | `GET` | `/js/jszip.min.js` | JavaScript asset used by the file manager |
 | `GET` | `/js/epub-optimizer.js` | File manager EPUB optimizer, loaded with JSZip only when needed |
 
@@ -54,7 +55,7 @@ Response:
 | `freeHeap` | number | Free heap in bytes |
 | `uptime` | number | Seconds since boot |
 | `embeddedFonts` | boolean | `true` when the firmware can render TrueType/OpenType fonts embedded in EPUBs (PSRAM boards); the EPUB optimizer then keeps the embedded fonts the device can load |
-| `device` | string | `"X3"` or `"X4"` hardware detection |
+| `device` | string | `"X3"`, `"X4"`, or the board name on other devices such as the X4 Pro |
 
 ## File Management
 
@@ -173,8 +174,8 @@ Form parameters:
 | `path` | Yes | Existing file path |
 | `name` | Yes | New file name, not a path |
 
-Only files can be renamed through this endpoint. The old EPUB cache path is
-cleared before the rename.
+Only files can be renamed through this endpoint. A book keeps its reading place,
+clippings, page marks, statistics and favourites.
 
 ### `POST /move`
 
@@ -191,8 +192,8 @@ Form parameters:
 | `path` | Yes | Existing file path |
 | `dest` | Yes | Existing destination folder |
 
-Only files can be moved through this endpoint. The old EPUB cache path is
-cleared before the move.
+Only files can be moved through this endpoint. A book keeps everything saved
+about it, as with a rename.
 
 ### `POST /delete`
 
@@ -450,6 +451,22 @@ curl -X POST \
   -H "Content-Type: application/json" \
   -d '{"index":0}' \
   http://crosspoint.local/api/wifi/delete
+```
+
+## If Found API
+
+### `GET /api/if-found`
+
+Returns `exists`, `path`, `maxBytes` and `content` of the text shown to whoever
+finds the reader.
+
+### `POST /api/if-found`
+
+Replaces the text with the request body, up to `maxBytes` (8192). Answers with
+`ok`, `path` and `bytes`; a longer body gets status 413.
+
+```bash
+curl -X POST -H "Content-Type: text/plain" --data-binary @if_found.txt http://crosspoint.local/api/if-found
 ```
 
 ## WebSocket Upload
