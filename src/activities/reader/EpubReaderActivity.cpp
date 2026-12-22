@@ -408,9 +408,9 @@ void EpubReaderActivity::onExit() {
 
   // A footnote excursion must not persist as the reading position.
   if (footnoteDepth > 0 && epub) {
-    const SavedPosition& origin = savedPositions[0];
-    saveProgress(origin.spineIndex, origin.pageNumber, 0);
+    showSavedPosition(savedPositions[0]);
     footnoteDepth = 0;
+    saveProgress(currentSpineIndex, nextPageNumber, cachedChapterTotalPageCount);
   }
 
   // Reset orientation back to portrait for the rest of the UI
@@ -436,6 +436,12 @@ void EpubReaderActivity::prepareForSleep() {
   if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
   // Sync On Sleep (CrossPoint) runs after this activity is gone, so hand over the
   // position now. ActivityManager already holds the render lock here.
+  if (footnoteDepth > 0) {
+    // A footnote is not the reading position; onExit() saves the origin too.
+    showSavedPosition(savedPositions[0]);
+    footnoteDepth = 0;
+    saveProgress(currentSpineIndex, nextPageNumber, cachedChapterTotalPageCount);
+  }
   CrossPointPosition position = getCurrentPosition();
   if (isAtEndOfBook() && epub->getSpineItemsCount() > 0) {
     // The finished screen sits one past the last chapter, which has no size or XPath.
@@ -641,21 +647,6 @@ bool EpubReaderActivity::handleBackNavigation() {
   }
   exitReaderAfterOptionalCompletedMove();
   return true;
-}
-
-// Short power press configured as "Footnotes" (upstream): one footnote jumps
-// straight to it, several open the list, and inside a footnote it goes back.
-void EpubReaderActivity::openFootnotesFromPowerButton() {
-  if (footnoteDepth > 0) {
-    restoreSavedPosition();
-    return;
-  }
-  if (currentPageFootnotes.size() == 1) {
-    navigateToHref(currentPageFootnotes[0].href, true);
-  } else if (currentPageFootnotes.size() > 1) {
-    READING_STATS.noteActivity();
-    openFootnoteSelect(false);
-  }
 }
 
 unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
@@ -2072,11 +2063,11 @@ void EpubReaderActivity::toggleAutoPageTurn(const uint8_t selectedPageTurnOption
 }
 
 bool EpubReaderActivity::tryAutoPushOnClose() {
-  if (!SETTINGS.koSyncAutoPushOnClose || !KOREADER_STORE.hasCredentials() || !epub || !section) {
+  if (!SETTINGS.koSyncAutoPushOnClose || !KOREADER_STORE.hasCredentials() || !epub || (!section && !isAtEndOfBook())) {
     return false;
   }
 
-  const int currentPage = section->currentPage;
+  const int currentPage = section ? section->currentPage : nextPageNumber;
   const bool positionChanged =
       sessionProgressTouched || currentSpineIndex != sessionStartSpineIndex || currentPage != sessionStartPage;
   if (!positionChanged) {
@@ -2688,6 +2679,8 @@ bool EpubReaderActivity::saveProgress(int spineIndex, int currentPage, int pageC
     offset = (currentPage == section->currentPage && currentPageVisibleOffset.has_value())
                  ? currentPageVisibleOffset
                  : section->getVisibleTextOffsetForPage(static_cast<uint16_t>(currentPage));
+  } else if (!section && spineIndex == cachedSpineIndex && currentPage == nextPageNumber) {
+    offset = cachedVisibleTextOffset;
   }
 
   std::string progressPath = getStableProgressPath(stableBookId);
@@ -4030,7 +4023,14 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
     // A child screen (menu, footnote list) may have released the section;
     // nextPageNumber then holds the page it was on.
     const int page = section ? section->currentPage : nextPageNumber;
-    savedPositions[footnoteDepth] = {currentSpineIndex, page};
+    SavedPosition saved{currentSpineIndex, page, section ? static_cast<int>(section->estimatedTotalPages()) : 0, {}};
+    if (section && page >= 0 && page < section->pageCount) {
+      saved.visibleTextOffset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(page));
+    } else if (!section && cachedSpineIndex == currentSpineIndex) {
+      saved.pageCount = cachedChapterTotalPageCount;
+      saved.visibleTextOffset = cachedVisibleTextOffset;
+    }
+    savedPositions[footnoteDepth] = saved;
     footnoteDepth++;
     LOG_DBG("ERS", "Saved position [%d]: spine %d, page %d", footnoteDepth, currentSpineIndex, page);
   }
@@ -4048,52 +4048,6 @@ void EpubReaderActivity::navigateToHref(const std::string& hrefStr, const bool s
   LOG_DBG("ERS", "Navigated to spine %d for href: %s", targetSpineIndex, hrefStr.c_str());
 }
 
-void EpubReaderActivity::saveLinkStack() const {
-  // [depth] then depth x (spine u16 LE, page u16 LE)
-  uint8_t data[1 + MAX_FOOTNOTE_DEPTH * 4];
-  size_t size = 0;
-  data[size++] = static_cast<uint8_t>(footnoteDepth);
-  for (int i = 0; i < footnoteDepth; i++) {
-    const SavedPosition& pos = savedPositions[i];
-    data[size++] = pos.spineIndex & 0xFF;
-    data[size++] = (pos.spineIndex >> 8) & 0xFF;
-    data[size++] = pos.pageNumber & 0xFF;
-    data[size++] = (pos.pageNumber >> 8) & 0xFF;
-  }
-  HalFile f;
-  if (!Storage.openFileForWrite("ERS", epub->getCachePath() + "/links.bin", f)) return;
-  if (f.write(data, size) != size) LOG_ERR("ERS", "Failed to write link stack");
-}
-
-void EpubReaderActivity::loadLinkStack() {
-  const std::string path = epub->getCachePath() + "/links.bin";
-  if (!Storage.exists(path.c_str())) return;
-  {
-    HalFile f;
-    uint8_t data[1 + MAX_FOOTNOTE_DEPTH * 4];
-    if (Storage.openFileForRead("ERS", path, f)) {
-      const int size = f.read(data, sizeof(data));
-      const int depth = size > 0 ? data[0] : 0;
-      if (depth >= 1 && depth <= MAX_FOOTNOTE_DEPTH && size == 1 + depth * 4) {
-        const int spineCount = epub->getSpineItemsCount();
-        bool valid = true;
-        for (int i = 0; i < depth; i++) {
-          const uint8_t* p = data + 1 + i * 4;
-          savedPositions[i] = {p[0] | (p[1] << 8), p[2] | (p[3] << 8)};
-          valid = valid && savedPositions[i].spineIndex < spineCount;
-        }
-        if (valid) {
-          footnoteDepth = depth;
-          LOG_DBG("ERS", "Loaded link stack, depth %d", depth);
-        }
-      }
-    }
-  }
-  // Consumed once: a later exit rewrites it, and an unclean shutdown must not
-  // resurrect a stale stack.
-  Storage.remove(path.c_str());
-}
-
 void EpubReaderActivity::restoreSavedPosition() {
   if (footnoteDepth <= 0) return;
   footnoteDepth--;
@@ -4102,13 +4056,20 @@ void EpubReaderActivity::restoreSavedPosition() {
 
   {
     RenderLock lock(*this);
-    clearDeferredReposition();
-    invalidateCurrentOverlayPageCache();
-    currentSpineIndex = pos.spineIndex;
-    nextPageNumber = pos.pageNumber;
-    section.reset();
+    showSavedPosition(pos);
   }
   requestUpdate();
+}
+
+void EpubReaderActivity::showSavedPosition(const SavedPosition& position) {
+  clearDeferredReposition();
+  invalidateCurrentOverlayPageCache();
+  currentSpineIndex = position.spineIndex;
+  nextPageNumber = position.pageNumber;
+  cachedSpineIndex = position.spineIndex;
+  cachedChapterTotalPageCount = position.pageCount;
+  cachedVisibleTextOffset = position.visibleTextOffset;
+  section.reset();
 }
 
 ScreenshotInfo EpubReaderActivity::getScreenshotInfo() const {
@@ -4169,6 +4130,9 @@ CrossPointPosition EpubReaderActivity::getCurrentPosition() const {
       localPos.visibleTextOffset = *offset;
       localPos.hasVisibleTextOffset = true;
     }
+  } else if (!section && cachedSpineIndex == currentSpineIndex && cachedVisibleTextOffset) {
+    localPos.visibleTextOffset = *cachedVisibleTextOffset;
+    localPos.hasVisibleTextOffset = true;
   }
   return localPos;
 }
@@ -4176,6 +4140,20 @@ CrossPointPosition EpubReaderActivity::getCurrentPosition() const {
 void EpubReaderActivity::launchKOReaderSync(const SyncLaunchMode mode) {
   if (!epub) {
     return;
+  }
+
+  // Neither a footnote nor the end screen (one past the last chapter) is a
+  // position to sync or save: use where the footnote was opened, or the last page.
+  if (footnoteDepth > 0) {
+    RenderLock lock(*this);
+    showSavedPosition(savedPositions[0]);
+    footnoteDepth = 0;
+  } else if (isAtEndOfBook() && epub->getSpineItemsCount() > 0) {
+    RenderLock lock(*this);
+    const int lastSpine = epub->getSpineItemsCount() - 1;
+    const bool lastPageKnown = lastSavedSpineIndex == lastSpine && lastSavedPageCount > 0;
+    showSavedPosition(
+        {lastSpine, lastPageKnown ? lastSavedPageCount - 1 : 1, lastPageKnown ? lastSavedPageCount : 2, {}});
   }
 
   const int currentPage = section ? section->currentPage : nextPageNumber;
