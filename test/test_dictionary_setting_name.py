@@ -1,7 +1,7 @@
 """Check that the dictionary setting stores a long folder name whole.
 
-Compiles the production buildDictionarySetting() with the real field size and
-copy helper against small host stubs.
+Compiles the production buildDictionarySetting() with the real field size
+against small host stubs.
 
 Run: python3 test/test_dictionary_setting_name.py (requires a C++20 compiler).
 """
@@ -13,7 +13,6 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 settings_list = (ROOT / "src/SettingsList.h").read_text()
 settings_header = (ROOT / "src/CrossPointSettings.h").read_text()
-settings_source = (ROOT / "src/CrossPointSettings.cpp").read_text()
 registry = (ROOT / "src/util/DictionaryRegistry.h").read_text()
 
 
@@ -33,7 +32,6 @@ def line(source, text):
 
 
 build_setting = block(settings_list, "inline SettingInfo buildDictionarySetting(")
-copy_to_field = block(settings_source, "void copyToField(")
 name_field = line(settings_header, "char dictionaryName[")
 max_name_bytes = line(registry, "MAX_NAME_BYTES =")
 setting_key = line(settings_list, "DICTIONARY_SETTING_KEY[] =")
@@ -74,7 +72,6 @@ struct CrossPointSettings {{
 }};
 CrossPointSettings SETTINGS;
 
-{copy_to_field}
 {setting_key}
 {build_setting}
 
@@ -92,17 +89,18 @@ int main() {{
     assert(SETTINGS.dictionaryName == setting.enumStringValues[option] && "the folder name must be stored whole");
     assert(setting.valueGetter() == option);
 
-    // Saved and loaded again, as CrossPointSettings::fromJson() does.
+    // Saved and loaded again, as JsonSettingsIO does.
     const std::string saved = SETTINGS.dictionaryName;
     CrossPointSettings loaded;
-    copyToField(loaded.dictionaryName, saved.c_str(), sizeof(loaded.dictionaryName));
+    strncpy(loaded.dictionaryName, saved.c_str(), sizeof(loaded.dictionaryName) - 1);
     SETTINGS = loaded;
     assert(SETTINGS.dictionaryName == setting.enumStringValues[option]);
     assert(setting.valueGetter() == option && "the selection must survive a save and load");
   }}
 
   // A stored name that matches no folder shows as None.
-  copyToField(SETTINGS.dictionaryName, shared.c_str(), sizeof(SETTINGS.dictionaryName));
+  SETTINGS = {{}};
+  strncpy(SETTINGS.dictionaryName, shared.c_str(), sizeof(SETTINGS.dictionaryName) - 1);
   assert(setting.valueGetter() == 0);
   setting.valueSetter(0);
   assert(SETTINGS.dictionaryName[0] == '\\0');
