@@ -255,12 +255,13 @@ bool WikiReaderActivity::handleTap(int x, int y) {
   const int py = y - marginTop_;
   const wiki::HitArea* best = nullptr;
   for (const auto& a : page_.areas) {
-    // A little slack around small targets for fingers.
-    const int slack = a.kind == wiki::HitArea::Link ? 4 : 0;
-    if (px >= a.x - slack && px < a.x + a.w + slack && py >= a.y && py < a.y + a.h) {
+    if (py < a.y || py >= a.y + a.h) continue;
+    if (px >= a.x && px < a.x + a.w) {
       best = &a;
       break;
     }
+    // A little slack around links for fingers, unless the tap is on another.
+    if (!best && a.kind == wiki::HitArea::Link && px >= a.x - 4 && px < a.x + a.w + 4) best = &a;
   }
   if (!best) return false;
   switch (best->kind) {
@@ -357,10 +358,11 @@ void WikiReaderActivity::loop() {
     }
   }
 
-  // Idle: count one more page, so the page total is known soon.
+  // Idle: count one more page, so the page total is known soon. Not while a
+  // page is drawing: waiting for it would leave taps and buttons unread.
   if (!counted_) {
-    RenderLock lock(*this);
-    paginateOne();
+    RenderLock lock(RenderLock::Mode::Try);
+    if (lock.ownsLock()) paginateOne();
   }
 }
 
