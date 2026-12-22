@@ -143,8 +143,9 @@ class Layout {
   const TextStyle& style() const { return style_; }
 
   // The line of block `block` (its stream position) that holds the nth
-  // occurrence of `needle` (folded), or -1 (Find in article).
-  int matchLine(uint32_t block, const std::string& needle, uint32_t nth);
+  // occurrence of `needle` (folded), or -1 (Find in article). `from` is a
+  // page start at or before the block.
+  int matchLine(const Cursor& from, uint32_t block, const std::string& needle, uint32_t nth);
 
   // Lays out an inline run at a width (table cells, captions elsewhere).
   bool flowRun(uint32_t pos, uint32_t len, uint8_t font, uint8_t style, int16_t width, uint8_t align, BlockLines& out);
@@ -178,8 +179,9 @@ class Layout {
   int16_t cacheIndent_ = -1;
 };
 
-// Text as Find compares it: ASCII letters in lower case and whitespace as
-// spaces, byte for byte (so positions in it are positions in the original).
+// Text as Find compares it: letters in lower case (where that takes as many
+// bytes) and whitespace as spaces, so positions in it are positions in the
+// original.
 std::string foldForFind(std::string text);
 // Finds `needle` (folded) in `hay` (folded) from `from`; npos when absent.
 size_t findFolded(const std::string& hay, const std::string& needle, size_t from = 0);

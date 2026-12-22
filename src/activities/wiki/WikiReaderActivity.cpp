@@ -741,18 +741,21 @@ void WikiReaderActivity::showMatch(int index) {
   findIndex_ = ((index % static_cast<int>(findHits_.size())) + static_cast<int>(findHits_.size())) %
                static_cast<int>(findHits_.size());
   const FindHit& hit = findHits_[findIndex_];
-  const int line = std::max(0, layout_->matchLine(hit.block, find_, hit.nth));
-  // The page that starts at or before the match's line: count pages up to it.
-  auto before = [&](const wiki::Cursor& c) {
-    return c.block < hit.block || (c.block == hit.block && c.line <= static_cast<uint32_t>(line));
+  // The last page that starts at or before a line of the match's block:
+  // counts pages up to it.
+  auto pageOf = [&](uint32_t line) {
+    size_t page = 0;
+    for (;;) {
+      if (page + 1 >= pages_.size() && !paginateOne()) break;
+      if (page + 1 >= pages_.size()) break;
+      const wiki::Cursor& c = pages_[page + 1];
+      if (c.block > hit.block || (c.block == hit.block && c.line > line)) break;
+      page++;
+    }
+    return page;
   };
-  int target = 0;
-  for (size_t i = 0;; i++) {
-    if (i + 1 >= pages_.size() && !paginateOne()) break;
-    if (i + 1 >= pages_.size()) break;
-    if (!before(pages_[i + 1])) break;
-    target = static_cast<int>(i + 1);
-  }
+  const int line = std::max(0, layout_->matchLine(pages_[pageOf(0)], hit.block, find_, hit.nth));
+  const int target = static_cast<int>(pageOf(static_cast<uint32_t>(line)));
   showPage(target);
   requestUpdate();
 }

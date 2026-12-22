@@ -7,6 +7,7 @@
 #include <I18n.h>
 #include <Logging.h>
 #include <PerfLog.h>
+#include <Utf8.h>
 #include <XwaMath.h>
 
 #include <algorithm>
@@ -235,11 +236,15 @@ void zipColumns(const BlockLines* columns, const int16_t* xs, int count, BlockLi
 }
 
 std::string foldForFind(std::string text) {
-  for (char& c : text) {
-    if (c >= 'A' && c <= 'Z') {
-      c = static_cast<char>(c - 'A' + 'a');
-    } else if (c == '\t' || c == '\n' || c == '\r') {
-      c = ' ';
+  for (size_t i = 0; i < text.size(); i++) {
+    const auto c = static_cast<uint8_t>(text[i]);
+    if (c < 0x80) {
+      text[i] = c == '\t' || c == '\n' || c == '\r' ? ' ' : static_cast<char>(utf8ToLower(c));
+    } else if (c >= 0xC3 && c <= 0xDF && i + 1 < text.size()) {
+      // Accented Latin, Greek and Cyrillic: two bytes in either case.
+      const uint32_t lower = utf8ToLower((c & 0x1Fu) << 6 | (static_cast<uint8_t>(text[i + 1]) & 0x3Fu));
+      text[i] = static_cast<char>(0xC0 | lower >> 6);
+      text[++i] = static_cast<char>(0x80 | (lower & 0x3F));
     }
   }
   return text;
@@ -998,13 +1003,20 @@ void Layout::applyStructure(Cursor& c, const xwa::BlockItem& b) const {
   }
 }
 
-int Layout::matchLine(uint32_t block, const std::string& needle, uint32_t nth) {
+int Layout::matchLine(const Cursor& from, uint32_t block, const std::string& needle, uint32_t nth) {
   xwa::BlockItem b;
-  if (needle.empty() || !reader_.seek(block) || !xwa::readBlock(reader_, header_.bodyEnd(), b) || b.op == 0) {
-    return -1;
+  if (needle.empty()) return -1;
+  // Walk to the block, keeping count of the lists and quotes around it: they
+  // indent it, which decides where its lines end.
+  Cursor c = from;
+  for (;;) {
+    if (c.block > block || !reader_.seek(c.block) || !xwa::readBlock(reader_, header_.bodyEnd(), b) || b.op == 0) {
+      return -1;
+    }
+    if (c.block == block) break;
+    applyStructure(c, b);
+    c.block = b.next;
   }
-  Cursor c;
-  c.block = block;
   BlockLines lines;
   if (!layBlock(c, b, lines)) return -1;
   // The block's words line by line, as the page shows them.
