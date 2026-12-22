@@ -3,6 +3,7 @@
 #include <PerfLog.h>
 
 #include "ActivityManager.h"
+#include "components/UITheme.h"
 #include "fork/ReaderSideButtons.h"
 
 void Activity::onEnter() {
@@ -19,6 +20,15 @@ void Activity::onExit() {
 void Activity::requestUpdate(bool immediate) { activityManager.requestUpdate(immediate); }
 
 void Activity::requestUpdateAndWait() { activityManager.requestUpdateAndWait(); }
+
+void Activity::showPopupMessage(const char* message, const unsigned long delayMs, const int progress) {
+  {
+    RenderLock lock;
+    const Rect popup = GUI.drawPopup(renderer, message);
+    if (progress >= 0) GUI.fillPopupProgress(renderer, popup, progress);
+  }
+  if (delayMs > 0) delay(delayMs);
+}
 
 void Activity::onGoHome(HomeMenuItem item) { activityManager.goHome(item); }
 

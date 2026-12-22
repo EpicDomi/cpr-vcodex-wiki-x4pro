@@ -807,18 +807,7 @@ bool SettingsActivity::handleButtons() {
 
 void SettingsActivity::showTransientPopup(const char* message, const int progress, const unsigned long delayMs) {
   requestUpdateAndWait();
-
-  {
-    RenderLock lock(*this);
-    const Rect popupRect = GUI.drawPopup(renderer, message);
-    if (progress >= 0) {
-      GUI.fillPopupProgress(renderer, popupRect, progress);
-    }
-  }
-
-  if (delayMs > 0) {
-    delay(delayMs);
-  }
+  showPopupMessage(message, delayMs, progress);
 }
 
 void SettingsActivity::toggleCurrentSetting() {

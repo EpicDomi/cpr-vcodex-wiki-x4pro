@@ -850,11 +850,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
   });
 }
 
-void EpubReaderActivity::showClippingMessage(const StrId message) {
-  GUI.drawPopup(renderer, I18N.get(message));
-  renderer.displayBuffer();
-  delay(600);
-}
+void EpubReaderActivity::showClippingMessage(const StrId message) { showPopupMessage(I18N.get(message), 600); }
 
 // "Look up" on a selection: straight to its definition. A short Back from the
 // definition goes on to pick another word (button devices), a long Back returns
@@ -994,7 +990,6 @@ void EpubReaderActivity::toggleCurrentPageBookmark() {
   const bool showedAchievement = showPendingAchievementPopups(renderer);
   if (!showedAchievement) {
     GUI.drawPopup(renderer, addedBookmark ? tr(STR_PAGE_MARK_ADDED) : tr(STR_PAGE_MARK_REMOVED));
-    renderer.displayBuffer();
     delay(500);
   }
   updateBookmarkFlag();
@@ -1592,7 +1587,6 @@ void EpubReaderActivity::saveCurrentPageBookmark() {
   const auto visibleOffset = section->getVisibleTextOffsetForPage(pageNumber);
   if (bookmarkStore.has(spineIndex, pageNumber, visibleOffset)) {
     GUI.drawPopup(renderer, tr(STR_PAGE_MARK_ALREADY_SAVED));
-    renderer.displayBuffer();
     delay(500);
     requestUpdate();
     return;
@@ -1608,7 +1602,6 @@ void EpubReaderActivity::saveCurrentPageBookmark() {
   const bool showedAchievement = showPendingAchievementPopups(renderer);
   if (!showedAchievement) {
     GUI.drawPopup(renderer, tr(STR_PAGE_MARK_ADDED));
-    renderer.displayBuffer();
     delay(500);
   }
   updateBookmarkFlag();
@@ -2647,7 +2640,6 @@ void EpubReaderActivity::render(RenderLock&& lock) {
     // Glyphs of a damaged .cpfont draw as blanks; say why, once per loaded font.
     if (SdCardFont::takeCorruptGlyphNotice()) {
       GUI.drawPopup(renderer, tr(STR_FONT_DAMAGED));
-      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     }
     lastRenderCompleteMs = millis();
   }
@@ -3221,8 +3213,11 @@ void EpubReaderActivity::renderSectionLoadFailure(const char* message) {
   renderer.drawRect(x, y, boxW, boxH, true);
   renderer.drawLine(x + 24, y + 24, x + boxW - 25, y + boxH - 25, 3, true);
   renderer.drawLine(x + boxW - 25, y + 24, x + 24, y + boxH - 25, 3, true);
-  if (message) GUI.drawPopup(renderer, message);
-  renderer.displayBuffer();
+  if (message) {
+    GUI.drawPopup(renderer, message);  // refreshes the panel itself
+  } else {
+    renderer.displayBuffer();
+  }
 }
 
 // ---------------------------------------------------------------------------

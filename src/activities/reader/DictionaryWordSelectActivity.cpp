@@ -422,9 +422,7 @@ void DictionaryWordSelectActivity::lookUp(const std::string& query) {
     fcm->clearCache();
   }
   if (query.empty()) {
-    GUI.drawPopup(renderer, tr(STR_LOOKUP_EMPTY_PAGE));
-    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-    delay(700);
+    showPopupMessage(tr(STR_LOOKUP_EMPTY_PAGE), 700);
     finishDirectLookupOrRepaint();
     return;
   }
@@ -459,9 +457,7 @@ void DictionaryWordSelectActivity::lookUp(const std::string& query) {
     return;
   }
 
-  GUI.drawPopup(renderer, I18N.get(outcome.message));
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-  delay(900);
+  showPopupMessage(I18N.get(outcome.message), 900);
   finishDirectLookupOrRepaint();
 }
 
