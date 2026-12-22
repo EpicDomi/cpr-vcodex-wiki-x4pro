@@ -10,7 +10,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
-#include "ManualDateActivity.h"
+#include "ReadingDateSelectionActivity.h"
 #include "ReadingStatsStore.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/settings/TimezonePickerActivity.h"
@@ -228,10 +228,19 @@ void SyncDayActivity::openTimeZoneSelection() {
 }
 
 void SyncDayActivity::openManualDateSelection() {
-  const uint32_t previousValidTimestamp = APP_STATE.lastKnownValidTimestamp;
-  startActivityForResult(std::make_unique<ManualDateActivity>(renderer, mappedInput),
-                         [this, previousValidTimestamp](const ActivityResult&) {
-                           if (APP_STATE.lastKnownValidTimestamp != previousValidTimestamp) {
+  const uint32_t displayed = HeaderDateUtils::getDisplayDateInfo().timestamp;
+  const uint32_t initialDay = TimeUtils::isClockValid(displayed) ? TimeUtils::getLocalDayOrdinal(displayed) : 0;
+  startActivityForResult(std::make_unique<ReadingDateSelectionActivity>(renderer, mappedInput, initialDay),
+                         [this](const ActivityResult& result) {
+                           const auto* picked = result.isCancelled ? nullptr : std::get_if<PageResult>(&result.data);
+                           int year = 0;
+                           unsigned month = 0;
+                           unsigned day = 0;
+                           uint32_t epoch = 0;
+                           if (picked && TimeUtils::getDateFromDayOrdinal(picked->page, year, month, day) &&
+                               TimeUtils::setCurrentDate(year, month, day, &epoch)) {
+                             APP_STATE.registerValidTimeSync(epoch);
+                             APP_STATE.saveToFile();
                              createDueReadingStatsBackupWithFeedback();
                            }
                            requestUpdate();

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "AppMetricCard.h"
+#include "CrossPointSettings.h"
 #include "ReadingStatsStore.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -41,19 +42,6 @@ void drawMetricCard(GfxRenderer& renderer, const Rect& rect, const char* label, 
 
 void drawRecentWindowCard(GfxRenderer& renderer, const Rect& rect, const char* periodLabel, const std::string& value) {
   drawMetricCard(renderer, rect, periodLabel, value);
-}
-
-void civilFromDays(int z, int& year, unsigned& month, unsigned& day) {
-  z += 719468;
-  const int era = (z >= 0 ? z : z - 146096) / 146097;
-  const unsigned doe = static_cast<unsigned>(z - era * 146097);
-  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  year = static_cast<int>(yoe) + era * 400;
-  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-  const unsigned mp = (5 * doy + 2) / 153;
-  day = doy - (153 * mp + 2) / 5 + 1;
-  month = mp + (mp < 10 ? 3 : -9);
-  year += (month <= 2);
 }
 
 std::string formatMinutesLabel(const uint64_t readingMs) {
@@ -91,10 +79,11 @@ std::string formatDayLabel(const uint32_t dayOrdinal) {
   int year = 0;
   unsigned month = 0;
   unsigned day = 0;
-  civilFromDays(static_cast<int>(dayOrdinal), year, month, day);
+  TimeUtils::getDateFromDayOrdinal(dayOrdinal, year, month, day);
 
   char buffer[16];
-  snprintf(buffer, sizeof(buffer), "%02u/%02u", day, month);
+  const bool dayFirst = SETTINGS.dateFormat == CrossPointSettings::DATE_DD_MM_YYYY;
+  snprintf(buffer, sizeof(buffer), "%02u/%02u", dayFirst ? day : month, dayFirst ? month : day);
   return buffer;
 }
 
@@ -125,7 +114,7 @@ int resolveReferenceYear(const std::vector<ReadingDayStats>& readingDays) {
   int year = 0;
   unsigned month = 0;
   unsigned day = 0;
-  civilFromDays(static_cast<int>(referenceDayOrdinal), year, month, day);
+  TimeUtils::getDateFromDayOrdinal(referenceDayOrdinal, year, month, day);
   return year;
 }
 
@@ -174,7 +163,7 @@ std::vector<ChartBar> getAnnualReadingBars(int& year) {
     int dayYear = 0;
     unsigned dayMonth = 0;
     unsigned dayNumber = 0;
-    civilFromDays(static_cast<int>(day.dayOrdinal), dayYear, dayMonth, dayNumber);
+    TimeUtils::getDateFromDayOrdinal(day.dayOrdinal, dayYear, dayMonth, dayNumber);
     if (dayYear != year || dayMonth == 0 || dayMonth > 12) {
       continue;
     }

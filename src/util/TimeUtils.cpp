@@ -13,6 +13,8 @@
 #include "util/Timezones.h"
 
 namespace {
+bool isLeapYear(const int year) { return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0); }
+
 constexpr uint32_t VALID_CLOCK_THRESHOLD = 1704067200UL;  // 2024-01-01 UTC
 bool syncedThisBoot = false;
 int lastBridgedRtcUtcHour = -1;
@@ -25,19 +27,6 @@ bool writeRtcFromUtcEpoch(const uint32_t epochSeconds) {
   struct tm utc{};
   gmtime_r(&utcTime, &utc);
   return halClock.writeUtcTm(utc);
-}
-
-bool isLeapYear(const int year) { return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0); }
-
-unsigned getDaysInMonth(const int year, const unsigned month) {
-  static constexpr unsigned DAYS_PER_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  if (month == 2) {
-    return isLeapYear(year) ? 29U : 28U;
-  }
-  if (month < 1 || month > 12) {
-    return 0;
-  }
-  return DAYS_PER_MONTH[month - 1];
 }
 
 std::string formatDateBuffer(const int year, const unsigned month, const unsigned day, const bool appendBang) {
@@ -219,6 +208,17 @@ bool TimeUtils::getTimestampForLocalDate(const int year, const unsigned month, c
     *epochSeconds = static_cast<uint32_t>(epoch);
   }
   return true;
+}
+
+unsigned TimeUtils::getDaysInMonth(const int year, const unsigned month) {
+  static constexpr unsigned DAYS_PER_MONTH[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  if (month == 2) {
+    return isLeapYear(year) ? 29U : 28U;
+  }
+  if (month < 1 || month > 12) {
+    return 0;
+  }
+  return DAYS_PER_MONTH[month - 1];
 }
 
 uint32_t TimeUtils::getLocalDayOrdinal(const uint32_t epochSeconds) {
