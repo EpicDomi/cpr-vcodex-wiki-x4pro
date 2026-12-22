@@ -1435,7 +1435,7 @@ void GfxRenderer::maskRoundedRectOutsideCorners(const int x, const int y, const 
     for (int dx = 0; dx < radius; dx++) {
       const int tx = rr - dx;
       const int ty = rr - dy;
-      if (tx * tx + ty <= rr2) {
+      if (tx * tx + ty * ty <= rr2) {
         continue;
       }
 
