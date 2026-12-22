@@ -164,6 +164,8 @@ class ReadingStatsStore {
                       const std::string& bookId = "");
   bool removeBook(const std::string& path);
   const ReadingBookStats* findBook(const std::string& key) const;
+  // By the book's id, or by its path when it has none or the id is unknown.
+  const ReadingBookStats* findBook(const std::string& bookId, const std::string& path) const;
   const ReadingBookStats* findMatchingBookForPath(const std::string& path, const std::string& title = "",
                                                   const std::string& author = "") const;
   const ReadingSessionSnapshot& getLastSessionSnapshot() const { return lastSessionSnapshot; }

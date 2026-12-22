@@ -8,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
 #include "components/icons/cover.h"
@@ -38,23 +37,9 @@ void drawCarouselPlaceholder(GfxRenderer& renderer, int x, int y, int maxW, int 
   renderer.drawIcon(CoverIcon, x + maxW / 2 - 16, y + 8, 32, 32);
 }
 
-uint8_t getBookProgressPercent(const RecentBook& recentBook) {
-  const ReadingBookStats* stats = nullptr;
-  if (!recentBook.bookId.empty()) {
-    stats = READING_STATS.findBook(recentBook.bookId);
-  }
-  if (stats == nullptr) {
-    stats = READING_STATS.findBook(recentBook.path);
-  }
-  if (stats == nullptr) {
-    return 0;
-  }
-  return std::min<uint8_t>(stats->lastProgressPercent, 100);
-}
-
 void drawProgressBadge(GfxRenderer& renderer, const RecentBook& book, const int coverX, const int coverY,
                        const int coverW, const int coverH) {
-  const std::string progressText = std::to_string(getBookProgressPercent(book)) + "%";
+  const std::string progressText = std::to_string(LyraTheme::bookProgressPercent(book)) + "%";
   const int textW = renderer.getTextWidth(SMALL_FONT_ID, progressText.c_str(), EpdFontFamily::BOLD);
   const int textH = renderer.getLineHeight(SMALL_FONT_ID);
   const int badgeW = textW + 2 * kProgressBadgePadX;

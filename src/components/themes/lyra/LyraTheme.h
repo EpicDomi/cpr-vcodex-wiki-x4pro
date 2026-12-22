@@ -91,8 +91,11 @@ class LyraTheme : public BaseTheme {
   };
   // The icon at `size`, or its 24 px form when there is no larger one.
   static IconBitmap iconBitmap(UIIcon icon, int size);
+  static void drawMiniProgressBar(GfxRenderer& renderer, const Rect& rect, uint8_t progressPercent);
 
  public:
+  // How far the book was read, from the reading statistics; 0 when it has none.
+  static uint8_t bookProgressPercent(const RecentBook& book);
   // Component drawing methods
   void fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage) const override;
   void drawSubHeader(const GfxRenderer& renderer, Rect rect, const char* label,

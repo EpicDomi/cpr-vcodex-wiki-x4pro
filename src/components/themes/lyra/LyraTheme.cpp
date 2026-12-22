@@ -114,28 +114,25 @@ const uint8_t* iconForName(UIIcon icon, int size) {
   return nullptr;
 }
 
-const ReadingBookStats* getRecentBookStats(const RecentBook& recentBook) {
-  if (!recentBook.bookId.empty()) {
-    if (const ReadingBookStats* stats = READING_STATS.findBook(recentBook.bookId)) {
-      return stats;
-    }
-  }
-  return READING_STATS.findBook(recentBook.path);
-}
-
-void drawLyraProgressBar(GfxRenderer& renderer, const Rect& rect, const uint8_t progressPercent) {
-  renderer.drawRect(rect.x, rect.y, rect.width, rect.height, true);
-  const int fillWidth = std::max(0, (rect.width - 4) * std::min<int>(progressPercent, 100) / 100);
-  if (fillWidth > 0) {
-    renderer.fillRect(rect.x + 2, rect.y + 2, fillWidth, std::max(0, rect.height - 4), true);
-  }
-}
 }  // namespace
 
 LyraTheme::IconBitmap LyraTheme::iconBitmap(const UIIcon icon, const int size) {
   if (const uint8_t* bits = iconForName(icon, size)) return {bits, size};
   if (size > 24) return {iconForName(icon, 24), 24};
   return {};
+}
+
+uint8_t LyraTheme::bookProgressPercent(const RecentBook& book) {
+  const ReadingBookStats* stats = READING_STATS.findBook(book.bookId, book.path);
+  return stats ? std::min<uint8_t>(stats->lastProgressPercent, 100) : 0;
+}
+
+void LyraTheme::drawMiniProgressBar(GfxRenderer& renderer, const Rect& rect, const uint8_t progressPercent) {
+  renderer.drawRect(rect.x, rect.y, rect.width, rect.height, true);
+  const int fillWidth = std::max(0, (rect.width - 4) * std::min<int>(progressPercent, 100) / 100);
+  if (fillWidth > 0) {
+    renderer.fillRect(rect.x + 2, rect.y + 2, fillWidth, std::max(0, rect.height - 4), true);
+  }
 }
 
 void LyraTheme::fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage) const {
@@ -354,7 +351,7 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
                                hPaddingInSelection, cornerRadius, false, false, true, true, Color::LightGray);
     }
 
-    const ReadingBookStats* stats = getRecentBookStats(book);
+    const ReadingBookStats* stats = READING_STATS.findBook(book.bookId, book.path);
     const uint8_t progressPercent =
         stats != nullptr ? (stats->completed ? 100 : std::min<uint8_t>(stats->lastProgressPercent, 100)) : 0;
     const std::string progressText = std::to_string(progressPercent) + "%";
@@ -391,7 +388,7 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
     const int progressTextWidth = renderer.getTextWidth(SMALL_FONT_ID, progressText.c_str(), EpdFontFamily::BOLD);
     const int progressBarWidth = std::max(24, textWidth - progressTextWidth - progressRowGap);
     const int progressBarY = currentY + std::max(0, (smallLineHeight - progressBarHeight) / 2);
-    drawLyraProgressBar(renderer, Rect{textX, progressBarY, progressBarWidth, progressBarHeight}, progressPercent);
+    drawMiniProgressBar(renderer, Rect{textX, progressBarY, progressBarWidth, progressBarHeight}, progressPercent);
     renderer.drawText(SMALL_FONT_ID, textX + progressBarWidth + progressRowGap, currentY, progressText.c_str(), true,
                       EpdFontFamily::BOLD);
 

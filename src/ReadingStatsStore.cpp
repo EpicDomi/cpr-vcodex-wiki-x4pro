@@ -634,6 +634,11 @@ const ReadingBookStats* ReadingStatsStore::findBook(const std::string& key) cons
   return bookIdIndex < books.size() ? &books[bookIdIndex] : nullptr;
 }
 
+const ReadingBookStats* ReadingStatsStore::findBook(const std::string& bookId, const std::string& path) const {
+  const ReadingBookStats* book = bookId.empty() ? nullptr : findBook(bookId);
+  return book ? book : findBook(path);
+}
+
 const ReadingBookStats* ReadingStatsStore::findMatchingBookForPath(const std::string& path, const std::string& title,
                                                                    const std::string& author) const {
   if (shouldIgnorePath(path)) {
