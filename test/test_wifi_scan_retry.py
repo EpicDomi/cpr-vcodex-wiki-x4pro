@@ -56,6 +56,10 @@ struct ListNav {
   void reset() {}
   void follow(int) {}
 };
+struct WifiSelectionActivity;
+struct RenderLock {
+  explicit RenderLock(WifiSelectionActivity&) {}
+};
 struct WifiSelectionActivity {
   static constexpr uint8_t SCAN_RETRIES = 3;
   static constexpr unsigned long SCAN_RETRY_DELAY_MS = 500;
