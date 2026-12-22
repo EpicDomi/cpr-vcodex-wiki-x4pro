@@ -5,6 +5,7 @@
 #include <HiddenItems.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include "ClippingStore.h"
 #include "ProtectedPaths.h"
@@ -643,27 +644,34 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   }
 
   if (dstExists) {
-    Storage.remove(dstPath.c_str());
+    HalFile existing = Storage.open(dstPath.c_str());
+    if (existing && existing.isDirectory()) {
+      s.send(409, "text/plain", "Destination is a folder");
+      return;
+    }
   }
 
+  // Copy beside the destination first: a copy that fails must not cost the old file.
+  const String tempPath = dstPath + ".davtmp";
   HalFile dstFile;
-  if (!Storage.openFileForWrite("DAV", dstPath, dstFile)) {
+  if (!Storage.openFileForWrite("DAV", tempPath, dstFile)) {
     srcFile.close();
     s.send(500, "text/plain", "Failed to create destination");
     return;
   }
 
-  // Streaming copy with 4KB buffer on stack
-  uint8_t buf[4096];
-  bool copyOk = true;
-  while (srcFile.available()) {
+  constexpr size_t COPY_BUFFER_SIZE = 4096;
+  auto buf = makeUniqueNoThrow<uint8_t[]>(COPY_BUFFER_SIZE);
+  if (!buf) LOG_ERR("DAV", "OOM: copy buffer");
+  bool copyOk = buf != nullptr;
+  while (copyOk && srcFile.available()) {
     resetTaskWatchdogIfSubscribed();
-    int bytesRead = srcFile.read(buf, sizeof(buf));
+    int bytesRead = srcFile.read(buf.get(), COPY_BUFFER_SIZE);
     if (bytesRead <= 0) {
       copyOk = bytesRead == 0;
       break;
     }
-    size_t written = dstFile.write(buf, bytesRead);
+    size_t written = dstFile.write(buf.get(), bytesRead);
     if (written != (size_t)bytesRead) {
       copyOk = false;
       break;
@@ -671,7 +679,8 @@ void WebDAVHandler::handleCopy(WebServer& s) {
   }
 
   srcFile.close();
-  dstFile.close();
+  if (!dstFile.close()) copyOk = false;
+  if (copyOk) copyOk = Storage.replaceFile(tempPath.c_str(), dstPath.c_str());
 
   if (copyOk) {
     sleepImageChanged(dstPath.c_str());
@@ -679,7 +688,8 @@ void WebDAVHandler::handleCopy(WebServer& s) {
     if (library::isLibraryBookFile(dstPath.c_str())) library::markLibraryIndexDirty();
     s.send(dstExists ? 204 : 201);
   } else {
-    Storage.remove(dstPath.c_str());
+    // A failed replace may already have removed the original; the copy is then the only one left.
+    if (!dstExists || Storage.exists(dstPath.c_str())) Storage.remove(tempPath.c_str());
     s.send(500, "text/plain", "Copy failed - disk full?");
   }
 }
