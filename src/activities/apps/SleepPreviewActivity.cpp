@@ -62,13 +62,8 @@ void drawPreviewFrame(GfxRenderer& renderer, const std::string& directoryLabel, 
 void SleepPreviewActivity::onEnter() {
   Activity::onEnter();
   selectedIndex = 0;
-  imagePaths.clear();
-
-  Rect popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
-  GUI.fillPopupProgress(renderer, popupRect, 20);
   loadImages();
-  GUI.fillPopupProgress(renderer, popupRect, 50);
-  renderPreview(false);
+  requestUpdate();
 }
 
 void SleepPreviewActivity::loadImages() {
@@ -103,116 +98,80 @@ void SleepPreviewActivity::loop() {
   // Swipe up/down pages through the images like the Up/Down buttons.
   const auto swipe = mappedInput.wasSwipe();
   if (swipe == MappedInputManager::SwipeDir::Up) {
-    selectedIndex = ButtonNavigator::nextIndex(selectedIndex, itemCount);
-    renderPreview(true);
+    selectImage(ButtonNavigator::nextIndex(selectedIndex, itemCount));
     return;
   }
   if (swipe == MappedInputManager::SwipeDir::Down) {
-    selectedIndex = ButtonNavigator::previousIndex(selectedIndex, itemCount);
-    renderPreview(true);
+    selectImage(ButtonNavigator::previousIndex(selectedIndex, itemCount));
     return;
   }
 
-  buttonNavigator.onNextRelease([this, itemCount] {
-    selectedIndex = ButtonNavigator::nextIndex(selectedIndex, itemCount);
-    renderPreview(true);
-  });
+  buttonNavigator.onNextRelease(
+      [this, itemCount] { selectImage(ButtonNavigator::nextIndex(selectedIndex, itemCount)); });
 
-  buttonNavigator.onPreviousRelease([this, itemCount] {
-    selectedIndex = ButtonNavigator::previousIndex(selectedIndex, itemCount);
-    renderPreview(true);
-  });
+  buttonNavigator.onPreviousRelease(
+      [this, itemCount] { selectImage(ButtonNavigator::previousIndex(selectedIndex, itemCount)); });
+}
+
+void SleepPreviewActivity::selectImage(const int index) {
+  {
+    RenderLock lock(*this);
+    selectedIndex = index;
+  }
+  requestUpdate();
 }
 
 void SleepPreviewActivity::selectDirectory() {
   strncpy(SETTINGS.sleepDirectory, directoryPath.c_str(), sizeof(SETTINGS.sleepDirectory) - 1);
   SETTINGS.sleepDirectory[sizeof(SETTINGS.sleepDirectory) - 1] = '\0';
   SETTINGS.saveToFile();
-  GUI.drawPopup(renderer, tr(STR_SELECTED));
-  delay(700);
+  showPopupMessage(tr(STR_SELECTED), 700);
   finish();
 }
 
-void SleepPreviewActivity::showLoadError(const char* message) {
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_USE_DIRECTORY), "", "");
-  renderer.clearScreen();
-  HeaderDateUtils::drawHeaderWithDate(renderer, SleepImageUtils::getDirectoryLabel(directoryPath).c_str());
-  renderer.drawCenteredText(UI_10_FONT_ID, renderer.getScreenHeight() / 2 - 10, message);
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-}
-
-void SleepPreviewActivity::renderPreview(bool showLoadingPopup) {
+bool SleepPreviewActivity::drawImage(const std::string& imagePath) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const int pageWidth = renderer.getScreenWidth();
-  const int pageHeight = renderer.getScreenHeight();
-  const bool isSelectedDirectory = directoryPath == std::string(SETTINGS.sleepDirectory);
-  const std::string directoryLabel = SleepImageUtils::getDirectoryLabel(directoryPath);
-  const std::string subtitle = imagePaths.empty()
-                                   ? (isSelectedDirectory ? std::string(tr(STR_SELECTED)) : std::string())
-                                   : (std::to_string(selectedIndex + 1) + "/" + std::to_string(imagePaths.size()));
-  const auto labels =
-      mappedInput.mapLabels(tr(STR_BACK), tr(STR_USE_DIRECTORY), imagePaths.empty() ? "" : tr(STR_DIR_UP),
-                            imagePaths.empty() ? "" : tr(STR_DIR_DOWN));
+  const int top = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing;
+  const Rect contentRect{metrics.contentSidePadding, top, renderer.getScreenWidth() - metrics.contentSidePadding * 2,
+                         renderer.getScreenHeight() - (top + metrics.buttonHintsHeight + metrics.verticalSpacing * 2)};
 
-  drawPreviewFrame(renderer, directoryLabel, subtitle, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  if (FsHelpers::hasPngExtension(imagePath)) return drawPreviewPng(renderer, contentRect, imagePath);
 
-  const Rect contentRect{
-      metrics.contentSidePadding, metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing,
-      pageWidth - metrics.contentSidePadding * 2,
-      pageHeight -
-          (metrics.topPadding + metrics.headerHeight + metrics.buttonHintsHeight + metrics.verticalSpacing * 3)};
-
-  if (imagePaths.empty()) {
-    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 10, tr(STR_NO_FILES_FOUND));
-  } else {
-    Rect popupRect;
-    if (showLoadingPopup) {
-      popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
-      GUI.fillPopupProgress(renderer, popupRect, 20);
-    }
-
-    const std::string& imagePath = imagePaths[selectedIndex];
-    const bool isPng = FsHelpers::hasPngExtension(imagePath);
-    bool rendered = false;
-
-    if (isPng) {
-      if (showLoadingPopup) {
-        GUI.fillPopupProgress(renderer, popupRect, 55);
-      }
-      drawPreviewFrame(renderer, directoryLabel, subtitle, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-      rendered = drawPreviewPng(renderer, contentRect, imagePath);
-    } else {
-      HalFile file;
-      if (Storage.openFileForRead("SLP", imagePath, file)) {
-        Bitmap bitmap(file, true);
-        if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-          if (showLoadingPopup) {
-            GUI.fillPopupProgress(renderer, popupRect, 55);
-          }
-          drawPreviewFrame(renderer, directoryLabel, subtitle, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-          drawPreviewBitmap(renderer, contentRect, bitmap);
-          rendered = true;
-        }
-        file.close();
-      } else {
-        showLoadError("Could not open file");
-        return;
-      }
-    }
-
-    if (!rendered) {
-      drawPreviewFrame(renderer, directoryLabel, subtitle, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-      renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 10, "Invalid image file");
-    }
-  }
-
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  HalFile file;
+  if (!Storage.openFileForRead("SLP", imagePath, file)) return false;
+  Bitmap bitmap(file, true);
+  if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
+  drawPreviewBitmap(renderer, contentRect, bitmap);
+  return true;
 }
 
 void SleepPreviewActivity::render(RenderLock&&) {
-  if (imagePaths.empty()) {
-    loadImages();
+  // Decoding can take seconds; the previous screen stays up under the notice.
+  if (!imagePaths.empty()) GUI.fillPopupProgress(renderer, GUI.drawPopup(renderer, tr(STR_LOADING_POPUP)), 20);
+
+  std::string subtitle;
+  if (!imagePaths.empty()) {
+    subtitle = std::to_string(selectedIndex + 1) + "/" + std::to_string(imagePaths.size());
+  } else if (directoryPath == SETTINGS.sleepDirectory) {
+    subtitle = tr(STR_SELECTED);
   }
-  renderPreview(false);
+  const bool canPage = !imagePaths.empty();
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_USE_DIRECTORY), canPage ? tr(STR_DIR_UP) : "",
+                                            canPage ? tr(STR_DIR_DOWN) : "");
+  const std::string directoryLabel = SleepImageUtils::getDirectoryLabel(directoryPath);
+  const auto drawFrame = [&] {
+    drawPreviewFrame(renderer, directoryLabel, subtitle, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  };
+
+  drawFrame();
+  const char* message = nullptr;
+  if (imagePaths.empty()) {
+    message = tr(STR_NO_FILES_FOUND);
+  } else if (!drawImage(imagePaths[selectedIndex])) {
+    drawFrame();  // a failed decode can leave part of the picture
+    message = tr(STR_INVALID_IMAGE_FILE);
+  }
+  if (message) renderer.drawCenteredText(UI_10_FONT_ID, renderer.getScreenHeight() / 2 - 10, message);
+
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
