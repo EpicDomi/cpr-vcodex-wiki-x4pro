@@ -48,14 +48,15 @@ void add(const std::string& word) {
   Storage.remove(HISTORY_TMP_PATH);
   HalFile file;
   if (!Storage.openFileForWrite("DICT", HISTORY_TMP_PATH, file)) return;
+  bool written = true;
   for (const std::string& item : history) {
-    file.write(item.c_str(), item.size());
-    file.write(static_cast<uint8_t>('\n'));
+    written =
+        written && file.write(item.c_str(), item.size()) == item.size() && file.write(static_cast<uint8_t>('\n')) == 1;
   }
   file.flush();
   file.close();
-  Storage.remove(HISTORY_PATH);
-  if (!Storage.rename(HISTORY_TMP_PATH, HISTORY_PATH)) Storage.remove(HISTORY_TMP_PATH);
+  // A full card must not replace the old history with a cut-off one.
+  if (!written || !Storage.replaceFile(HISTORY_TMP_PATH, HISTORY_PATH)) Storage.remove(HISTORY_TMP_PATH);
 }
 
 void clear() { Storage.remove(HISTORY_PATH); }
