@@ -12,6 +12,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/WifiPowerSaveGuard.h"
 #include "util/NetworkMemory.h"
 #include "util/TimeUtils.h"
 
@@ -24,7 +25,6 @@ void restoreMemoryAfterAuthNetwork(GfxRenderer& renderer, const char* stage) {
   NetworkMemory::restoreAfterNetwork(renderer, "KOSync", stage);
 }
 }  // namespace
-#include "network/WifiPowerSaveGuard.h"
 
 void KOReaderAuthActivity::onWifiSelectionComplete(const bool success) {
   if (!success) {

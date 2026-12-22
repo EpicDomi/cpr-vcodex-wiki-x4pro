@@ -305,7 +305,7 @@ void addSystemRows(std::vector<SettingInfo>& v) {
   v.push_back(SettingInfo::Action(StrId::STR_ABOUT, SettingAction::About));
 }
 
-// Fork: on X3 with a synced RTC, the Sync Day action becomes a clock sync and
+// Fork: with a clock chip that has been set, the Sync Day action becomes a clock sync and
 // Display Day becomes a date/time mode picker.
 void addSyncDayRows(std::vector<SettingInfo>& v) {
   const bool rtcClockActive = SETTINGS.isHardwareRtcAutoDayClockActive();
