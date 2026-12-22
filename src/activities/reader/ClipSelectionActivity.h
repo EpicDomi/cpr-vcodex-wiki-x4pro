@@ -17,7 +17,8 @@
 
 class ClipSelectionActivity final : public Activity {
  public:
-  enum class Mode : uint8_t { Clip, Lookup, DefinitionLookup };
+  // WikiLookup: the reader menu's "Look up word" in the wiki; the only action is Wiki.
+  enum class Mode : uint8_t { Clip, Lookup, DefinitionLookup, WikiLookup };
 
   // Pages the reader hands over for one selection (current page and the following ones).
 #if defined(BOARD_HAS_PSRAM)
@@ -81,9 +82,15 @@ class ClipSelectionActivity final : public Activity {
   bool extractWords();
   size_t pageCount() const { return borrowedPages.empty() ? pages.size() : borrowedPages.size(); }
   const Page& pageAt(size_t index) const { return *(borrowedPages.empty() ? pages[index] : borrowedPages[index]); }
-  bool isLookup() const { return mode != Mode::Clip; }
-  int firstAction() const { return lookupAvailable ? 0 : 1; }
-  int actionCount() const { return mode == Mode::DefinitionLookup ? 1 : 3 - firstAction(); }
+  // What the selection can be used for, in the order the touch buttons show it.
+  static constexpr int MAX_ACTIONS = 4;
+  void chooseActions();
+  int actionCount() const { return actionTotal; }
+  static const char* actionLabel(ClippingResult::Action action);
+  // What Confirm does with a finished selection.
+  ClippingResult::Action confirmAction() const;
+  const char* confirmLabel() const;
+  void drawActions() const;
   int actionAt(int x, int y) const;
   int closestInRow(uint16_t row, int centerX) const;
   // A tap on a word outside the selection moves the nearer end there (vCodex:
@@ -120,7 +127,8 @@ class ClipSelectionActivity final : public Activity {
   const int initialX;
   const int initialY;
   const Mode mode;
-  bool lookupAvailable = false;
+  std::array<ClippingResult::Action, MAX_ACTIONS> actions{};
+  int actionTotal = 0;
   OptionPopup actionPopup;
   // ponytail: retain 16 button frames during refresh; increase only if overflow is observed.
   std::array<uint8_t, 16> pendingButtons{};

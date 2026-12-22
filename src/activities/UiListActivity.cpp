@@ -169,6 +169,7 @@ void UiListActivity::moveSelectionTo(const int index) {
 
 void UiListActivity::loop() {
   if (handleCustomInput()) return;
+  if (handleGesture()) return;
 #if FREEINK_CAP_TOUCH
   if (handleSwipeDeleteInput()) return;
 #endif

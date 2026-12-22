@@ -59,7 +59,7 @@ struct SyncResult {
 };
 
 struct ClippingResult {
-  enum class Action : uint8_t { Clip, Lookup, Bookmark };
+  enum class Action : uint8_t { Clip, Lookup, Bookmark, Wiki };
   Action action = Action::Clip;
   std::string text;
   uint16_t startPageOffset = 0;
@@ -107,6 +107,9 @@ struct WikiLinkResult {
   bool anchored = false;
 };
 
+// "Wiki home" chosen in the article menu, as opposed to plain Back.
+struct WikiHomeResult {};
+
 struct FlashcardSessionResult {
   std::string deckId;
   std::string deckPath;
@@ -129,7 +132,7 @@ struct FlashcardSessionResult {
 using ResultVariant =
     std::variant<std::monostate, WifiResult, KeyboardResult, MenuResult, ChapterResult, PercentResult, IntervalResult,
                  PageResult, BookmarkResult, SyncResult, ClippingResult, ProgressChangeResult, NetworkModeResult,
-                 FootnoteResult, FilePathResult, FlashcardSessionResult, WikiLinkResult>;
+                 FootnoteResult, FilePathResult, FlashcardSessionResult, WikiLinkResult, WikiHomeResult>;
 
 struct ActivityResult {
   bool isCancelled = false;

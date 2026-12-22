@@ -11,6 +11,7 @@
 
 #include "BookmarkStore.h"
 #include "ChapterPosition.h"
+#include "ClipSelectionActivity.h"
 #include "EndOfBookOptions.h"
 #include "EpubReaderMenuActivity.h"
 #include "LinkNoteTitle.h"
@@ -215,9 +216,12 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   void renderContents(std::shared_ptr<Page> page, int orientedMarginTop, int orientedMarginRight,
                       int orientedMarginBottom, int orientedMarginLeft);
   // Clippings: selection, saved-clipping shading and touch hit test.
-  void startClipSelection(int initialX = -1, int initialY = -1);
+  void startClipSelection(int initialX = -1, int initialY = -1,
+                          ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip);
   void openClippings();
   void lookUpSelectedText(const std::string& text);
+  // The same for the wiki: its search opens with the selected words.
+  void lookUpInWiki(const std::string& text);
   void showClippingMessage(StrId message);
   void jumpToPosition(int spineIndex, int page, bool hasVisibleTextOffset, uint32_t visibleTextOffset);
   void anchorLegacyClippings(const Page& page);
@@ -249,7 +253,7 @@ class EpubReaderActivity final : public Activity, public RemoteReaderTarget {
   void saveCurrentPageBookmark();
   void toggleCurrentPageBookmark();
   void updateBookmarkFlag();
-  void openDictionaryWordSelect(bool isWiki = false);
+  void openDictionaryWordSelect();
   // Where a dictionary lookup came from, for the vocabulary list (CrossPoint).
   // Empty unless Save Vocabulary Lookups is on.
   VocabularyContext vocabularyContext();

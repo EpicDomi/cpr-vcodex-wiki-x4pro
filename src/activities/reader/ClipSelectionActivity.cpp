@@ -16,6 +16,7 @@
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "activities/ActivityResult.h"
+#include "activities/wiki/WikiSession.h"
 #include "clippings/ClippingText.h"
 #include "clippings/SelectionGeometry.h"
 #include "components/UIScale.h"
@@ -30,8 +31,6 @@ namespace {
 constexpr int TOUCH_DRAG_MOVEMENT_PX = 4;
 constexpr unsigned long TOUCH_PAGE_ADVANCE_HOLD_MS = 1000;
 constexpr int TOUCH_PAGE_END_DWELL_SLOP_PX = 8;
-constexpr ClippingResult::Action SELECTION_ACTIONS[] = {ClippingResult::Action::Lookup, ClippingResult::Action::Clip,
-                                                        ClippingResult::Action::Bookmark};
 
 const char* cleanWordStart(const char* text) {
   if (!text) return "";
@@ -72,9 +71,7 @@ ClipSelectionActivity::ClipSelectionActivity(GfxRenderer& renderer, MappedInputM
 
 void ClipSelectionActivity::onEnter() {
   Activity::onEnter();
-  std::string dictionaryPath;
-  lookupAvailable =
-      mode == Mode::DefinitionLookup || DictionaryRegistry::resolveBasePath(SETTINGS.dictionaryName, dictionaryPath);
+  chooseActions();
   fontId = SETTINGS.getReaderFontId();
   lineHeight = renderer.getLineHeight(fontId);
   const bool extracted = extractWords();
@@ -120,6 +117,56 @@ void ClipSelectionActivity::onEnter() {
     ignoreInitialTouch = true;
   }
   requestUpdate();
+}
+
+void ClipSelectionActivity::chooseActions() {
+  using Action = ClippingResult::Action;
+  actionTotal = 0;
+  const auto add = [this](const Action action) { actions[actionTotal++] = action; };
+  switch (mode) {
+    case Mode::DefinitionLookup:
+      add(Action::Lookup);
+      return;
+    case Mode::WikiLookup:
+      add(Action::Wiki);
+      return;
+    default:
+      break;
+  }
+  std::string dictionaryPath;
+  if (DictionaryRegistry::resolveBasePath(SETTINGS.dictionaryName, dictionaryPath)) add(Action::Lookup);
+  if (wiki::anyArchive()) add(Action::Wiki);
+  add(Action::Clip);
+  add(Action::Bookmark);
+}
+
+const char* ClipSelectionActivity::actionLabel(const ClippingResult::Action action) {
+  switch (action) {
+    case ClippingResult::Action::Lookup:
+      return tr(STR_LOOKUP);
+    case ClippingResult::Action::Wiki:
+      return tr(STR_WIKI);
+    case ClippingResult::Action::Bookmark:
+      return tr(STR_BOOKMARK_OPTION);
+    default:
+      return tr(STR_CLIP);
+  }
+}
+
+ClippingResult::Action ClipSelectionActivity::confirmAction() const {
+  switch (mode) {
+    case Mode::Clip:
+      return ClippingResult::Action::Clip;
+    case Mode::WikiLookup:
+      return ClippingResult::Action::Wiki;
+    default:
+      return ClippingResult::Action::Lookup;
+  }
+}
+
+const char* ClipSelectionActivity::confirmLabel() const {
+  if (rangeStart < 0) return tr(STR_SELECT);
+  return mode == Mode::Clip ? tr(STR_DONE) : actionLabel(confirmAction());
 }
 
 bool ClipSelectionActivity::extractWords() {
@@ -522,7 +569,7 @@ void ClipSelectionActivity::loop() {
     if (rangeStart >= 0) {
       const int action = actionAt(touchX, touchY);
       if (action >= 0) {
-        confirmSelection(SELECTION_ACTIONS[firstAction() + action]);
+        confirmSelection(actions[action]);
         return;
       }
       const int first = std::min(rangeStart, selected);
@@ -655,7 +702,7 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
   }
 
   if (buttons & Input::INPUT_CONFIRM) {
-    confirmSelection(isLookup() ? ClippingResult::Action::Lookup : ClippingResult::Action::Clip);
+    confirmSelection(confirmAction());
     return true;
   }
 
@@ -720,9 +767,10 @@ Rect ClipSelectionActivity::actionRect() const {
   safe.width = rightEdge - safe.x;
   safe.height = bottomEdge - safe.y;
   const int font = uiScaleSpec().smallFontId;
-  const int labelWidth =
-      std::max({renderer.getTextWidth(font, tr(STR_LOOKUP)), renderer.getTextWidth(font, tr(STR_CLIP)),
-                renderer.getTextWidth(font, tr(STR_BOOKMARK_OPTION))});
+  int labelWidth = 0;
+  for (int i = 0; i < actionCount(); ++i) {
+    labelWidth = std::max(labelWidth, renderer.getTextWidth(font, actionLabel(actions[i])));
+  }
   const int padding = metrics.menuSpacing;
   const int count = actionCount();
   const int width = std::min(safe.width, count * (labelWidth + padding * 2) + padding * (count + 1));
@@ -825,14 +873,18 @@ bool ClipSelectionActivity::renderIncremental() {
     drawSelection();
     renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
   }
-  const auto labels = mappedInput.mapLabels(
-      tr(STR_BACK), rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)), tr(STR_DIR_LEFT),
-      tr(STR_DIR_RIGHT));
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), confirmLabel(), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
   lastRenderedSelected = selected;
   lastRenderedRangeStart = rangeStart;
   return true;
+}
+
+void ClipSelectionActivity::drawActions() const {
+  std::array<const char*, MAX_ACTIONS> labels{};
+  for (int i = 0; i < actionCount(); ++i) labels[i] = actionLabel(actions[i]);
+  GUI.drawSelectionActions(renderer, actionRect(), labels.data(), actionCount());
 }
 
 void ClipSelectionActivity::drawSelection() const {
@@ -854,7 +906,7 @@ void ClipSelectionActivity::drawSelection() const {
       GUI.drawSelectionHandle(renderer, handleRect(first, true), !words[first].isRtl);
     if (words[last].pageOffset == currentPageOffset)
       GUI.drawSelectionHandle(renderer, handleRect(last, false), words[last].isRtl);
-    if (!touchDragSelecting) GUI.drawSelectionActions(renderer, actionRect(), actionCount(), firstAction());
+    if (!touchDragSelecting) drawActions();
   } else {
     const WordBox& cursor = words[selected];
     renderer.drawRect(cursor.x + offsetX, cursor.y + offset, cursor.width, cursor.height, true);
@@ -885,9 +937,7 @@ void ClipSelectionActivity::render(RenderLock&&) {
   if (wordCount != 0) drawSelection();
   renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
 
-  const auto labels = mappedInput.mapLabels(
-      tr(STR_BACK), rangeStart < 0 ? tr(STR_SELECT) : (isLookup() ? tr(STR_LOOKUP) : tr(STR_DONE)), tr(STR_DIR_LEFT),
-      tr(STR_DIR_RIGHT));
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), confirmLabel(), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 

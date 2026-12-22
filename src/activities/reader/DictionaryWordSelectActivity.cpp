@@ -18,7 +18,6 @@
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
-#include "activities/wiki/WikiActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -427,19 +426,6 @@ void DictionaryWordSelectActivity::lookUp(const std::string& query) {
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     delay(700);
     finishDirectLookupOrRepaint();
-    return;
-  }
-
-  if (isWikiLookup_) {
-    startActivityForResult(std::make_unique<WikiActivity>(renderer, mappedInput, query),
-                           [this](const ActivityResult& result) {
-                             if (!result.isCancelled) {
-                               setResult(ActivityResult{});
-                               finish();
-                               return;
-                             }
-                             requestUpdate();
-                           });
     return;
   }
 

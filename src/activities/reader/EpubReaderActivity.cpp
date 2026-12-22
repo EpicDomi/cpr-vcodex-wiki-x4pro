@@ -64,6 +64,7 @@
 #include "activities/settings/TextSettingsActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/wiki/WikiActivity.h"
+#include "activities/wiki/WikiQuery.h"
 #include "clippings/ClippingText.h"
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
@@ -73,6 +74,7 @@
 #include "util/BookIdentity.h"
 #include "util/ButtonNavigator.h"
 #include "util/CompletedBookMover.h"
+#include "util/Dictionary.h"
 #include "util/ScreenshotUtil.h"
 #include "util/TaskWatchdog.h"
 
@@ -722,7 +724,7 @@ bool EpubReaderActivity::runLongPressMenuFunction() {
   }
 }
 
-void EpubReaderActivity::openDictionaryWordSelect(const bool isWiki) {
+void EpubReaderActivity::openDictionaryWordSelect() {
   int overlayMarginLeft = 0;
   int overlayMarginTop = 0;
   auto page = loadCurrentPageForOverlay(overlayMarginLeft, overlayMarginTop);
@@ -731,20 +733,20 @@ void EpubReaderActivity::openDictionaryWordSelect(const bool isWiki) {
     return;
   }
   READING_STATS.noteActivity();
-  startActivityForResult(
-      std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                     overlayMarginLeft, overlayMarginTop, isWiki, std::string{},
-                                                     isWiki ? VocabularyContext{} : vocabularyContext()),
-      [this](const ActivityResult&) {
-        READING_STATS.resumeSession();
-        ReaderUtils::requestReaderUiTransitionRefresh(renderer);
-        requestUpdate();
-      });
+  startActivityForResult(std::make_unique<DictionaryWordSelectActivity>(
+                             renderer, mappedInput, page, SETTINGS.getReaderFontId(), overlayMarginLeft,
+                             overlayMarginTop, std::string{}, vocabularyContext()),
+                         [this](const ActivityResult&) {
+                           READING_STATS.resumeSession();
+                           ReaderUtils::requestReaderUiTransitionRefresh(renderer);
+                           requestUpdate();
+                         });
 }
 
 // Clippings (CrossPoint): select text from the current page onwards. On touch a
 // long press on a saved clipping removes it instead.
-void EpubReaderActivity::startClipSelection(const int initialX, const int initialY) {
+void EpubReaderActivity::startClipSelection(const int initialX, const int initialY,
+                                            const ClipSelectionActivity::Mode mode) {
   if (!section || !epub || section->currentPage < 0 || section->currentPage >= section->pageCount) return;
 
   const int pageNumber = section->currentPage;
@@ -795,7 +797,7 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
   std::string author = epub->getAuthor();
 
   auto activity = makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, std::move(pages), marginLeft,
-                                                           marginTop, initialX, initialY);
+                                                           marginTop, initialX, initialY, mode);
   if (!activity) {
     LOG_ERR("CLIP", "Failed to allocate clipping selection activity");
     requestUpdate();
@@ -826,6 +828,10 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
     }
     if (clipping.action == ClippingResult::Action::Lookup) {
       lookUpSelectedText(clipping.text);
+      return;
+    }
+    if (clipping.action == ClippingResult::Action::Wiki) {
+      lookUpInWiki(clipping.text);
       return;
     }
     const uint16_t paragraphIndex =
@@ -865,9 +871,9 @@ void EpubReaderActivity::lookUpSelectedText(const std::string& text) {
     requestUpdate();
     return;
   }
-  auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
-                                                                overlayMarginLeft, overlayMarginTop, false, text,
-                                                                vocabularyContext());
+  auto lookup =
+      makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, page, SETTINGS.getReaderFontId(),
+                                                      overlayMarginLeft, overlayMarginTop, text, vocabularyContext());
   if (!lookup) {
     LOG_ERR("CLIP", "OOM: dictionary lookup activity");
     requestUpdate();
@@ -953,6 +959,10 @@ void EpubReaderActivity::anchorLegacyClippings(const Page& page) {
   legacyAnchorSpine = currentSpineIndex;
   legacyAnchorPage = section->currentPage;
   legacyHighlights::anchorOnPage(*section, currentSpineIndex, page);
+}
+
+void EpubReaderActivity::lookUpInWiki(const std::string& text) {
+  openWikiSearch(wiki::queryFromSelection(Dictionary::cleanWord(text.c_str())));
 }
 
 // Offline Wikipedia: open the wiki search pre-filled with `query` (book title / author).
@@ -1831,7 +1841,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
     }
     case EpubReaderMenuActivity::MenuAction::SEARCH_WIKIPEDIA:
     case EpubReaderMenuActivity::MenuAction::SEARCH_WIKIPEDIA_WORD: {
-      openDictionaryWordSelect(true);
+      startClipSelection(-1, -1, ClipSelectionActivity::Mode::WikiLookup);
       break;
     }
     case EpubReaderMenuActivity::MenuAction::SEARCH_WIKIPEDIA_AUTHOR: {

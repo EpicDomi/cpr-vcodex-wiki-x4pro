@@ -432,6 +432,7 @@ void WikiReaderActivity::openMenu() {
                                break;
                              }
                              case ACT_HOME:
+                               setResult(WikiHomeResult{});
                                finish();
                                break;
                              case ACT_TABLES:

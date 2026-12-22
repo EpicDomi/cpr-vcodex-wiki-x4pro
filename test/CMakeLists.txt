@@ -138,6 +138,8 @@ add_subdirectory(button_press_navigation)
 
 add_subdirectory(inflate_stream)
 add_subdirectory(xwa)
+add_subdirectory(tab_window)
+add_subdirectory(wiki_query)
 add_subdirectory(inflate_reader)
 add_subdirectory(zip_file)
 add_subdirectory(xtc_parser)

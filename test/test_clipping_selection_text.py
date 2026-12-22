@@ -9,8 +9,6 @@ source = (ROOT / "src/activities/reader/ClipSelectionActivity.cpp").read_text()
 reader_source = (ROOT / "src/activities/reader/EpubReaderActivity.cpp").read_text()
 header = (ROOT / "src/activities/reader/ClipSelectionActivity.h").read_text()
 word_box = "struct WordBox {" + header.split("struct WordBox {", 1)[1].split("  };", 1)[0] + "};"
-action_helpers = "\n".join(line for line in header.splitlines()
-                           if "int firstAction() const" in line or "int actionCount() const" in line)
 clean_word = "const char* cleanWordStart" + source.split("const char* cleanWordStart", 1)[1].split(
     "}  // namespace", 1
 )[0]
@@ -29,7 +27,7 @@ def method(name, next_name, text=source):
 
 extract_words = method("bool ClipSelectionActivity::extractWords", "int ClipSelectionActivity::closestInRow")
 gap_draw = method("void ClipSelectionActivity::ditherGapBetween", "bool ClipSelectionActivity::renderIncremental")
-incremental_draw = method("bool ClipSelectionActivity::renderIncremental", "void ClipSelectionActivity::drawSelection")
+incremental_draw = method("bool ClipSelectionActivity::renderIncremental", "void ClipSelectionActivity::drawActions")
 selection_draw = method("void ClipSelectionActivity::drawSelection", "void ClipSelectionActivity::render(")
 word_font = method("int clippingWordFont", "Rect clippingWordRect", reader_source)
 word_rect = method("Rect clippingWordRect", "int clampPercent", reader_source)
@@ -254,7 +252,6 @@ struct Theme {
   int confirmLabel = -1;
   void drawButtonHints(Renderer&, int, int confirm, int, int) { ++hints; confirmLabel = confirm; }
   void drawSelectionHandle(const Renderer&, Rect, bool) const {}
-  void drawSelectionActions(const Renderer&, Rect, int = 3, int = 0) const {}
 } GUI;
 using UITheme = Theme;
 struct Input {
@@ -294,12 +291,11 @@ bool selectionLowMemory(const int first, const int last) {
 }
 """ + clean_word + r"""
 struct ClipSelectionActivity {
-""" + word_box + action_helpers + r"""
+""" + word_box + r"""
   std::unique_ptr<WordBox[]> words = makeUniqueNoThrow<WordBox[]>(240);
   static constexpr size_t MAX_SELECTABLE_WORDS = 240;
-  enum class Mode { Clip, Lookup, DefinitionLookup };
+  enum class Mode { Clip, Lookup, DefinitionLookup, WikiLookup };
   Mode mode = Mode::Clip;
-  bool lookupAvailable = true;
   Renderer renderer;
   Input mappedInput;
   std::vector<std::unique_ptr<Page>> pages;
@@ -311,7 +307,8 @@ struct ClipSelectionActivity {
   int fontId = 0, lineHeight = 16, marginLeft = 0, marginTop = 0;
   int selected = 0, rangeStart = -1, currentPageOffset = 0;
   bool touchDragSelecting = false;
-  bool isLookup() const { return mode != Mode::Clip; }
+  decltype(STR_DONE) confirmLabel() const { return mode == Mode::Clip ? STR_DONE : STR_LOOKUP; }
+  void drawActions() const {}
   struct Popup { bool isActive() const { return false; } } actionPopup;
   int lastRenderedPageOffset = 0, lastRenderedSelected = 0, lastRenderedRangeStart = -1;
   int lastRenderedTextOffset = 0, lastRenderedTextXOffset = 0;
@@ -406,7 +403,7 @@ int main() {
     pick.pages[0]->renderCalls = GUI.hints = pick.renderer.displays = 0;
     assert(pick.renderIncremental());
     assert(pick.pages[0]->renderCalls == 0 && GUI.hints == 1 && pick.renderer.displays == 1);
-    assert(GUI.confirmLabel == (pick.isLookup() ? STR_LOOKUP : STR_DONE));
+    assert(GUI.confirmLabel == pick.confirmLabel());
     assert(pick.renderer.ink == before);
     for (int next : {2,3,2,1,0,3}) {
       pick.selected = next;

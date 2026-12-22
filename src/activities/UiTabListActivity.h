@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <vector>
 
 #include "activities/UiListActivity.h"
@@ -51,6 +52,8 @@ class UiTabListActivity : public UiListActivity {
   void onRowAction(const freeink::ui::ActionEvent& event) override;
   // Press walks the ring; continuous hold steps the tab.
   void navigateButtons() override;
+  // A horizontal swipe along the tab band steps the tab, and never means Back.
+  bool handleGesture() override;
   // Move to a ring position: tab bar rewinds the viewport, a row pulls the
   // viewport to itself.
   void moveRingTo(int ringIndex);
@@ -81,5 +84,9 @@ class UiTabListActivity : public UiListActivity {
   int tabWindowFirst = 0;  // render-owned
 
  private:
+  // Where the last build drew the band, for swipes; 0 until it is drawn.
+  std::atomic<int> tabBandTop{0};
+  std::atomic<int> tabBandBottom{0};
+
   static void tabActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
 };

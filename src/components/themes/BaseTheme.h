@@ -332,7 +332,7 @@ class BaseTheme {
                               const std::function<std::string(int index)>& buttonSubtitle = nullptr,
                               const std::function<bool(int index)>& showAccessory = nullptr) const;
   static void drawSelectionHandle(const GfxRenderer& renderer, Rect rect, bool left);
-  static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, int count = 3, int firstAction = 0);
+  static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, const char* const* labels, int count);
   virtual Rect drawPopup(const GfxRenderer& renderer, const char* message) const;
   virtual void fillPopupProgress(const GfxRenderer& renderer, const Rect& layout, const int progress) const;
   virtual void drawStatusBar(GfxRenderer& renderer, const float bookProgress, const int currentPage,

@@ -89,6 +89,8 @@ constexpr const char* STATE_DIR = "/.crosspoint/wiki";
 
 // Paths of the .xwa files in /wiki, sorted by name.
 std::vector<std::string> listArchives();
+// Whether the card holds an archive to search.
+bool anyArchive();
 // The archive opened last, if it still exists.
 std::string lastArchive();
 void setLastArchive(const std::string& path);

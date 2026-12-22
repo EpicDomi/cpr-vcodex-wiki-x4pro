@@ -15,7 +15,8 @@
 class WikiActivity final : public UiListActivity {
  public:
   // `query`: open straight into search with this text (a word looked up
-  // from a book), and leave the wiki when that search is closed.
+  // from a book), and leave the wiki when that search or the article
+  // opened from it is closed.
   // `archive`: open this .xwa rather than the last one used.
   explicit WikiActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string query = "",
                         std::string archive = "");
@@ -45,7 +46,9 @@ class WikiActivity final : public UiListActivity {
   void openArchive(const std::string& path);
   void rebuild();
   void openSearch(const std::string& text, bool lookup);
-  void openArticle(uint32_t article, uint32_t place = 0, bool anchored = false);
+  // `lookup`: Back from the article returns to the book the search came from.
+  void openArticle(uint32_t article, uint32_t place = 0, bool anchored = false, bool lookup = false);
+  void leaveToBook();
   void openContinue();
   void openRecent();
   void openInfo();

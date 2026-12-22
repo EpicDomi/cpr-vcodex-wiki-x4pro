@@ -12,9 +12,8 @@
 #include "activities/Activity.h"
 #include "vocabulary/VocabularyStore.h"
 
-// Word selection over the current reader page for the dictionary (or the
-// offline wiki). Buttons step through words/rows; on touch boards a touch-down
-// moves the highlight and a tap on a word looks it up directly.
+// Word selection over the current reader page for the dictionary. Buttons step through words/rows; on touch boards a
+// touch-down moves the highlight and a tap on a word looks it up directly.
 //
 // With a directQuery (text chosen in a clipping selection) the screen skips the
 // picker and opens that text's definition; it finishes when the definition
@@ -22,14 +21,13 @@
 class DictionaryWordSelectActivity final : public Activity {
  public:
   DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::shared_ptr<Page> page,
-                               int readerFontId, int marginLeft, int marginTop, bool isWikiLookup = false,
-                               std::string directQuery = {}, VocabularyContext vocabulary = {})
+                               int readerFontId, int marginLeft, int marginTop, std::string directQuery = {},
+                               VocabularyContext vocabulary = {})
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         readerFontId(readerFontId),
         marginLeft(marginLeft),
         marginTop(marginTop),
-        isWikiLookup_(isWikiLookup),
         directLookup(!directQuery.empty()),
         directQuery(std::move(directQuery)),
         vocabulary(std::move(vocabulary)) {}
@@ -82,13 +80,12 @@ class DictionaryWordSelectActivity final : public Activity {
   std::vector<Row> rows;
   int currentRow = 0;
   int currentWordInRow = 0;
-  bool isWikiLookup_ = false;
   bool directLookup = false;
   std::string directQuery;
   // Where the lookup happened, for the vocabulary export (VocabularyStore).
   VocabularyContext vocabulary;
   // Stays open while a definition screen this opened is up (lookups from inside it).
-  DictionaryLookup dictionary;  // Offline Wikipedia: selected word opens the wiki search
+  DictionaryLookup dictionary;
   SelectionRegionCache selectionRegions[MAX_SELECTION_REGIONS];
   size_t selectionRegionCount = 0;
 
