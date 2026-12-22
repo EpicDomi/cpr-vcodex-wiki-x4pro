@@ -144,19 +144,6 @@ def _latest_tag_release_number(project_dir, base_version):
     return max(release_numbers) if release_numbers else None
 
 
-def _readme_release_number(project_dir, base_version):
-    readme_path = os.path.join(project_dir, "README.md")
-    if not os.path.isfile(readme_path):
-        return None
-
-    try:
-        with open(readme_path, "r", encoding="utf-8") as file:
-            return _extract_release_number(base_version, file.read())
-    except OSError as e:
-        warn(f"Failed to read {readme_path}: {e}")
-        return None
-
-
 def _write_counter(counter_path, value):
     temp_path = counter_path + ".tmp"
     try:
@@ -170,18 +157,11 @@ def _write_counter(counter_path, value):
 def get_current_release_number(project_dir, base_version):
     counter_path = _release_counter_path(project_dir, base_version)
     counter_value = _read_counter(counter_path, INITIAL_RELEASE_NUMBER)
-    published_values = [
-        value
-        for value in (
-            _latest_tag_release_number(project_dir, base_version),
-            _readme_release_number(project_dir, base_version),
-        )
-        if value is not None
-    ]
-    release_number = max([counter_value, *published_values])
+    published = _latest_tag_release_number(project_dir, base_version)
+    release_number = max(counter_value, published or 0)
     source = counter_path
     if release_number != counter_value:
-        source = f"{counter_path} (raised by published release metadata)"
+        source = f"{counter_path} (raised by the latest release tag)"
     return release_number, source
 
 
