@@ -204,7 +204,7 @@ void FontDownloadActivity::onWifiSelectionComplete(const bool success) {
     RenderLock lock(*this);
     state_ = ERROR;
     downloadingFamilyIndex_ = -1;
-    errorMessage_ = "Wi-Fi not connected";
+    errorMessage_ = tr(STR_CLOCK_SYNC_NO_WIFI);
     return;
   }
 
@@ -319,7 +319,7 @@ bool FontDownloadActivity::fetchAndParseManifest() {
   auto result = downloadToFileWithRetries(source.manifestUrl, MANIFEST_TMP, nullptr);
   if (result != HttpDownloader::OK) {
     LOG_ERR("FONT", "Failed to fetch manifest from %s", source.manifestUrl);
-    errorMessage_ = "Failed to fetch font list";
+    errorMessage_ = tr(STR_DOWNLOAD_FAILED);
     Storage.remove(MANIFEST_TMP);
     return false;
   }
@@ -329,7 +329,7 @@ bool FontDownloadActivity::fetchAndParseManifest() {
   if (!Storage.openFileForRead("FONT", MANIFEST_TMP, manifestFile)) {
     LOG_ERR("FONT", "Failed to open temp manifest");
     Storage.remove(MANIFEST_TMP);
-    errorMessage_ = "Failed to read font list";
+    errorMessage_ = tr(STR_ERROR_GENERAL_FAILURE);
     return false;
   }
 
@@ -365,7 +365,7 @@ bool FontDownloadActivity::parseManifest(HalFile& manifestFile) {
   int version = doc["version"] | 0;
   if (version != FONTS_MANIFEST_VERSION) {
     LOG_ERR("FONT", "Unsupported manifest version: %d", version);
-    errorMessage_ = "Unsupported manifest version";
+    errorMessage_ = tr(STR_INVALID_FONT_MANIFEST);
     return false;
   }
 
@@ -775,7 +775,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
   if (!fontInstaller_.ensureFamilyDir(str(family.name))) {
     RenderLock lock(*this);
     state_ = ERROR;
-    errorMessage_ = "Failed to create font directory";
+    errorMessage_ = tr(STR_ERROR_GENERAL_FAILURE);
     return;
   }
 
@@ -807,7 +807,6 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
     downloadUrl_.assign(baseUrl_).append(str(file.name));
 
     bool fileOk = false;
-    std::string lastError = std::string("Download failed: ") + str(file.name);
 
     // Each file gets a few attempts: flaky Wi-Fi and GitHub's redirect chain
     // produce transient failures that a fresh connection usually clears.
@@ -889,7 +888,6 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
 
       if (result != HttpDownloader::OK) {
         LOG_ERR("FONT", "Download attempt %d/%d failed: %s (%d)", attempt, DOWNLOAD_ATTEMPTS, str(file.name), result);
-        lastError = std::string("Download failed: ") + str(file.name);
         Storage.remove(newPath.c_str());
         delay(RETRY_DELAY_MS * attempt);
         continue;
@@ -898,7 +896,6 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
       uint32_t actualCrc = 0;
       if (!computeFileCrc32(newPath.c_str(), actualCrc)) {
         LOG_ERR("FONT", "Failed to open file for CRC check: %s", newPath.c_str());
-        lastError = std::string("Failed to compute checksum: ") + str(file.name);
         Storage.remove(newPath.c_str());
         delay(RETRY_DELAY_MS * attempt);
         continue;
@@ -907,7 +904,6 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
       if (actualCrc != file.crc32) {
         LOG_ERR("FONT", "CRC32 mismatch attempt %d/%d for %s: got %08x expected %08x", attempt, DOWNLOAD_ATTEMPTS,
                 str(file.name), actualCrc, file.crc32);
-        lastError = std::string("Checksum mismatch: ") + str(file.name);
         Storage.remove(newPath.c_str());
         delay(RETRY_DELAY_MS * attempt);
         continue;
@@ -915,7 +911,6 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
 
       if (!fontInstaller_.validateCpfontFile(newPath.c_str())) {
         LOG_ERR("FONT", "Invalid .cpfont attempt %d/%d: %s", attempt, DOWNLOAD_ATTEMPTS, newPath.c_str());
-        lastError = std::string("Invalid font file: ") + str(file.name);
         Storage.remove(newPath.c_str());
         delay(RETRY_DELAY_MS * attempt);
         continue;
@@ -936,7 +931,7 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
       stopDownload();
       RenderLock lock(*this);
       state_ = ERROR;
-      errorMessage_ = lastError;
+      errorMessage_ = std::string(tr(STR_DOWNLOAD_FAILED)) + ": " + str(file.name);
       return;
     }
     currentFileIndex_++;
@@ -982,7 +977,7 @@ void FontDownloadActivity::onDeleteConfirmationResult(const ActivityResult& resu
   if (fontInstaller_.deleteFamily(str(family.name)) != FontInstaller::Error::OK) {
     RenderLock lock(*this);
     state_ = ERROR;
-    errorMessage_ = "Failed to delete font";
+    errorMessage_ = tr(STR_ERROR_GENERAL_FAILURE);
   } else {
     sdFontSystem.refreshRegistry();
     family.installed = false;
@@ -1194,7 +1189,7 @@ bool FontDownloadActivity::handleCustomInput() {
         {
           RenderLock lock(*this);
           state_ = ERROR;
-          errorMessage_ = "Wi-Fi not connected";
+          errorMessage_ = tr(STR_CLOCK_SYNC_NO_WIFI);
         }
         requestUpdateAndWait();
         return true;
