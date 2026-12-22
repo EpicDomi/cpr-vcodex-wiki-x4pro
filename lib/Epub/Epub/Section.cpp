@@ -96,6 +96,7 @@ namespace {
 // v80 (CPR-vCodex): merge of CrossPoint 2.0.0, adding the forced paragraph indent flag.
 // v82 (CPR-vCodex): merge of CrossPoint develop: both header additions (forced indents
 //      and publisherFonts), above both lineages so every existing cache rebuilds once.
+// v83 (fork): Links into another chapter find span targets (PSRAM devices).
 constexpr uint8_t SECTION_FILE_VERSION = 83;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
@@ -1045,8 +1046,8 @@ std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) con
 std::optional<uint16_t> Section::getPageForParagraphIndex(const uint16_t pIndex) const {
   // While a build is running the finished pages' paragraph indices are in RAM.
   if (build_) {
-    for (uint16_t i = 0; i < build_->lut.size(); ++i) {
-      if (build_->lut[i].paragraphIndex >= pIndex) return i;
+    for (size_t i = 0; i < build_->lut.size(); ++i) {
+      if (build_->lut[i].paragraphIndex >= pIndex) return static_cast<uint16_t>(i);
     }
     if (!buildComplete_) return std::nullopt;
   }
