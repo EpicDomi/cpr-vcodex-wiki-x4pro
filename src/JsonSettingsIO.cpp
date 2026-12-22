@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -696,9 +697,11 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   loadToggle("sideButtonFollowOrientation", s.sideButtonFollowOrientation);
   loadEnum("longPressMenuFunction", s.longPressMenuFunction, CrossPointSettings::LONG_PRESS_MENU_FUNCTION_COUNT);
   if (doc["homeButtonLongPressAction"].isNull()) {
-    static constexpr HomeButtonAction legacyActions[] = {HomeButtonAction::Sync, HomeButtonAction::Ignore,
-                                                         HomeButtonAction::Bookmark, HomeButtonAction::Dictionary,
-                                                         HomeButtonAction::ReaderMenu};
+    static constexpr HomeButtonAction legacyActions[] = {HomeButtonAction::Sync,       HomeButtonAction::Ignore,
+                                                         HomeButtonAction::Bookmark,   HomeButtonAction::Dictionary,
+                                                         HomeButtonAction::ReaderMenu, HomeButtonAction::CreateClipping,
+                                                         HomeButtonAction::Footnotes};
+    static_assert(std::size(legacyActions) == CrossPointSettings::LONG_PRESS_MENU_FUNCTION_COUNT);
     s.homeButtonLongPressAction = static_cast<uint8_t>(legacyActions[s.longPressMenuFunction]);
     if (needsResave) *needsResave = true;
   }
@@ -1030,7 +1033,7 @@ bool JsonSettingsIO::loadState(CrossPointState& s, const char* json) {
   auto error = deserializeJson(doc, json);
   if (error) {
     LOG_ERR("CPS", "JSON parse error: %s", error.c_str());
-    CPR_VCODEX_LOG_EVENT("CPS", std::string("Settings JSON parse error: ") + error.c_str());
+    CPR_VCODEX_LOG_EVENT("CPS", std::string("State JSON parse error: ") + error.c_str());
     return false;
   }
 
@@ -1331,7 +1334,7 @@ bool JsonSettingsIO::loadSettings(CrossPointSettings& s, const char* json, bool*
   auto error = deserializeJson(doc, json);
   if (error) {
     LOG_ERR("CPS", "JSON parse error: %s", error.c_str());
-    CPR_VCODEX_LOG_EVENT("CPS", std::string("State JSON parse error: ") + error.c_str());
+    CPR_VCODEX_LOG_EVENT("CPS", std::string("Settings JSON parse error: ") + error.c_str());
     return false;
   }
 
