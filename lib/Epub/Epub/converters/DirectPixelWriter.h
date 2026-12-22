@@ -49,8 +49,6 @@ struct DirectPixelWriter {
     absolute = renderer.grayPlanesAreAbsolute();
     ditherBw = renderer.imagesDitheredInBw();
     displayWidthBytes = renderer.getDisplayWidthBytes();
-    originY = renderer.getWriteOriginY();
-    clipRows = renderer.getWriteRows();
 
     const int phyW = renderer.getDisplayWidth();
     const int phyH = renderer.getDisplayHeight();

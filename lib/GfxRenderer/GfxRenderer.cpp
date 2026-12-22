@@ -1235,13 +1235,13 @@ void GfxRenderer::fillRectDither(const int x, const int y, const int width, cons
       fillRectImpl<Color::LightGray>(x, y, width, height, mode);
       break;
     case Color::MediumGray:
-      fillRectImpl<Color::MediumGray>(x, y, width, height);
+      fillRectImpl<Color::MediumGray>(x, y, width, height, mode);
       break;
     case Color::DarkGray:
       fillRectImpl<Color::DarkGray>(x, y, width, height, mode);
       break;
     case Color::ExtraDarkGray:
-      fillRectImpl<Color::ExtraDarkGray>(x, y, width, height);
+      fillRectImpl<Color::ExtraDarkGray>(x, y, width, height, mode);
       break;
   }
 }
