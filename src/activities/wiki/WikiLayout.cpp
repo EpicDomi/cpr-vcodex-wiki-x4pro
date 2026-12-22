@@ -281,6 +281,15 @@ std::string runText(xwa::StreamReader& r, uint32_t pos, uint32_t len, size_t max
   return out;
 }
 
+void drawMessage(GfxRenderer& renderer, const char* message) {
+  const int lineH = renderer.getLineHeight(UI_12_FONT_ID);
+  int y = renderer.getScreenHeight() / 2 - lineH;
+  for (const auto& line : renderer.wrappedText(UI_12_FONT_ID, message, renderer.getScreenWidth() - 40, 4)) {
+    renderer.drawCenteredText(UI_12_FONT_ID, y, line.c_str());
+    y += lineH;
+  }
+}
+
 bool readTableBrief(xwa::StreamReader& r, const xwa::ArticleHeader& h, uint32_t index, xwa::TableInfo& out) {
   const uint32_t maxCells = std::min<uint32_t>(4096, MemoryBudget::freeHeap() / 64);
   return xwa::readTable(r, h, index, out, maxCells) || out.cellCount > maxCells;

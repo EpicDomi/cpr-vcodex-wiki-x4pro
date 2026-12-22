@@ -21,6 +21,7 @@ class WikiPictureActivity final : public Activity {
 
  private:
   void layout();
+  void clampView();
   void decode();
 
   std::shared_ptr<WikiSession> session_;

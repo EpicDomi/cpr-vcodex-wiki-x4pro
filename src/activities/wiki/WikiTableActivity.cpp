@@ -10,7 +10,6 @@
 #include "CrossPointSettings.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
-#include "fontIds.h"
 
 namespace {
 constexpr int PAD = 5;
@@ -336,13 +335,7 @@ void WikiTableActivity::render(RenderLock&&) {
   snprintf(title, sizeof(title), "%s %u", tr(STR_WIKI_TABLE), static_cast<unsigned>(table_ + 1));
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight}, title);
   if (failed_) {
-    const char* why = tooBig_ ? tr(STR_WIKI_TABLE_TOO_BIG) : tr(STR_WIKI_ARTICLE_DAMAGED);
-    const int lineH = renderer.getLineHeight(UI_12_FONT_ID);
-    int y = renderer.getScreenHeight() / 2 - lineH;
-    for (const auto& line : renderer.wrappedText(UI_12_FONT_ID, why, renderer.getScreenWidth() - 40, 4)) {
-      renderer.drawCenteredText(UI_12_FONT_ID, y, line.c_str());
-      y += lineH;
-    }
+    wiki::drawMessage(renderer, tooBig_ ? tr(STR_WIKI_TABLE_TOO_BIG) : tr(STR_WIKI_ARTICLE_DAMAGED));
   } else {
     draw();
   }

@@ -420,6 +420,35 @@ void renderAntiAliased(GfxRenderer& renderer, RenderFn&& renderFn) {
 
   renderer.restoreBwBuffer();
 }
+
+// Shows the screen in exact greys on a panel with the absolute grey waveform
+// (the X4 Pro's UC8279): text anti-aliasing alone darkens photos and leaves the
+// last screen showing through them. The black and white image must be drawn;
+// `renderFn` draws the whole screen again for each grey plane. False, with
+// nothing shown, on other panels.
+template <typename RenderFn>
+bool displayAbsoluteGreys(GfxRenderer& renderer, const HalDisplay::RefreshMode mode, RenderFn&& renderFn) {
+  if (renderer.isDarkMode() || gpio.deviceIsX3() || display.getController() != HalDisplay::Controller::UC8279 ||
+      !renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Absolute).supported() ||
+      !renderer.displayGrayscaleBase(HalDisplay::GrayscaleMode::Absolute, mode)) {
+    return false;
+  }
+  if (!renderer.storeBwBuffer()) return true;  // black and white is on screen
+  // The planes start white: 0x00 is black in this encoding.
+  renderer.clearScreen(0xFF);
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+  renderFn();
+  renderer.copyGrayscaleLsbBuffers();
+  renderer.clearScreen(0xFF);
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
+  renderFn();
+  renderer.copyGrayscaleMsbBuffers();
+  renderer.displayGrayBuffer();
+  renderer.setRenderMode(GfxRenderer::BW);
+  renderer.restoreBwBuffer();
+  return true;
+}
+
 // Book page presentation: lets the panel use its reading waveform.
 struct ReaderRefreshScope {
   ReaderRefreshScope() { display.setReaderRefresh(true); }

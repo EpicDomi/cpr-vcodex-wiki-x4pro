@@ -6,9 +6,9 @@
 #include <algorithm>
 
 #include "CrossPointSettings.h"
+#include "WikiLayout.h"
 #include "activities/reader/ReaderUtils.h"
 #include "components/UITheme.h"
-#include "fontIds.h"
 
 WikiPictureActivity::WikiPictureActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                          std::shared_ptr<WikiSession> session, uint32_t image)
@@ -45,9 +45,13 @@ void WikiPictureActivity::layout() {
   const float scale = zoomed_ ? std::max(1.0f, fit * 2) : fit;
   scaledW_ = std::max(1, static_cast<int>(srcW_ * scale));
   scaledH_ = std::max(1, static_cast<int>(srcH_ * scale));
+  clampView();
+  decode();
+}
+
+void WikiPictureActivity::clampView() {
   viewX_ = std::max(0, std::min(viewX_, scaledW_ - areaW_));
   viewY_ = std::max(0, std::min(viewY_, scaledH_ - areaH_));
-  decode();
 }
 
 void WikiPictureActivity::decode() {
@@ -67,7 +71,7 @@ void WikiPictureActivity::loop() {
   int tx = 0;
   int ty = 0;
   const bool tapped = mappedInput.hasTouch() && mappedInput.wasScreenTapped(tx, ty);
-  if (tapped || mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+  if (!failed_ && (tapped || mappedInput.wasReleased(MappedInputManager::Button::Confirm))) {
     RenderLock lock(*this);
     zoomed_ = !zoomed_;
     if (zoomed_ && tapped) {
@@ -114,8 +118,10 @@ void WikiPictureActivity::loop() {
   const int oldY = viewY_;
   viewX_ += dx * areaW_ / 2;
   viewY_ += dy * areaH_ / 2;
-  layout();
-  if (viewX_ != oldX || viewY_ != oldY) requestUpdate();
+  clampView();
+  if (viewX_ == oldX && viewY_ == oldY) return;  // at the edge already
+  decode();
+  requestUpdate();
 }
 
 void WikiPictureActivity::render(RenderLock&&) {
@@ -128,17 +134,29 @@ void WikiPictureActivity::render(RenderLock&&) {
     if (pixmap_.valid()) pixmap_.draw(renderer, x, y);
   };
   if (failed_) {
-    renderer.drawCenteredText(UI_12_FONT_ID, renderer.getScreenHeight() / 2, tr(STR_WIKI_ARTICLE_DAMAGED));
+    wiki::drawMessage(renderer, tr(STR_WIKI_ARTICLE_DAMAGED));
   } else if (direct_) {
-    wiki::drawPictureRegion(renderer, *session_, image_, scaledW_, scaledH_, viewX_, viewY_, w, h, x, y);
+    if (!wiki::drawPictureRegion(renderer, *session_, image_, scaledW_, scaledH_, viewX_, viewY_, w, h, x, y)) {
+      renderer.clearScreen();
+      wiki::drawMessage(renderer, tr(STR_WIKI_ARTICLE_DAMAGED));
+    }
   } else {
     drawPicture();
   }
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), zoomed_ ? tr(STR_WIKI_FIT) : tr(STR_WIKI_ZOOM),
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK),
+                                            failed_   ? ""
+                                            : zoomed_ ? tr(STR_WIKI_FIT)
+                                                      : tr(STR_WIKI_ZOOM),
                                             zoomed_ ? tr(STR_DIR_LEFT) : "", zoomed_ ? tr(STR_DIR_RIGHT) : "");
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
-  if (pixmap_.valid() && SETTINGS.textAntiAliasing && !renderer.isDarkMode()) {
-    ReaderUtils::renderAntiAliased(renderer, drawPicture);
+  auto drawHints = [&]() { GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4); };
+  drawHints();
+  if (pixmap_.valid()) {
+    const bool shown = ReaderUtils::displayAbsoluteGreys(renderer, HalDisplay::HALF_REFRESH, [&]() {
+      drawPicture();
+      drawHints();
+    });
+    if (shown) return;
   }
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+  if (pixmap_.valid()) ReaderUtils::renderAntiAliased(renderer, drawPicture);
 }

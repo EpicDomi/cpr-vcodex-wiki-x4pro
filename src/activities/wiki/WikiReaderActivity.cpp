@@ -4,7 +4,6 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalDisplay.h>
-#include <HalGPIO.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <PerfLog.h>
@@ -20,7 +19,6 @@
 #include "activities/reader/ReaderUtils.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
-#include "fontIds.h"
 #include "fork/ReaderLightControls.h"
 
 namespace {
@@ -904,45 +902,20 @@ bool WikiReaderActivity::pageHasPictures() const {
 }
 
 // Pages with pictures go out as the book reader sends them: a plain base
-// refresh, then the grey pass for the whole page. On panels with the
-// absolute grey waveform (the X4 Pro's UC8279) the greys are exact; the
-// text anti-aliasing pass alone darkens photos and leaves the last screen
-// showing through them. The next page gets a clean refresh.
+// refresh, then the grey pass for the whole page. The next page gets a clean
+// refresh.
 void WikiReaderActivity::displayPicturePage(bool full) {
-  const bool absolute = !gpio.deviceIsX3() && display.getController() == HalDisplay::Controller::UC8279 &&
-                        renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Absolute).supported();
   const auto mode = full                          ? HalDisplay::FULL_REFRESH
                     : pagesUntilFullRefresh_ <= 1 ? HalDisplay::HALF_REFRESH
                                                   : HalDisplay::FAST_REFRESH;
   pagesUntilFullRefresh_ = 1;
-  if (!absolute) {
-    renderer.displayBuffer(mode);
-    ReaderUtils::renderAntiAliased(renderer, [this]() { drawPage(); });
-    return;
-  }
-  if (!renderer.displayGrayscaleBase(HalDisplay::GrayscaleMode::Absolute, mode)) {
-    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, full);
-    return;
-  }
-  // The absolute planes hold the whole screen: they start white (not 0x00,
-  // which is black in this encoding) and get the status bar too.
-  if (!renderer.storeBwBuffer()) {
-    renderer.setRenderMode(GfxRenderer::BW);
-    return;
-  }
-  renderer.clearScreen(0xFF);
-  renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-  drawPage();
-  drawStatusBar();
-  renderer.copyGrayscaleLsbBuffers();
-  renderer.clearScreen(0xFF);
-  renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
-  drawPage();
-  drawStatusBar();
-  renderer.copyGrayscaleMsbBuffers();
-  renderer.displayGrayBuffer();
-  renderer.setRenderMode(GfxRenderer::BW);
-  renderer.restoreBwBuffer();
+  const bool shown = ReaderUtils::displayAbsoluteGreys(renderer, mode, [this]() {
+    drawPage();
+    drawStatusBar();
+  });
+  if (shown) return;
+  renderer.displayBuffer(mode);
+  ReaderUtils::renderAntiAliased(renderer, [this]() { drawPage(); });
 }
 
 void WikiReaderActivity::computeMatchBars() {
@@ -1039,13 +1012,7 @@ void WikiReaderActivity::render(RenderLock&&) {
   } settled{lastRenderMs_};
   renderer.clearScreen();
   if (failed_ || !layout_) {
-    const int y = renderer.getScreenHeight() / 2 - renderer.getLineHeight(UI_12_FONT_ID);
-    const auto lines =
-        renderer.wrappedText(UI_12_FONT_ID, tr(STR_WIKI_ARTICLE_DAMAGED), renderer.getScreenWidth() - 40, 4);
-    for (size_t i = 0; i < lines.size(); i++) {
-      renderer.drawCenteredText(UI_12_FONT_ID, y + static_cast<int>(i) * renderer.getLineHeight(UI_12_FONT_ID),
-                                lines[i].c_str());
-    }
+    wiki::drawMessage(renderer, tr(STR_WIKI_ARTICLE_DAMAGED));
     renderer.displayBuffer(HalDisplay::HALF_REFRESH);
     return;
   }
