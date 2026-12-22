@@ -505,10 +505,14 @@ void WikiReaderActivity::openLinks() {
   const bool menu = takeFromMenu();
   std::vector<WikiRow> rows;
   std::vector<const wiki::HitArea*> targets;
-  uint32_t lastGroup = UINT32_MAX;
+  const wiki::HitArea* last = nullptr;
   for (const auto& a : page_.areas) {
-    if (a.kind != wiki::HitArea::Link || a.group == lastGroup) continue;
-    lastGroup = a.group;
+    if (a.kind != wiki::HitArea::Link) continue;
+    // A link that wraps has an area on each line. The cells of an infobox
+    // number their links separately, so the group alone does not tell.
+    const bool same = last && a.group == last->group && a.target == last->target && a.place == last->place;
+    last = &a;
+    if (same) continue;
     WikiRow r;
     std::string title;
     session_->archive().title(a.target, title);
