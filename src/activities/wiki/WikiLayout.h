@@ -97,9 +97,9 @@ struct Line {
   int16_t h = 0;
   int16_t base = 0;   // baseline below the line's top
   int16_t gap = 0;    // space above, dropped at the top of a page
-  uint16_t item = 0;  // first item in BlockLines::items
+  uint32_t item = 0;  // first item in BlockLines::items
+  uint32_t area = 0;  // first hit area
   uint16_t items = 0;
-  uint16_t area = 0;  // first hit area
   uint16_t areas = 0;
   bool keepWithNext = false;  // a heading: never the last line of a page
 };
@@ -160,7 +160,7 @@ class Layout {
   void layFormula(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines& out);
   bool layPre(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines& out);
   int16_t indentOf(const Cursor& c) const;
-  void place(const BlockLines& lines, uint16_t index, int16_t y, const Cursor& c, Page& out, uint32_t& groupBase);
+  void place(const BlockLines& lines, size_t index, int16_t y, const Cursor& c, Page& out, uint32_t& groupBase);
   void applyStructure(Cursor& c, const xwa::BlockItem& b) const;
 
   GfxRenderer& renderer_;

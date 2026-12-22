@@ -187,8 +187,8 @@ void BlockLines::copyItems(const BlockLines& src, const Line& line, int16_t dx, 
 
 Line& BlockLines::open(int16_t h) {
   Line ln;
-  ln.item = static_cast<uint16_t>(items.size());
-  ln.area = static_cast<uint16_t>(areas.size());
+  ln.item = static_cast<uint32_t>(items.size());
+  ln.area = static_cast<uint32_t>(areas.size());
   ln.h = h;
   lines.push_back(ln);
   return lines.back();
@@ -741,8 +741,8 @@ class Flow {
   void emitLine(bool last) {
     BlockLines& out = *out_;
     Line ln;
-    ln.item = static_cast<uint16_t>(out.items.size());
-    ln.area = static_cast<uint16_t>(out.areas.size());
+    ln.item = static_cast<uint32_t>(out.items.size());
+    ln.area = static_cast<uint32_t>(out.areas.size());
     int16_t above = st_.ascent[lineFont_];
     int16_t below = static_cast<int16_t>(st_.lineHeight[lineFont_] - st_.ascent[lineFont_]);
     for (const Atom& a : line_) {
@@ -1054,8 +1054,8 @@ void Layout::layPicture(uint32_t image, int16_t x, int16_t w, int16_t maxH, Bloc
     dh = maxH;
   }
   Line ln;
-  ln.item = static_cast<uint16_t>(out.items.size());
-  ln.area = static_cast<uint16_t>(out.areas.size());
+  ln.item = static_cast<uint32_t>(out.items.size());
+  ln.area = static_cast<uint32_t>(out.areas.size());
   DrawItem it;
   it.kind = DrawItem::Image;
   it.flags = rec.kind;
@@ -1092,7 +1092,7 @@ void Layout::layFormula(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockL
   const float fh = std::max<int32_t>(1, f.ascent + f.descent) * ppu;
   const int16_t pad = static_cast<int16_t>(style_.lineHeight[FONT_BODY] / 4);
   Line ln;
-  ln.item = static_cast<uint16_t>(out.items.size());
+  ln.item = static_cast<uint32_t>(out.items.size());
   DrawItem it;
   it.kind = DrawItem::Formula;
   it.font = FONT_BODY;
@@ -1177,7 +1177,7 @@ bool Layout::layPre(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines
         while (fit < rest.size() && (static_cast<uint8_t>(rest[fit]) & 0xC0) == 0x80) fit++;
       }
       Line ln;
-      ln.item = static_cast<uint16_t>(out.items.size());
+      ln.item = static_cast<uint32_t>(out.items.size());
       if (fit > 0) {
         const std::string line = rest.substr(0, fit);
         int16_t px = x;
@@ -1595,7 +1595,7 @@ bool Layout::layBlock(const Cursor& at, const xwa::BlockItem& b, BlockLines& out
       break;
     case xwa::block_op::RULE: {
       Line ln;
-      ln.item = static_cast<uint16_t>(out.items.size());
+      ln.item = static_cast<uint32_t>(out.items.size());
       DrawItem rule;
       rule.kind = DrawItem::Fill;
       rule.x = static_cast<int16_t>(x + w / 6);
@@ -1638,8 +1638,7 @@ bool Layout::layBlock(const Cursor& at, const xwa::BlockItem& b, BlockLines& out
   return true;
 }
 
-void Layout::place(const BlockLines& lines, uint16_t index, int16_t y, const Cursor& c, Page& out,
-                   uint32_t& groupBase) {
+void Layout::place(const BlockLines& lines, size_t index, int16_t y, const Cursor& c, Page& out, uint32_t& groupBase) {
   const Line& ln = lines.lines[index];
   for (uint16_t k = 0; k < ln.items; k++) {
     DrawItem it = lines.items[ln.item + k];
@@ -1728,7 +1727,7 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       last.items = static_cast<uint16_t>(last.items + 1);
       last.h = static_cast<int16_t>(last.h + 6);
     }
-    for (uint16_t i = 0; i < t.lines.size(); i++) {
+    for (size_t i = 0; i < t.lines.size(); i++) {
       place(t, i, y, c, out, groupBase);
       y = static_cast<int16_t>(y + t.lines[i].h);
     }
@@ -1743,7 +1742,7 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       f.text(hint.c_str(), FONT_SMALL, EpdFontFamily::ITALIC);
       f.finish();
       int16_t top = y;
-      for (uint16_t i = 0; i < h.lines.size() && i < 2; i++) {
+      for (size_t i = 0; i < h.lines.size() && i < 2; i++) {
         place(h, i, y, c, out, groupBase);
         y = static_cast<int16_t>(y + h.lines[i].h);
       }
@@ -1790,7 +1789,7 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       cacheBlock_ = c.block;
       cacheIndent_ = indent;
     }
-    for (uint16_t i = c.line; i < cache_.lines.size(); i++) {
+    for (size_t i = c.line; i < cache_.lines.size(); i++) {
       const Line& ln = cache_.lines[i];
       const int16_t gap = y > 0 ? ln.gap : 0;
       int need = gap + ln.h;
@@ -1799,7 +1798,7 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
         need += i + 1 < cache_.lines.size() ? cache_.lines[i + 1].h : style_.lineHeight[FONT_BODY];
       }
       if (y > 0 && y + need > height_) {
-        c.line = i;
+        c.line = static_cast<uint16_t>(i);
         next = c;
         out.endPos = bodyPos(c);
         return true;
