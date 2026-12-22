@@ -300,379 +300,379 @@ void ActivityManager::loop() {
 
       // onEnter may request another pending action, we will handle it in the next loop iteration
       continue;
-      else {
-        // Nothing to open: the screen could not be allocated.
-        LOG_ERR("ACT", "Screen change without a screen; staying here");
-        pendingAction = PendingAction::None;
-        if (!currentActivity) goHome();
-        requestUpdate();
-      }
-    }
-
-    if (requestedUpdate.exchange(false)) {
-      // Using direct notification to signal the render task to update
-      // Increment counter so multiple rapid calls won't be lost
-      if (renderTaskHandle) {
-        xTaskNotify(renderTaskHandle, 1, eIncrement);
-      }
-    }
-  }
-
-  void ActivityManager::exitActivity(const RenderLock& lock) {
-    // Note: lock must be held by the caller
-    if (currentActivity) {
-      currentActivity->onExit();
-      currentActivity.reset();
-    }
-    // The outgoing screen's header back button must not eat taps on the next
-    // screen; the next header draw re-records it.
-    HeaderBackTapTarget::clear();
-  }
-
-  void ActivityManager::replaceActivity(std::unique_ptr<Activity> && newActivity) {
-    mappedInput.resetHomeButtonInput();
-    // Note: no lock here, this is usually called by loop() and we may run into deadlock
-    if (currentActivity) {
-      // Defer launch if we're currently in an activity, to avoid deleting the current activity
-      // leading to the "delete this" problem
-      deferredPreviousUiRefreshWeight = 0;
-      pendingActivity = std::move(newActivity);
-      pendingAction = PendingAction::Replace;
     } else {
-      // No current activity, safe to launch immediately
-      const uint8_t previousWeight = deferredPreviousUiRefreshWeight;
-      deferredPreviousUiRefreshWeight = 0;
-      const uint8_t nextWeight =
-          newActivity ? newActivity->getUiTransitionRefreshWeight() : Activity::UI_TRANSITION_REFRESH_WEIGHT_NONE;
-      currentActivity = std::move(newActivity);
-      mappedInput.armConfirmReleaseGuard();
-      mappedInput.armBackReleaseGuard();
-      requestUiTransitionRefresh(previousWeight, nextWeight);
-      currentActivity->onEnter();
+      // Nothing to open: the screen could not be allocated.
+      LOG_ERR("ACT", "Screen change without a screen; staying here");
+      pendingAction = PendingAction::None;
+      if (!currentActivity) goHome();
+      requestUpdate();
     }
   }
 
-  void ActivityManager::goToFileTransfer() {
-    replaceActivity(std::make_unique<CrossPointWebServerActivity>(renderer, mappedInput));
+  if (requestedUpdate.exchange(false)) {
+    // Using direct notification to signal the render task to update
+    // Increment counter so multiple rapid calls won't be lost
+    if (renderTaskHandle) {
+      xTaskNotify(renderTaskHandle, 1, eIncrement);
+    }
   }
+}
 
-  void ActivityManager::goToJoinNetwork() {
-    // Post heap-defrag reboot: enter the web-server activity straight in Join
-    // Network mode (skips mode selection, does not reboot again).
-    replaceActivity(std::make_unique<CrossPointWebServerActivity>(renderer, mappedInput, /*startInJoinNetwork=*/true));
+void ActivityManager::exitActivity(const RenderLock& lock) {
+  // Note: lock must be held by the caller
+  if (currentActivity) {
+    currentActivity->onExit();
+    currentActivity.reset();
   }
+  // The outgoing screen's header back button must not eat taps on the next
+  // screen; the next header draw re-records it.
+  HeaderBackTapTarget::clear();
+}
 
-  void ActivityManager::goToUsbDrive() {
+void ActivityManager::replaceActivity(std::unique_ptr<Activity>&& newActivity) {
+  mappedInput.resetHomeButtonInput();
+  // Note: no lock here, this is usually called by loop() and we may run into deadlock
+  if (currentActivity) {
+    // Defer launch if we're currently in an activity, to avoid deleting the current activity
+    // leading to the "delete this" problem
+    deferredPreviousUiRefreshWeight = 0;
+    pendingActivity = std::move(newActivity);
+    pendingAction = PendingAction::Replace;
+  } else {
+    // No current activity, safe to launch immediately
+    const uint8_t previousWeight = deferredPreviousUiRefreshWeight;
+    deferredPreviousUiRefreshWeight = 0;
+    const uint8_t nextWeight =
+        newActivity ? newActivity->getUiTransitionRefreshWeight() : Activity::UI_TRANSITION_REFRESH_WEIGHT_NONE;
+    currentActivity = std::move(newActivity);
+    mappedInput.armConfirmReleaseGuard();
+    mappedInput.armBackReleaseGuard();
+    requestUiTransitionRefresh(previousWeight, nextWeight);
+    currentActivity->onEnter();
+  }
+}
+
+void ActivityManager::goToFileTransfer() {
+  replaceActivity(std::make_unique<CrossPointWebServerActivity>(renderer, mappedInput));
+}
+
+void ActivityManager::goToJoinNetwork() {
+  // Post heap-defrag reboot: enter the web-server activity straight in Join
+  // Network mode (skips mode selection, does not reboot again).
+  replaceActivity(std::make_unique<CrossPointWebServerActivity>(renderer, mappedInput, /*startInJoinNetwork=*/true));
+}
+
+void ActivityManager::goToUsbDrive() {
 #if FREEINK_CAP_USB_MSC
-    auto activity = makeUniqueNoThrow<UsbDriveActivity>(renderer, mappedInput);
-    if (!activity) {
-      LOG_ERR("ACT", "OOM: USB Drive activity");
-      return;
-    }
-    replaceActivity(std::move(activity));
+  auto activity = makeUniqueNoThrow<UsbDriveActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: USB Drive activity");
+    return;
+  }
+  replaceActivity(std::move(activity));
 #else
-    LOG_ERR("ACT", "USB Drive requested in a build without USB Drive capability");
+  LOG_ERR("ACT", "USB Drive requested in a build without USB Drive capability");
 #endif
+}
+
+void ActivityManager::goToSettings() { replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInput)); }
+
+void ActivityManager::goToApps() { replaceActivity(std::make_unique<AppsActivity>(renderer, mappedInput)); }
+
+void ActivityManager::openReadingStatsShortcut() {
+  if (!currentActivity || pendingAction != PendingAction::None || requiresExclusiveStorageLoop()) return;
+  // Repeated holds must not grow the stack, including from a statistics detail.
+  if (currentActivity->name == "ReadingStats" ||
+      std::any_of(stackActivities.begin(), stackActivities.end(),
+                  [](const auto& activity) { return activity->name == "ReadingStats"; }))
+    return;
+  auto stats = makeUniqueNoThrow<ReadingStatsActivity>(renderer, mappedInput);
+  if (!stats) return;
+  const bool fromReader = currentActivity->isReaderActivity();
+  if (fromReader) READING_STATS.pauseSession();
+  currentActivity->startActivityForResult(std::move(stats), [fromReader](const ActivityResult&) {
+    if (fromReader) READING_STATS.resumeSession();
+  });
+}
+
+void ActivityManager::goToFileBrowser(std::string path) {
+  replaceActivity(std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path)));
+}
+
+void ActivityManager::goToLibrary() {
+  auto activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: library activity");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
+void ActivityManager::goToRecentBooks() {
+  auto activity = makeUniqueNoThrow<RecentBooksActivity>(renderer, mappedInput);
+  if (activity)
+    replaceActivity(std::move(activity));
+  else
+    LOG_ERR("ACT", "OOM: recent books activity");
+}
+
+void ActivityManager::goToBrowser() {
+  const auto& servers = OPDS_STORE.getServers();
+  // Skip the server picker when there's only one server configured
+  if (servers.size() == 1) {
+    replaceActivity(std::make_unique<OpdsBookBrowserActivity>(renderer, mappedInput, servers[0]));
+  } else {
+    replaceActivity(std::make_unique<OpdsServerListActivity>(renderer, mappedInput, true));
+  }
+}
+
+void ActivityManager::goToKOReaderSync() {
+  const auto& sync = APP_STATE.koReaderSyncSession;
+  if (!sync.active || sync.epubPath.empty()) {
+    LOG_ERR("ACT", "Cannot launch KOReader sync without an active EPUB handoff");
+    goHome();
+    return;
+  }
+  replaceActivity(std::make_unique<KOReaderSyncActivity>(
+      renderer, mappedInput, sync.epubPath, sync.spineIndex, sync.page, sync.totalPagesInSpine, sync.paragraphIndex,
+      sync.hasParagraphIndex, sync.xhtmlSeekHint, sync.intent, sync.hasLocalKoReaderPosition,
+      SavedProgressPosition{sync.localKoReaderProgress, sync.localKoReaderPercentage}, sync.localChapterLabel));
+}
+
+void ActivityManager::goToEpubBookmark(std::string path, const int spineIndex, const uint32_t page,
+                                       const bool hasVisibleTextOffset, const uint32_t visibleTextOffset,
+                                       const int bookmarkIndex) {
+  replaceActivity(
+      std::make_unique<ReaderActivity>(renderer, mappedInput, std::move(path),
+                                       ReaderActivity::EpubBookmarkLaunch{true, spineIndex, page, hasVisibleTextOffset,
+                                                                          visibleTextOffset, bookmarkIndex}));
+}
+
+void ActivityManager::goToReader(std::string path, const bool allowFastInitialRefresh) {
+  if (path.empty()) {
+    goToFileBrowser("/");
+    return;
   }
 
-  void ActivityManager::goToSettings() { replaceActivity(std::make_unique<SettingsActivity>(renderer, mappedInput)); }
-
-  void ActivityManager::goToApps() { replaceActivity(std::make_unique<AppsActivity>(renderer, mappedInput)); }
-
-  void ActivityManager::openReadingStatsShortcut() {
-    if (!currentActivity || pendingAction != PendingAction::None || requiresExclusiveStorageLoop()) return;
-    // Repeated holds must not grow the stack, including from a statistics detail.
-    if (currentActivity->name == "ReadingStats" ||
-        std::any_of(stackActivities.begin(), stackActivities.end(),
-                    [](const auto& activity) { return activity->name == "ReadingStats"; }))
-      return;
-    auto stats = makeUniqueNoThrow<ReadingStatsActivity>(renderer, mappedInput);
-    if (!stats) return;
-    const bool fromReader = currentActivity->isReaderActivity();
-    if (fromReader) READING_STATS.pauseSession();
-    currentActivity->startActivityForResult(std::move(stats), [fromReader](const ActivityResult&) {
-      if (fromReader) READING_STATS.resumeSession();
-    });
-  }
-
-  void ActivityManager::goToFileBrowser(std::string path) {
-    replaceActivity(std::make_unique<FileBrowserActivity>(renderer, mappedInput, std::move(path)));
-  }
-
-  void ActivityManager::goToLibrary() {
-    auto activity = makeUniqueNoThrow<LibraryListActivity>(renderer, mappedInput);
+  if (FsHelpers::hasImageExtension(path)) {
+    auto activity = makeUniqueNoThrow<BmpViewerActivity>(renderer, mappedInput, std::move(path));
     if (!activity) {
-      LOG_ERR("ACT", "OOM: library activity");
+      LOG_ERR("ACT", "OOM: bitmap viewer activity");
       return;
     }
     replaceActivity(std::move(activity));
+    return;
   }
 
-  void ActivityManager::goToRecentBooks() {
-    auto activity = makeUniqueNoThrow<RecentBooksActivity>(renderer, mappedInput);
-    if (activity)
-      replaceActivity(std::move(activity));
-    else
-      LOG_ERR("ACT", "OOM: recent books activity");
+  auto activity = ReaderActivity::create(renderer, mappedInput, std::move(path), allowFastInitialRefresh);
+  if (activity) {
+    replaceActivity(std::move(activity));
   }
+}
 
-  void ActivityManager::goToBrowser() {
-    const auto& servers = OPDS_STORE.getServers();
-    // Skip the server picker when there's only one server configured
-    if (servers.size() == 1) {
-      replaceActivity(std::make_unique<OpdsBookBrowserActivity>(renderer, mappedInput, servers[0]));
-    } else {
-      replaceActivity(std::make_unique<OpdsServerListActivity>(renderer, mappedInput, true));
+void ActivityManager::goToSleep(bool fromTimeout) {
+  replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout));
+  if (pendingAction == PendingAction::Replace) pendingAction = PendingAction::ReplaceForSleep;
+  loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this
+           // returns
+}
+
+void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }
+
+void ActivityManager::goToFullScreenMessage(std::string message, EpdFontFamily::Style style) {
+  replaceActivity(std::make_unique<FullScreenMessageActivity>(renderer, mappedInput, std::move(message), style));
+}
+
+void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefresh) {
+  if (initialMenuItem == HomeMenuItem::NONE && currentActivity) {
+    const auto& activityName = currentActivity->name;
+    if (activityName == "FileBrowser") {
+      initialMenuItem = HomeMenuItem::FILE_BROWSER;
+    } else if (activityName == "Library") {
+      initialMenuItem = HomeMenuItem::LIBRARY;
+    } else if (activityName == "OpdsBookBrowser") {
+      initialMenuItem = HomeMenuItem::OPDS_BROWSER;
+    } else if (activityName == "CrossPointWebServer") {
+      initialMenuItem = HomeMenuItem::FILE_TRANSFER;
+    } else if (activityName == "Settings" || activityName == "SettingsList") {
+      initialMenuItem = HomeMenuItem::SETTINGS_MENU;
     }
   }
+  replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, cleanInitialRefresh));
+}
+void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
 
-  void ActivityManager::goToKOReaderSync() {
-    const auto& sync = APP_STATE.koReaderSyncSession;
-    if (!sync.active || sync.epubPath.empty()) {
-      LOG_ERR("ACT", "Cannot launch KOReader sync without an active EPUB handoff");
-      goHome();
-      return;
+void ActivityManager::pushActivity(std::unique_ptr<Activity>&& activity) {
+  mappedInput.resetHomeButtonInput();
+  if (pendingActivity) {
+    // Should never happen in practice
+    LOG_ERR("ACT", "pendingActivity while pushActivity is not expected");
+    pendingActivity.reset();
+  }
+  pendingActivity = std::move(activity);
+  pendingAction = PendingAction::Push;
+}
+
+void ActivityManager::popActivity() {
+  mappedInput.resetHomeButtonInput();
+  if (pendingActivity) {
+    // Should never happen in practice
+    LOG_ERR("ACT", "pendingActivity while popActivity is not expected");
+    pendingActivity.reset();
+  }
+  pendingAction = PendingAction::Pop;
+}
+
+void ActivityManager::goBack(const HomeMenuItem initialMenuItem) {
+  if (!hasParentActivity()) {
+    goHome(initialMenuItem);
+  } else {
+    popActivity();
+  }
+}
+
+bool ActivityManager::preventAutoSleep() const { return currentActivity && currentActivity->preventAutoSleep(); }
+
+bool ActivityManager::handleForcedRefresh() { return currentActivity && currentActivity->handleForcedRefresh(); }
+
+bool ActivityManager::requiresExclusiveStorageLoop() const {
+  return currentActivity && currentActivity->requiresExclusiveStorageLoop();
+}
+
+bool ActivityManager::isReaderActivity() const {
+  return std::any_of(stackActivities.begin(), stackActivities.end(),
+                     [](const auto& activity) { return activity->isReaderActivity(); }) ||
+         (currentActivity && currentActivity->isReaderActivity());
+}
+
+RemoteReaderTarget* ActivityManager::foregroundRemoteReader() const {
+  if (pendingAction != PendingAction::None || !currentActivity) return nullptr;
+  return currentActivity->remoteReaderTarget();
+}
+
+bool ActivityManager::isForegroundReader() const { return foregroundRemoteReader() != nullptr; }
+
+bool ActivityManager::isRemoteReaderContext() const {
+  return pendingAction == PendingAction::None && currentActivity && currentActivity->acceptsRemoteInput();
+}
+
+bool ActivityManager::remoteClick(const RemoteButton button) {
+  if (!isRemoteReaderContext() || RenderLock::peek() || requestedUpdate.load()) return false;
+  return mappedInput.injectRemoteClick(button);
+}
+
+bool ActivityManager::isForegroundHomeShown() const {
+  return pendingAction == PendingAction::None && currentActivity && currentActivity->name == "Home" &&
+         paintedVisit.load(std::memory_order_acquire) == screenVisit;
+}
+
+bool ActivityManager::remoteShortcut(const bool readerMenu) {
+  auto* reader = foregroundRemoteReader();
+  if (!reader) return false;
+  if (!remoteTurnAccepted(reader->remotePageRendered(), RenderLock::peek(), reader->inputOverPage())) {
+    return false;
+  }
+  return reader->remoteShortcut(readerMenu);
+}
+
+bool ActivityManager::remoteTurn(const bool forward, const bool chapter) {
+  if (!isRemoteReaderContext() || mappedInput.hasRemoteClick()) return false;
+  auto* reader = foregroundRemoteReader();
+  if (!reader || reader->inputOverPage()) {
+    return !chapter && remoteClick(forward ? RemoteButton::Next : RemoteButton::Previous);
+  }
+  if (!remoteTurnAccepted(reader->remotePageRendered(), RenderLock::peek(), reader->inputOverPage())) {
+    return false;
+  }
+  const bool turned = chapter ? reader->skipPages(forward ? 1 : -1) : reader->pageTurn(forward);
+  if (turned) requestUpdate();
+  return turned;
+}
+
+bool ActivityManager::skipLoopDelay() const { return currentActivity && currentActivity->skipLoopDelay(); }
+
+ScreenshotInfo ActivityManager::getScreenshotInfo() const {
+  if (currentActivity) {
+    return currentActivity->getScreenshotInfo();
+  }
+  return {};
+}
+
+void ActivityManager::prepareForSleep() {
+  RenderLock lock;
+  for (const auto& activity : stackActivities) activity->prepareForSleep();
+  if (currentActivity) currentActivity->prepareForSleep();
+}
+
+void ActivityManager::requestUpdate(bool immediate) {
+  if (immediate) {
+    if (renderTaskHandle) {
+      xTaskNotify(renderTaskHandle, 1, eIncrement);
     }
-    replaceActivity(std::make_unique<KOReaderSyncActivity>(
-        renderer, mappedInput, sync.epubPath, sync.spineIndex, sync.page, sync.totalPagesInSpine, sync.paragraphIndex,
-        sync.hasParagraphIndex, sync.xhtmlSeekHint, sync.intent, sync.hasLocalKoReaderPosition,
-        SavedProgressPosition{sync.localKoReaderProgress, sync.localKoReaderPercentage}, sync.localChapterLabel));
+  } else {
+    // Deferring the update until current loop is finished
+    // This is to avoid multiple updates being requested in the same loop
+    requestedUpdate = true;
+  }
+}
+void ActivityManager::requestUpdateAndWait() {
+  if (!renderTaskHandle) {
+    return;
   }
 
-  void ActivityManager::goToEpubBookmark(std::string path, const int spineIndex, const uint32_t page,
-                                         const bool hasVisibleTextOffset, const uint32_t visibleTextOffset,
-                                         const int bookmarkIndex) {
-    replaceActivity(std::make_unique<ReaderActivity>(
-        renderer, mappedInput, std::move(path),
-        ReaderActivity::EpubBookmarkLaunch{true, spineIndex, page, hasVisibleTextOffset, visibleTextOffset,
-                                           bookmarkIndex}));
+  // Atomic section to perform checks
+  taskENTER_CRITICAL(&activityManagerSpinlock);
+  auto currTaskHandler = xTaskGetCurrentTaskHandle();
+  auto mutexHolder = xSemaphoreGetMutexHolder(renderingMutex);
+  bool isRenderTask = (currTaskHandler == renderTaskHandle);
+  bool alreadyWaiting = (waitingTaskHandle != nullptr);
+  bool holdingRenderLock = (mutexHolder == currTaskHandler);
+  if (!alreadyWaiting && !isRenderTask && !holdingRenderLock) {
+    waitingTaskHandle = currTaskHandler;
   }
+  taskEXIT_CRITICAL(&activityManagerSpinlock);
 
-  void ActivityManager::goToReader(std::string path, const bool allowFastInitialRefresh) {
-    if (path.empty()) {
-      goToFileBrowser("/");
-      return;
-    }
+  // Render task cannot call requestUpdateAndWait() or it will cause a deadlock
+  assert(!isRenderTask && "Render task cannot call requestUpdateAndWait()");
 
-    if (FsHelpers::hasImageExtension(path)) {
-      auto activity = makeUniqueNoThrow<BmpViewerActivity>(renderer, mappedInput, std::move(path));
-      if (!activity) {
-        LOG_ERR("ACT", "OOM: bitmap viewer activity");
-        return;
-      }
-      replaceActivity(std::move(activity));
-      return;
-    }
+  // There should never be the case where 2 tasks are waiting for a render at the same time
+  assert(!alreadyWaiting && "Already waiting for a render to complete");
 
-    auto activity = ReaderActivity::create(renderer, mappedInput, std::move(path), allowFastInitialRefresh);
-    if (activity) {
-      replaceActivity(std::move(activity));
-    }
+  // Cannot call while holding RenderLock or it will cause a deadlock
+  assert(!holdingRenderLock && "Cannot call requestUpdateAndWait() while holding RenderLock");
+
+  xTaskNotify(renderTaskHandle, 1, eIncrement);
+  ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
+
+// RenderLock
+
+RenderLock::RenderLock(Mode mode) {
+  isLocked = xSemaphoreTake(activityManager.renderingMutex, mode == Mode::Try ? 0 : portMAX_DELAY) == pdTRUE;
+  assert((mode == Mode::Try || isLocked) && "Blocking render lock acquisition failed");
+}
+
+RenderLock::RenderLock(Activity&) : RenderLock(Mode::Blocking) {}
+
+RenderLock::~RenderLock() {
+  if (isLocked) {
+    xSemaphoreGive(activityManager.renderingMutex);
+    isLocked = false;
   }
+}
 
-  void ActivityManager::goToSleep(bool fromTimeout) {
-    replaceActivity(std::make_unique<SleepActivity>(renderer, mappedInput, fromTimeout));
-    if (pendingAction == PendingAction::Replace) pendingAction = PendingAction::ReplaceForSleep;
-    loop();  // Important: sleep screen must be rendered immediately, the caller will go to sleep right after this
-             // returns
+void RenderLock::unlock() {
+  if (isLocked) {
+    xSemaphoreGive(activityManager.renderingMutex);
+    isLocked = false;
   }
+}
 
-  void ActivityManager::goToBoot() { replaceActivity(std::make_unique<BootActivity>(renderer, mappedInput)); }
-
-  void ActivityManager::goToFullScreenMessage(std::string message, EpdFontFamily::Style style) {
-    replaceActivity(std::make_unique<FullScreenMessageActivity>(renderer, mappedInput, std::move(message), style));
-  }
-
-  void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefresh) {
-    if (initialMenuItem == HomeMenuItem::NONE && currentActivity) {
-      const auto& activityName = currentActivity->name;
-      if (activityName == "FileBrowser") {
-        initialMenuItem = HomeMenuItem::FILE_BROWSER;
-      } else if (activityName == "Library") {
-        initialMenuItem = HomeMenuItem::LIBRARY;
-      } else if (activityName == "OpdsBookBrowser") {
-        initialMenuItem = HomeMenuItem::OPDS_BROWSER;
-      } else if (activityName == "CrossPointWebServer") {
-        initialMenuItem = HomeMenuItem::FILE_TRANSFER;
-      } else if (activityName == "Settings" || activityName == "SettingsList") {
-        initialMenuItem = HomeMenuItem::SETTINGS_MENU;
-      }
-    }
-    replaceActivity(std::make_unique<HomeActivity>(renderer, mappedInput, initialMenuItem, cleanInitialRefresh));
-  }
-  void ActivityManager::goToCrashReport() { replaceActivity(std::make_unique<CrashActivity>(renderer, mappedInput)); }
-
-  void ActivityManager::pushActivity(std::unique_ptr<Activity> && activity) {
-    mappedInput.resetHomeButtonInput();
-    if (pendingActivity) {
-      // Should never happen in practice
-      LOG_ERR("ACT", "pendingActivity while pushActivity is not expected");
-      pendingActivity.reset();
-    }
-    pendingActivity = std::move(activity);
-    pendingAction = PendingAction::Push;
-  }
-
-  void ActivityManager::popActivity() {
-    mappedInput.resetHomeButtonInput();
-    if (pendingActivity) {
-      // Should never happen in practice
-      LOG_ERR("ACT", "pendingActivity while popActivity is not expected");
-      pendingActivity.reset();
-    }
-    pendingAction = PendingAction::Pop;
-  }
-
-  void ActivityManager::goBack(const HomeMenuItem initialMenuItem) {
-    if (!hasParentActivity()) {
-      goHome(initialMenuItem);
-    } else {
-      popActivity();
-    }
-  }
-
-  bool ActivityManager::preventAutoSleep() const { return currentActivity && currentActivity->preventAutoSleep(); }
-
-  bool ActivityManager::handleForcedRefresh() { return currentActivity && currentActivity->handleForcedRefresh(); }
-
-  bool ActivityManager::requiresExclusiveStorageLoop() const {
-    return currentActivity && currentActivity->requiresExclusiveStorageLoop();
-  }
-
-  bool ActivityManager::isReaderActivity() const {
-    return std::any_of(stackActivities.begin(), stackActivities.end(),
-                       [](const auto& activity) { return activity->isReaderActivity(); }) ||
-           (currentActivity && currentActivity->isReaderActivity());
-  }
-
-  RemoteReaderTarget* ActivityManager::foregroundRemoteReader() const {
-    if (pendingAction != PendingAction::None || !currentActivity) return nullptr;
-    return currentActivity->remoteReaderTarget();
-  }
-
-  bool ActivityManager::isForegroundReader() const { return foregroundRemoteReader() != nullptr; }
-
-  bool ActivityManager::isRemoteReaderContext() const {
-    return pendingAction == PendingAction::None && currentActivity && currentActivity->acceptsRemoteInput();
-  }
-
-  bool ActivityManager::remoteClick(const RemoteButton button) {
-    if (!isRemoteReaderContext() || RenderLock::peek() || requestedUpdate.load()) return false;
-    return mappedInput.injectRemoteClick(button);
-  }
-
-  bool ActivityManager::isForegroundHomeShown() const {
-    return pendingAction == PendingAction::None && currentActivity && currentActivity->name == "Home" &&
-           paintedVisit.load(std::memory_order_acquire) == screenVisit;
-  }
-
-  bool ActivityManager::remoteShortcut(const bool readerMenu) {
-    auto* reader = foregroundRemoteReader();
-    if (!reader) return false;
-    if (!remoteTurnAccepted(reader->remotePageRendered(), RenderLock::peek(), reader->inputOverPage())) {
-      return false;
-    }
-    return reader->remoteShortcut(readerMenu);
-  }
-
-  bool ActivityManager::remoteTurn(const bool forward, const bool chapter) {
-    if (!isRemoteReaderContext() || mappedInput.hasRemoteClick()) return false;
-    auto* reader = foregroundRemoteReader();
-    if (!reader || reader->inputOverPage()) {
-      return !chapter && remoteClick(forward ? RemoteButton::Next : RemoteButton::Previous);
-    }
-    if (!remoteTurnAccepted(reader->remotePageRendered(), RenderLock::peek(), reader->inputOverPage())) {
-      return false;
-    }
-    const bool turned = chapter ? reader->skipPages(forward ? 1 : -1) : reader->pageTurn(forward);
-    if (turned) requestUpdate();
-    return turned;
-  }
-
-  bool ActivityManager::skipLoopDelay() const { return currentActivity && currentActivity->skipLoopDelay(); }
-
-  ScreenshotInfo ActivityManager::getScreenshotInfo() const {
-    if (currentActivity) {
-      return currentActivity->getScreenshotInfo();
-    }
-    return {};
-  }
-
-  void ActivityManager::prepareForSleep() {
-    RenderLock lock;
-    for (const auto& activity : stackActivities) activity->prepareForSleep();
-    if (currentActivity) currentActivity->prepareForSleep();
-  }
-
-  void ActivityManager::requestUpdate(bool immediate) {
-    if (immediate) {
-      if (renderTaskHandle) {
-        xTaskNotify(renderTaskHandle, 1, eIncrement);
-      }
-    } else {
-      // Deferring the update until current loop is finished
-      // This is to avoid multiple updates being requested in the same loop
-      requestedUpdate = true;
-    }
-  }
-  void ActivityManager::requestUpdateAndWait() {
-    if (!renderTaskHandle) {
-      return;
-    }
-
-    // Atomic section to perform checks
-    taskENTER_CRITICAL(&activityManagerSpinlock);
-    auto currTaskHandler = xTaskGetCurrentTaskHandle();
-    auto mutexHolder = xSemaphoreGetMutexHolder(renderingMutex);
-    bool isRenderTask = (currTaskHandler == renderTaskHandle);
-    bool alreadyWaiting = (waitingTaskHandle != nullptr);
-    bool holdingRenderLock = (mutexHolder == currTaskHandler);
-    if (!alreadyWaiting && !isRenderTask && !holdingRenderLock) {
-      waitingTaskHandle = currTaskHandler;
-    }
-    taskEXIT_CRITICAL(&activityManagerSpinlock);
-
-    // Render task cannot call requestUpdateAndWait() or it will cause a deadlock
-    assert(!isRenderTask && "Render task cannot call requestUpdateAndWait()");
-
-    // There should never be the case where 2 tasks are waiting for a render at the same time
-    assert(!alreadyWaiting && "Already waiting for a render to complete");
-
-    // Cannot call while holding RenderLock or it will cause a deadlock
-    assert(!holdingRenderLock && "Cannot call requestUpdateAndWait() while holding RenderLock");
-
-    xTaskNotify(renderTaskHandle, 1, eIncrement);
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-  }
-
-  // RenderLock
-
-  RenderLock::RenderLock(Mode mode) {
-    isLocked = xSemaphoreTake(activityManager.renderingMutex, mode == Mode::Try ? 0 : portMAX_DELAY) == pdTRUE;
-    assert((mode == Mode::Try || isLocked) && "Blocking render lock acquisition failed");
-  }
-
-  RenderLock::RenderLock(Activity&) : RenderLock(Mode::Blocking) {}
-
-  RenderLock::~RenderLock() {
-    if (isLocked) {
-      xSemaphoreGive(activityManager.renderingMutex);
-      isLocked = false;
-    }
-  }
-
-  void RenderLock::unlock() {
-    if (isLocked) {
-      xSemaphoreGive(activityManager.renderingMutex);
-      isLocked = false;
-    }
-  }
-
-  /**
-   *
-   * Checks if renderingMutex is busy.
-   *
-   * @return true if renderingMutex is busy, otherwise false.
-   *
-   */
-  bool RenderLock::peek() { return xQueuePeek(activityManager.renderingMutex, NULL, 0) != pdTRUE; };
+/**
+ *
+ * Checks if renderingMutex is busy.
+ *
+ * @return true if renderingMutex is busy, otherwise false.
+ *
+ */
+bool RenderLock::peek() { return xQueuePeek(activityManager.renderingMutex, NULL, 0) != pdTRUE; };
