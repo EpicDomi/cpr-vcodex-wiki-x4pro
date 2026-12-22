@@ -682,45 +682,33 @@ def generate_strings_cpp(
     lines.append(I18N_NAMESPACE_OPEN)
     lines.append("")
 
-    en_strings = [translations[key][0] for key in string_keys]
-    en_offsets: List[int] = []
+    en_offset_of: Dict[str, int] = {}
 
     for lang_idx, code in enumerate(languages):
         if code not in compiled:
             continue
-        lang_strings = [translations[key][lang_idx] for key in string_keys]
-        is_english = lang_idx == 0
-
-        if is_english:
-            # Precompute byte offsets (UTF-8 encoded, +1 per string for null terminator)
-            offsets: List[int] = []
-            current_offset = 0
-            for s in lang_strings:
-                offsets.append(current_offset)
-                current_offset += len(s.encode("utf-8")) + 1
-            if current_offset > 0x7FFF:
-                raise ValueError(
-                    f"Language {code}: blob size ({current_offset} bytes) exceeds "
-                    "15-bit offset limit (32767)"
-                )
-            en_offsets = list(offsets)
-            blob_strings = lang_strings
-        else:
-            offsets = []
-            current_offset = 0
-            blob_strings = []
-            for i, (s, en_s) in enumerate(zip(lang_strings, en_strings)):
-                if s == en_s:
-                    offsets.append(en_offsets[i] | 0x8000)
-                else:
-                    offsets.append(current_offset)
-                    current_offset += len(s.encode("utf-8")) + 1
-                    blob_strings.append(s)
-            if current_offset > 0x7FFF:
-                raise ValueError(
-                    f"Language {code}: blob size ({current_offset} bytes) exceeds "
-                    "15-bit offset limit (32767)"
-                )
+        # Byte offset of each distinct string (UTF-8, +1 for the terminator).
+        # Texts that appear more than once are stored once.
+        offset_of: Dict[str, int] = {}
+        offsets: List[int] = []
+        blob_strings: List[str] = []
+        blob_size = 0
+        for text in (translations[key][lang_idx] for key in string_keys):
+            if text in en_offset_of:
+                offsets.append(en_offset_of[text] | 0x8000)
+                continue
+            if text not in offset_of:
+                offset_of[text] = blob_size
+                blob_strings.append(text)
+                blob_size += len(text.encode("utf-8")) + 1
+            offsets.append(offset_of[text])
+        if blob_size > 0x7FFF:
+            raise ValueError(
+                f"Language {code}: blob size ({blob_size} bytes) exceeds "
+                "15-bit offset limit (32767)"
+            )
+        if lang_idx == 0:
+            en_offset_of = offset_of
 
         # Flat string data blob — all strings concatenated with \0 separators.
         lines.append(f"const char STRINGS_{code}_DATA[] =")
@@ -941,22 +929,15 @@ def main(
             print()
             sys.exit(1)
 
-        # Compute per-language data blob sizes (after dedup).
-        # Non-English languages omit strings identical to English.
-        data_sizes = []
-        for i in range(len(languages)):
-            if i == 0:
-                data_sizes.append(
-                    sum(len(translations[k][0].encode("utf-8")) + 1 for k in string_keys)
-                )
-            else:
-                data_sizes.append(
-                    sum(
-                        len(translations[k][i].encode("utf-8")) + 1
-                        for k in string_keys
-                        if translations[k][i] != translations[k][0]
-                    )
-                )
+        # Per-language data size: each distinct text once, English texts only in English.
+        english = {translations[k][0] for k in string_keys}
+        data_sizes = [
+            sum(
+                len(text.encode("utf-8")) + 1
+                for text in {translations[k][i] for k in string_keys} - (english if i else set())
+            )
+            for i in range(len(languages))
+        ]
 
         _print_language_table(
             languages,
