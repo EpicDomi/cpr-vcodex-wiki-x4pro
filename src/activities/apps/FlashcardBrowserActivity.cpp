@@ -37,44 +37,6 @@ bool hasCsvExtension(const std::string_view filename) {
   return extension == ".csv";
 }
 
-void sortFileList(std::vector<std::string>& strs) {
-  std::sort(begin(strs), end(strs), [](const std::string& str1, const std::string& str2) {
-    const bool isDir1 = !str1.empty() && str1.back() == '/';
-    const bool isDir2 = !str2.empty() && str2.back() == '/';
-    if (isDir1 != isDir2) return isDir1;
-
-    const char* s1 = str1.c_str();
-    const char* s2 = str2.c_str();
-    while (*s1 && *s2) {
-      if (isdigit(*s1) && isdigit(*s2)) {
-        const char* start1 = s1;
-        const char* start2 = s2;
-        while (*s1 == '0') s1++;
-        while (*s2 == '0') s2++;
-        const char* num1 = s1;
-        const char* num2 = s2;
-        while (isdigit(*s1)) s1++;
-        while (isdigit(*s2)) s2++;
-        const int len1 = s1 - num1;
-        const int len2 = s2 - num2;
-        if (len1 != len2) return len1 < len2;
-        const int cmp = strncmp(num1, num2, len1);
-        if (cmp != 0) return cmp < 0;
-        const int leading1 = num1 - start1;
-        const int leading2 = num2 - start2;
-        if (leading1 != leading2) return leading1 < leading2;
-      } else {
-        const char c1 = static_cast<char>(tolower(*s1));
-        const char c2 = static_cast<char>(tolower(*s2));
-        if (c1 != c2) return c1 < c2;
-        ++s1;
-        ++s2;
-      }
-    }
-    return *s1 < *s2;
-  });
-}
-
 std::string getFileName(std::string filename) {
   if (!filename.empty() && filename.back() == '/') {
     filename.pop_back();
@@ -115,7 +77,7 @@ void FlashcardBrowserActivity::loadFiles() {
     file.close();
   }
   root.close();
-  sortFileList(files);
+  FsHelpers::sortFileList(files);
   rebuildRowItems();
 }
 
