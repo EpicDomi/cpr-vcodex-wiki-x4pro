@@ -47,7 +47,13 @@ constexpr size_t TEXT_BLOCK_SOFT_FLUSH_WORDS_WITH_CSS = 320;
 // Hard cap on the number of anchor IDs recorded per chapter (see upstream): a runaway count
 // usually means a converter put machine-generated IDs on every text fragment. TOC anchors
 // bypass this cap.
+#ifdef BOARD_HAS_PSRAM
+constexpr size_t MAX_ANCHORS_PER_CHAPTER = 4096;
+// Part of the budget above, so spans cannot crowd out headings and notes.
+constexpr size_t MAX_SPAN_ANCHORS_PER_CHAPTER = 3072;
+#else
 constexpr size_t MAX_ANCHORS_PER_CHAPTER = 1024;
+#endif
 constexpr size_t MAX_REFERENCED_ANCHORS_PER_CHAPTER = 1024;
 constexpr uint16_t MAX_REPEATED_IMAGE_RENDERS_PER_CHAPTER = 16;
 constexpr uint32_t LONG_PARSE_SERVICE_INTERVAL_MS = 50;
@@ -649,7 +655,15 @@ bool ChapterHtmlSlimParser::isReferencedAnchor(const std::string& anchor) const 
 bool ChapterHtmlSlimParser::shouldRecordAnchor(const char* elementName, const std::string& anchor) const {
   if (std::find(tocAnchors.begin(), tocAnchors.end(), anchor) != tocAnchors.end()) return true;
   if (isReferencedAnchor(anchor)) return true;
-  if (isNonNavigableInlineElement(elementName)) return false;
+  if (isNonNavigableInlineElement(elementName)) {
+#ifdef BOARD_HAS_PSRAM
+    // Other chapters can link here (common in converted books), so keep these where memory
+    // allows. Kobo's reading-position spans are never link targets.
+    return anchorData.size() < MAX_SPAN_ANCHORS_PER_CHAPTER && anchor.rfind("kobo.", 0) != 0;
+#else
+    return false;
+#endif
+  }
   return anchorData.size() < MAX_ANCHORS_PER_CHAPTER;
 }
 
@@ -1847,9 +1861,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       } else if (strcmp(atts[i], "id") == 0) {
         // Defer both anchor recording and TOC page breaks until startNewTextBlock,
         // after the previous block is flushed to pages via makePages().
-        // shouldRecordAnchor keeps TOC anchors and every anchor a link in this book
-        // targets, and otherwise skips IDs on non-navigable inline elements (converters
-        // can inject tens of thousands of <span id>s per chapter, exhausting the heap).
+        // shouldRecordAnchor keeps TOC anchors and every anchor a link in this chapter
+        // targets, and limits IDs on non-navigable inline elements (converters can inject
+        // tens of thousands of <span id>s per chapter, exhausting the heap).
         const char* idValue = atts[i + 1];
         idAttr = idValue;
         if (self->shouldRecordAnchor(name, idValue)) {

@@ -96,7 +96,7 @@ namespace {
 // v80 (CPR-vCodex): merge of CrossPoint 2.0.0, adding the forced paragraph indent flag.
 // v82 (CPR-vCodex): merge of CrossPoint develop: both header additions (forced indents
 //      and publisherFonts), above both lineages so every existing cache rebuilds once.
-constexpr uint8_t SECTION_FILE_VERSION = 82;
+constexpr uint8_t SECTION_FILE_VERSION = 83;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

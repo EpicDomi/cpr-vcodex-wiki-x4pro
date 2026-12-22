@@ -1163,7 +1163,7 @@ bool Epub::generateThumbBmpForCover(int width, int height, const std::string& th
       Storage.remove(thumbPath.c_str());
 
       if (!permanentJpegFailure) {
-        // Transient failure (OOM) — keep temp JPEG so a retry can attempt it later.
+        // Transient failure (OOM): the next attempt extracts the cover again.
         Storage.remove(coverJpgTempPath.c_str());
         return false;
       }
