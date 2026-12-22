@@ -15,6 +15,9 @@
 #include <WiFi.h>
 #include <esp_efuse.h>
 #include <esp_efuse_table.h>
+#include <fcntl.h>
+#include <lwip/sockets.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -179,66 +182,41 @@ bool isProtectedItemName(const String& name) {
   return false;
 }
 
-void sendJsonEscaped(WebServer* server, const char* value) {
-  server->sendContent("\"", 1);
-  if (!value) {
-    server->sendContent("\"", 1);
-    return;
+// Collects a streamed reply into ~1 KB chunks. Each sendContent() is three
+// socket writes; hundreds of tiny writes fill lwIP's send queue (errno 11) and
+// stall the single-threaded server for seconds while other requests wait.
+// A Print, so serializeJson() writes straight into the chunk buffer.
+class ChunkedReply final : public Print {
+ public:
+  explicit ChunkedReply(WebServer& server) : server_(server) {}
+  using Print::write;
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t* data, size_t len) override {
+    if (used_ + len > sizeof(buffer_)) flush();
+    if (len >= sizeof(buffer_)) {
+      server_.sendContent(reinterpret_cast<const char*>(data), len);
+      return len;
+    }
+    memcpy(buffer_ + used_, data, len);
+    used_ += len;
+    return len;
+  }
+  void flush() override {
+    if (used_ == 0) return;
+    server_.sendContent(buffer_, used_);
+    used_ = 0;
+  }
+  // Ends the chunked stream after the buffered data.
+  void end() {
+    flush();
+    server_.sendContent("");
   }
 
-  char buffer[96];
-  size_t pos = 0;
-  auto flush = [&] {
-    if (pos > 0) {
-      server->sendContent(buffer, pos);
-      pos = 0;
-    }
-  };
-  auto append = [&](const char* text) {
-    while (*text) {
-      if (pos >= sizeof(buffer)) flush();
-      buffer[pos++] = *text++;
-    }
-  };
-
-  for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(value); *cursor; ++cursor) {
-    switch (*cursor) {
-      case '"':
-        append("\\\"");
-        break;
-      case '\\':
-        append("\\\\");
-        break;
-      case '\b':
-        append("\\b");
-        break;
-      case '\f':
-        append("\\f");
-        break;
-      case '\n':
-        append("\\n");
-        break;
-      case '\r':
-        append("\\r");
-        break;
-      case '\t':
-        append("\\t");
-        break;
-      default:
-        if (*cursor < 0x20) {
-          char escaped[7];
-          snprintf(escaped, sizeof(escaped), "\\u%04x", *cursor);
-          append(escaped);
-        } else {
-          if (pos >= sizeof(buffer)) flush();
-          buffer[pos++] = static_cast<char>(*cursor);
-        }
-        break;
-    }
-  }
-  flush();
-  server->sendContent("\"", 1);
-}
+ private:
+  WebServer& server_;
+  char buffer_[1024];
+  size_t used_ = 0;
+};
 
 }  // namespace
 
@@ -458,8 +436,8 @@ void CrossPointWebServer::begin(GfxRenderer& renderer) {
     LOG_ERR("WEB", "Insufficient heap for WebSocket; HTTP upload fallback remains available");
   }
 
-  udpActive = udp.begin(LOCAL_UDP_PORT);
-  LOG_DBG("WEB", "Discovery UDP %s on port %d", udpActive ? "enabled" : "failed", LOCAL_UDP_PORT);
+  openDiscoverySocket();
+  LOG_DBG("WEB", "Discovery UDP %s on port %d", discoverySocket >= 0 ? "enabled" : "failed", LOCAL_UDP_PORT);
 
   // Do not subscribe the serving task to the task watchdog. Arduino WebServer
   // permits five-second client and ACK waits, which can consume the entire
@@ -526,10 +504,7 @@ void CrossPointWebServer::stop() {
     LOG_DBG("WEB", "WebSocket server stopped");
   }
 
-  if (udpActive) {
-    udp.stop();
-    udpActive = false;
-  }
+  closeDiscoverySocket();
 
   // Brief delay to allow any in-flight handleClient() calls to complete
   delay(20);
@@ -581,27 +556,51 @@ void CrossPointWebServer::handleClient() {
     closeIdleWsClients(*wsServer);
   }
 
-  // Respond to discovery broadcasts
-  if (udpActive) {
-    int packetSize = udp.parsePacket();
-    if (packetSize > 0) {
-      char buffer[16];
-      int len = udp.read(buffer, sizeof(buffer) - 1);
-      if (len > 0) {
-        buffer[len] = '\0';
-        if (strcmp(buffer, "hello") == 0) {
-          String hostname = WiFi.getHostname();
-          if (hostname.isEmpty()) {
-            hostname = "crosspoint";
-          }
-          String message = "crosspoint (on " + hostname + ");" + String(wsPort);
-          udp.beginPacket(udp.remoteIP(), udp.remotePort());
-          udp.write(reinterpret_cast<const uint8_t*>(message.c_str()), message.length());
-          udp.endPacket();
-        }
-      }
-    }
+  answerDiscovery();
+}
+
+// Discovery uses a plain socket: NetworkUDP keeps a 1,460-byte send buffer
+// while it is open, for a reply of a few dozen bytes.
+void CrossPointWebServer::openDiscoverySocket() {
+  if (discoverySocket >= 0) return;
+  const int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (fd < 0) return;
+  sockaddr_in addr = {};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(LOCAL_UDP_PORT);
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 ||
+      fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK) < 0) {
+    close(fd);
+    return;
   }
+  discoverySocket = fd;
+}
+
+void CrossPointWebServer::closeDiscoverySocket() {
+  if (discoverySocket < 0) return;
+  close(discoverySocket);
+  discoverySocket = -1;
+}
+
+// Answers a "hello" broadcast with the device name and WebSocket port.
+void CrossPointWebServer::answerDiscovery() const {
+  if (discoverySocket < 0) return;
+  char buffer[16];
+  sockaddr_in from = {};
+  socklen_t fromLen = sizeof(from);
+  const int len =
+      recvfrom(discoverySocket, buffer, sizeof(buffer) - 1, 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
+  if (len <= 0) return;
+  buffer[len] = '\0';
+  if (strcmp(buffer, "hello") != 0) return;
+  const char* hostname = WiFi.getHostname();
+  char message[96];
+  const int messageLen = snprintf(message, sizeof(message), "crosspoint (on %s);%u",
+                                  hostname && hostname[0] ? hostname : "crosspoint", static_cast<unsigned>(wsPort));
+  if (messageLen <= 0) return;
+  sendto(discoverySocket, message, std::min(static_cast<size_t>(messageLen), sizeof(message) - 1), 0,
+         reinterpret_cast<sockaddr*>(&from), fromLen);
 }
 
 CrossPointWebServer::WsUploadStatus CrossPointWebServer::getWsUploadStatus() const {
@@ -703,7 +702,7 @@ void CrossPointWebServer::handleStatus() const {
   server->send(200, "application/json", response);
 }
 
-void CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor, void* context) const {
+void CrossPointWebServer::scanFiles(const char* path, const std::function<void(FileInfo)>& callback) const {
   HalFile root = Storage.open(path);
   if (!root) {
     LOG_DBG("WEB", "Failed to open directory: %s", path);
@@ -750,7 +749,7 @@ void CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor,
         info.isEpub = isEpubFile(info.name);
       }
 
-      visitor(info, context);
+      callback(info);
     }
 
     file.close();
@@ -775,27 +774,25 @@ void CrossPointWebServer::handleIfFoundPage() const {
 void CrossPointWebServer::handleGetIfFound() const {
   std::string path = IfFoundFile::findPath();
   const bool exists = !path.empty();
-  if (!exists) {
-    path = IfFoundFile::DEFAULT_PATH;
+  if (!exists) path = IfFoundFile::DEFAULT_PATH;
+
+  JsonDocument doc;
+  doc["exists"] = exists;
+  doc["path"] = path;
+  doc["maxBytes"] = IfFoundFile::MAX_BYTES;
+  doc["content"] = exists ? IfFoundFile::readNormalized(path) : std::string();
+  if (doc.overflowed()) {
+    LOG_ERR("WEB", "OOM: if_found content");
+    server->send(503, "application/json", "{\"error\":\"out of memory\"}");
+    return;
   }
-  const std::string content = exists ? IfFoundFile::readNormalized(path) : "";
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  server->sendContent("{\"exists\":");
-  server->sendContent(exists ? "true" : "false");
-  server->sendContent(",\"path\":");
-  sendJsonEscaped(server.get(), path.c_str());
-  server->sendContent(",\"maxBytes\":");
-  char buffer[24];
-  snprintf(buffer, sizeof(buffer), "%u", static_cast<unsigned>(IfFoundFile::MAX_BYTES));
-  server->sendContent(buffer);
-  server->sendContent(",\"content\":");
-  sendJsonEscaped(server.get(), content.c_str());
-  server->sendContent("}");
-  server->sendContent("");
-  LOG_DBG("WEB", "Served if_found content path=%s exists=%d bytes=%u", path.c_str(), exists,
-          static_cast<unsigned>(content.size()));
+  ChunkedReply reply(*server);
+  serializeJson(doc, reply);
+  reply.end();
+  LOG_DBG("WEB", "Served if_found content path=%s exists=%d", path.c_str(), exists);
 }
 
 void CrossPointWebServer::handlePostIfFound() {
@@ -825,16 +822,13 @@ void CrossPointWebServer::handlePostIfFound() {
     return;
   }
 
-  server->setContentLength(CONTENT_LENGTH_UNKNOWN);
-  server->send(200, "application/json", "");
-  server->sendContent("{\"ok\":true,\"path\":");
-  sendJsonEscaped(server.get(), path.c_str());
-  server->sendContent(",\"bytes\":");
-  char buffer[24];
-  snprintf(buffer, sizeof(buffer), "%u", static_cast<unsigned>(written));
-  server->sendContent(buffer);
-  server->sendContent("}");
-  server->sendContent("");
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["path"] = path;
+  doc["bytes"] = written;
+  String response;
+  serializeJson(doc, response);
+  server->send(200, "application/json", response);
   LOG_DBG("WEB", "Saved if_found content path=%s bytes=%u", path.c_str(), static_cast<unsigned>(written));
 }
 
@@ -847,83 +841,27 @@ void CrossPointWebServer::handleFileListData() const {
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  // Keep writes near a TCP segment without adding 1.4KB to this task's stack.
-  // Allocation is fallible; low-memory devices retain the per-entry path.
-  constexpr size_t BATCH_CAPACITY = 1400;
-  constexpr size_t OUTPUT_CAPACITY = 640;
-  constexpr size_t FALLBACK_OUTPUT_CAPACITY = 240;
-  auto scratch = makeUniqueNoThrow<char[]>(BATCH_CAPACITY + OUTPUT_CAPACITY);
-  char fallbackOutput[FALLBACK_OUTPUT_CAPACITY];
+  ChunkedReply reply(*server);
+  reply.write("[");
+  bool seenFirst = false;
   JsonDocument doc;
 
-  struct FileListContext {
-    WebServer* server;
-    char* batch;
-    size_t batchLength;
-    char* output;
-    size_t outputCapacity;
-    JsonDocument* doc;
-    bool seenFirst;
-  } context{server.get(),
-            scratch ? scratch.get() : nullptr,
-            0,
-            scratch ? scratch.get() + BATCH_CAPACITY : fallbackOutput,
-            scratch ? OUTPUT_CAPACITY : FALLBACK_OUTPUT_CAPACITY,
-            &doc,
-            false};
-
-  if (context.batch) {
-    context.batch[context.batchLength++] = '[';
-  } else {
-    LOG_ERR("WEB", "OOM: file list scratch buffer; using limited per-entry sends");
-    server->sendContent("[");
-  }
-
-  scanFiles(
-      currentPath.c_str(),
-      [](const FileInfo& info, void* rawContext) {
-        auto& context = *static_cast<FileListContext*>(rawContext);
-        context.doc->clear();
-        (*context.doc)["name"] = info.name;
-        (*context.doc)["size"] = info.size;
-        (*context.doc)["isDirectory"] = info.isDirectory;
-        (*context.doc)["isEpub"] = info.isEpub;
-
-        const size_t written = serializeJson(*context.doc, context.output, context.outputCapacity);
-        if (written >= context.outputCapacity) {
-          LOG_DBG("WEB", "Skipping file entry with oversized JSON for name: %s", info.name.c_str());
-          return;
-        }
-
-        const size_t required = written + (context.seenFirst ? 1 : 0);
-        if (context.batch) {
-          if (context.batchLength + required > BATCH_CAPACITY) {
-            context.server->sendContent(context.batch, context.batchLength);
-            context.batchLength = 0;
-          }
-          if (context.seenFirst) context.batch[context.batchLength++] = ',';
-          memcpy(context.batch + context.batchLength, context.output, written);
-          context.batchLength += written;
-        } else {
-          if (context.seenFirst) context.server->sendContent(",");
-          context.server->sendContent(context.output);
-        }
-        context.seenFirst = true;
-      },
-      &context);
-
-  if (context.batch) {
-    if (context.batchLength + 1 > BATCH_CAPACITY) {
-      server->sendContent(context.batch, context.batchLength);
-      context.batchLength = 0;
+  scanFiles(currentPath.c_str(), [&reply, &doc, &seenFirst](const FileInfo& info) {
+    doc.clear();
+    doc["name"] = info.name;
+    doc["size"] = info.size;
+    doc["isDirectory"] = info.isDirectory;
+    doc["isEpub"] = info.isEpub;
+    if (doc.overflowed()) {
+      LOG_ERR("WEB", "OOM: file entry JSON for %s", info.name.c_str());
+      return;
     }
-    context.batch[context.batchLength++] = ']';
-    server->sendContent(context.batch, context.batchLength);
-  } else {
-    server->sendContent("]");
-  }
-  // End of streamed response, empty chunk to signal client
-  server->sendContent("");
+    if (seenFirst) reply.write(',');
+    seenFirst = true;
+    serializeJson(doc, reply);
+  });
+  reply.write("]");
+  reply.end();
   LOG_DBG("WEB", "Served file listing page for path: %s", currentPath.c_str());
 }
 
@@ -1632,24 +1570,27 @@ void CrossPointWebServer::handleGetSettings() const {
   // three built-in fonts.
   std::vector<DictionaryEntry> dictionaries;
   DictionaryRegistry::discover(dictionaries);
-  const auto& settings = getSettingsList(&sdFontSystem.registry(), &dictionaries);
+  // ?keys=a,b returns only those settings, so a plugin need not read the whole list.
+  const auto wants = [](const char* key) { return key != nullptr; };  // skip action rows
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
-  server->sendContent("[");
+  ChunkedReply reply(*server);
+  reply.write("[");
 
-  char output[512];
-  constexpr size_t outputSize = sizeof(output);
   bool seenFirst = false;
   JsonDocument doc;
 
-  for (const auto& s : settings) {
-    if (!s.key || s.webHidden) continue;  // Skip ACTION-only entries
+  // One entry at a time: building the whole list first can exhaust the heap
+  // right after a plugin relay.
+  forEachSetting(&sdFontSystem.registry(), &dictionaries, wants, [&](const SettingInfo& s) {
+    if (s.webHidden) return;
 
     doc.clear();
     doc["key"] = s.key;
     doc["name"] = I18N.get(s.nameId);
-    doc["category"] = I18N.get(s.category);
+    // No category: persisted and readable by plugins, but not a row on the settings page.
+    if (s.category != StrId::STR_NONE_OPT) doc["category"] = I18N.get(s.category);
 
     switch (s.type) {
       case SettingType::TOGGLE: {
@@ -1709,36 +1650,23 @@ void CrossPointWebServer::handleGetSettings() const {
         break;
       }
       default:
-        continue;
+        return;
     }
 
-    const char* json = output;
-    // Only entries over the stack buffer use the heap, e.g. fontFamily with many SD families.
-    std::unique_ptr<char[]> large;
-    size_t len = serializeJson(doc, output, outputSize);
-    if (len >= outputSize) {
-      len = measureJson(doc);
-      large.reset(new (std::nothrow) char[len + 1]);
-      if (!large) {
-        LOG_ERR("WEB", "OOM: setting JSON for %s (%zu bytes)", s.key, len);
-        continue;
-      }
-      serializeJson(doc, large.get(), len + 1);
-      json = large.get();
+    // A truncated options list would shift option indexes, so skip the entry instead.
+    if (doc.overflowed()) {
+      LOG_ERR("WEB", "OOM: setting JSON for %s", s.key);
+      return;
     }
-
-    if (seenFirst) {
-      server->sendContent(",");
-    } else {
-      seenFirst = true;
-    }
-    server->sendContent(json, len);
+    if (seenFirst) reply.write(',');
+    seenFirst = true;
+    serializeJson(doc, reply);
     yield();                          // Yield to allow WiFi and other tasks to process during a slow send
-    resetTaskWatchdogIfSubscribed();  // Reset watchdog: each sendContent() is a blocking network write
-  }
+    resetTaskWatchdogIfSubscribed();  // Reset watchdog: writing a full chunk blocks on the network
+  });
 
-  server->sendContent("]");
-  server->sendContent("");
+  reply.write("]");
+  reply.end();
   LOG_DBG("WEB", "Served settings API");
 }
 

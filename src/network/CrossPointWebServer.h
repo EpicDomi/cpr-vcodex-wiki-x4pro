@@ -2,11 +2,10 @@
 
 #include <ArduinoJson.h>
 #include <HalStorage.h>
-#include <NetworkUdp.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 
-#include <array>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -79,9 +78,11 @@ class CrossPointWebServer {
   bool running = false;
   bool apMode = false;  // true when running in AP mode, false for STA mode
   uint16_t port = 80;
-  uint16_t wsPort = 81;  // WebSocket port
-  NetworkUDP udp;
-  bool udpActive = false;
+  uint16_t wsPort = 81;      // WebSocket port
+  int discoverySocket = -1;  // UDP discovery, -1 when closed
+  void openDiscoverySocket();
+  void closeDiscoverySocket();
+  void answerDiscovery() const;
   std::function<bool()> uploadCancelCheck;
   bool dropUploadIfCancelled() const;
 
@@ -91,8 +92,7 @@ class CrossPointWebServer {
   void abortWsUpload(const char* tag);
 
   // File scanning
-  using FileVisitor = void (*)(const FileInfo& info, void* context);
-  void scanFiles(const char* path, FileVisitor visitor, void* context) const;
+  void scanFiles(const char* path, const std::function<void(FileInfo)>& callback) const;
   bool isEpubFile(const String& filename) const;
 
   // Dispatches every route from one table, defined in the .cpp file.
