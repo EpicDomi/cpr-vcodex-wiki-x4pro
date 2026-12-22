@@ -544,7 +544,6 @@ bool ZipFile::readFileToStream(const char* filename, Print& out, const size_t ch
 
     bool success = false;
     size_t totalProduced = 0;
-    uint8_t noProgressLoops = 0;
 
     while (true) {
       size_t produced;

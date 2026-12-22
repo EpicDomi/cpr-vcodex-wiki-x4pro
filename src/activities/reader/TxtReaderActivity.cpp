@@ -477,7 +477,6 @@ void TxtReaderActivity::loop() {
                     heldMs >= ReaderUtils::SKIP_HOLD_MS;
   const int amount = skip ? 10 : 1;
   RenderLock turnLock(*this);
-  const int previousPage = currentPage;
 
   if (prevTriggered) {
     if (skipPages(-amount)) {

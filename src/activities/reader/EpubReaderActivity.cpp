@@ -83,12 +83,6 @@ namespace {
 // SETTINGS.longPressMenuFunction action that fires from a held Confirm.
 constexpr unsigned long bookmarkToggleMs = 700;
 // pages per minute, first item is 1 to prevent division by zero if accessed
-// The X4 Pro and X4 Classic carry the X4's panel but sit outside isXteinkDevice()
-// (that helper also gates power management). Overlay refresh choices are per-panel:
-// this family runs the grayscale anti-aliasing pass, so chrome painted over a
-// fresh page needs the HALF ghost-cleanup and closing re-renders the page.
-bool xteinkClassPanel() { return gpio.isXteinkDevice() || BoardConfig::isX4Pro() || BoardConfig::isX4Classic(); }
-
 constexpr int PAGE_TURN_RATES[] = {1, 1, 3, 6, 12};
 
 // Word i's font: headings and CSS font-size runs can differ from the section font.

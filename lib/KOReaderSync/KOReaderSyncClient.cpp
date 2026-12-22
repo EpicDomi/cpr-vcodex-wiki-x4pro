@@ -135,10 +135,6 @@ bool startsWithIgnoreCase(const char* value, const char* prefix) {
   return true;
 }
 
-bool startsWithIgnoreCase(const std::string& value, const char* prefix) {
-  return startsWithIgnoreCase(value.c_str(), prefix);
-}
-
 bool urlUsesTls(const char* url) { return startsWithIgnoreCase(url, "https://"); }
 
 bool urlUsesTls(const std::string& url) { return urlUsesTls(url.c_str()); }

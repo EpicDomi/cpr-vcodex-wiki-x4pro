@@ -10,7 +10,6 @@
 
 enum class ShortcutId {
   BrowseFiles = 0,
-  Stats,  // Legacy: replaced by ReadingStats, kept only so old code paths remain harmless.
   SyncDay,
   Settings,
   ReadingStats,

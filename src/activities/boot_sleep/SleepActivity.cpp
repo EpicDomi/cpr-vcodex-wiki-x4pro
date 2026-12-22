@@ -1100,12 +1100,6 @@ BitmapPlacement getBitmapPlacement(const Bitmap& bitmap, const Rect& target, con
   return placement;
 }
 
-void drawCoverBitmapInRect(const GfxRenderer& renderer, const Bitmap& bitmap, const Rect& target) {
-  const bool crop = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
-  const BitmapPlacement placement = getBitmapPlacement(bitmap, target, crop);
-  renderer.drawBitmap(bitmap, placement.x, placement.y, target.width, target.height, placement.cropX, placement.cropY);
-}
-
 BitmapPlacement getFullScreenBitmapPlacement(const Bitmap& bitmap, const int pageWidth, const int pageHeight) {
   BitmapPlacement placement;
   float cropX = 0.0f;

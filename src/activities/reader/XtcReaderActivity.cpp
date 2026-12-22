@@ -315,7 +315,6 @@ void XtcReaderActivity::loop() {
                          heldMs >= ReaderUtils::SKIP_HOLD_MS;
   const int skipAmount = skipPages ? 10 : 1;
   RenderLock turnLock(*this);
-  const uint32_t previousPage = currentPage;
 
   if (prevTriggered) {
     READING_STATS.noteActivity();

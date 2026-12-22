@@ -273,25 +273,6 @@ std::array<ProfileSection, 4> getProfileSections(const ReadingProfileSummary& su
           ProfileSection{&summary.depth, getSectionDescriptionId(summary.depth.labelId)}};
 }
 
-int getContentBottom(const GfxRenderer& renderer, const int contentTop, const ReadingProfileSummary& summary,
-                     const std::array<std::vector<std::string>, 4>& sectionDescriptionLines) {
-  int sectionTop =
-      contentTop + RADAR_TOP_GAP + RADAR_SECTION_HEIGHT + SCORE_TOP_GAP + SCORE_CARD_HEIGHT + SECTION_ROW_GAP;
-  const auto sections = getProfileSections(summary);
-  for (size_t index = 0; index < sections.size(); ++index) {
-    const auto& section = sections[index];
-    const auto& descriptionLines = sectionDescriptionLines[index];
-    const int cardHeight = getSectionCardHeight(*section.summary);
-    sectionTop +=
-        SECTION_TITLE_HEIGHT + SECTION_DESCRIPTION_TOP_GAP +
-        static_cast<int>(descriptionLines.size()) * renderer.getLineHeight(UI_10_FONT_ID) +
-        SECTION_DESCRIPTION_BOTTOM_GAP + cardHeight +
-        (section.summary->tertiaryLabelId != StrId::STR_NONE_OPT ? SECTION_EXTRA_CARD_ROW_GAP + cardHeight : 0) +
-        SECTION_ROW_GAP;
-  }
-  return sectionTop;
-}
-
 ReadingProfileSummary buildReadingProfileSummary() {
   ReadingProfileSummary summary;
   summary.habit.labelId = StrId::STR_HABIT;
