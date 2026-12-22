@@ -114,7 +114,6 @@ class ReadingStatsStore {
   void normalizeBook(ReadingBookStats& book);
   void normalizeBooks();
   void rememberBookPath(ReadingBookStats& book, const std::string& path);
-  void rememberBookIdAlias(ReadingBookStats& book, const std::string& bookId);
   size_t getOrCreateBookIndex(const std::string& path, const std::string& title, const std::string& author,
                               const std::string& coverBmpPath, const std::string& preferredBookId = "");
   void touchBook(size_t index);

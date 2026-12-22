@@ -481,8 +481,6 @@ void ReadingStatsStore::rememberBookPath(ReadingBookStats& book, const std::stri
   dedupeStrings(book.knownPaths);
 }
 
-void ReadingStatsStore::rememberBookIdAlias(ReadingBookStats&, const std::string&) {}
-
 void ReadingStatsStore::mergeBookInto(ReadingBookStats& primary, const ReadingBookStats& duplicate) {
   const uint32_t primaryLastReadAtBefore = primary.lastReadAt;
 
