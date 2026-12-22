@@ -6,12 +6,13 @@
 
 #include <string>
 
+#include "BookIdentity.h"
+#include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "FavoritesStore.h"
 #include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
-#include "BookIdentity.h"
 
 namespace {
 constexpr char FINISHED_BOOKS_DIRECTORY[] = "/finished_books";
@@ -43,8 +44,7 @@ std::string makeUniqueDestinationPath(const std::string& sourcePath) {
 
   std::string candidate = std::string(FINISHED_BOOKS_DIRECTORY) + "/" + filename;
   for (int copyIndex = 2; Storage.exists(candidate.c_str()) && copyIndex < 100; ++copyIndex) {
-    candidate =
-        std::string(FINISHED_BOOKS_DIRECTORY) + "/" + stem + " (" + std::to_string(copyIndex) + ")" + extension;
+    candidate = std::string(FINISHED_BOOKS_DIRECTORY) + "/" + stem + " (" + std::to_string(copyIndex) + ")" + extension;
   }
   return candidate;
 }
@@ -81,7 +81,8 @@ MoveResult moveCompletedBookIfEnabled(const std::string& sourcePath, const std::
     return result;
   }
 
-  if (!Storage.rename(result.sourcePath.c_str(), destinationPath.c_str())) {
+  // Clippings are filed under the book's path, so they must move with it.
+  if (!ClippingStore::moveBook(result.sourcePath, destinationPath)) {
     LOG_ERR("CBM", "Failed to move completed book: %s -> %s", result.sourcePath.c_str(), destinationPath.c_str());
     return result;
   }
