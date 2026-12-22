@@ -150,6 +150,19 @@ bool TimeUtils::setCurrentDate(const int year, const unsigned month, const unsig
   if (!getTimestampForLocalDate(year, month, day, &epoch)) {
     return false;
   }
+  // Midday stands in for an unknown time; a running clock keeps its own.
+  const time_t now = static_cast<time_t>(getAuthoritativeTimestamp());
+  tm current = {};
+  tm target = {};
+  const time_t midday = static_cast<time_t>(epoch);
+  if (now > 0 && localtime_r(&now, &current) && localtime_r(&midday, &target)) {
+    target.tm_hour = current.tm_hour;
+    target.tm_min = current.tm_min;
+    target.tm_sec = current.tm_sec;
+    target.tm_isdst = -1;
+    const time_t kept = mktime(&target);
+    if (kept > 0 && isClockValid(static_cast<uint32_t>(kept))) epoch = static_cast<uint32_t>(kept);
+  }
 
   timeval tv{};
   tv.tv_sec = epoch;
