@@ -1687,7 +1687,8 @@ void ReadingStatsStore::reset() {
 }
 
 bool ReadingStatsStore::exportToFile(const std::string& path) const {
-  if (path.empty()) {
+  // While released for the network the store is empty: the file on disk is not.
+  if (path.empty() || releasedForNetwork) {
     return false;
   }
   return JsonSettingsIO::saveReadingStats(*this, path.c_str());

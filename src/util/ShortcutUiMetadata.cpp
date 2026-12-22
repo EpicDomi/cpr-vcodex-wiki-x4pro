@@ -76,7 +76,7 @@ std::string getFileTransferShortcutSubtitle() {
   const bool isStaConnected = (wifiMode & WIFI_MODE_STA) != 0 && WiFi.status() == WL_CONNECTED;
 
   if (isApMode) {
-    return "AP";
+    return tr(STR_HOTSPOT_MODE);
   }
   if (isStaConnected) {
     const String ip = WiFi.localIP().toString();
@@ -91,9 +91,6 @@ std::string getFileTransferShortcutSubtitle() {
 }  // namespace
 
 std::string ShortcutUiMetadata::getName(const ShortcutDefinition& definition) {
-  if (definition.id == ShortcutId::Wiki) {
-    return "Wikipedia";
-  }
   if (definition.id == ShortcutId::SyncDay && SETTINGS.isHardwareRtcAutoDayClockActive()) {
     return I18N.get(StrId::STR_CLOCK_SYNC_NOW);
   }
@@ -123,8 +120,6 @@ std::string ShortcutUiMetadata::getSubtitle(const ShortcutDefinition& definition
       return getFileTransferShortcutSubtitle();
     case ShortcutId::OpdsBrowser:
       return std::to_string(OPDS_STORE.getCount());
-    case ShortcutId::Wiki:
-      return "Offline wiki";
     default:
       return (definition.descriptionId == StrId::STR_NONE_OPT) ? "" : std::string(I18N.get(definition.descriptionId));
   }

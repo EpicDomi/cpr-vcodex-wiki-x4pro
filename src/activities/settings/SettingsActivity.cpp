@@ -503,7 +503,7 @@ std::string getNetworkSettingValueText() {
   const bool isApMode = (wifiMode & WIFI_MODE_AP) != 0;
   const bool isStaConnected = (wifiMode & WIFI_MODE_STA) != 0 && WiFi.status() == WL_CONNECTED;
   if (isApMode) {
-    return "AP";
+    return tr(STR_HOTSPOT_MODE);
   }
   if (isStaConnected) {
     const String ssid = WiFi.SSID();
