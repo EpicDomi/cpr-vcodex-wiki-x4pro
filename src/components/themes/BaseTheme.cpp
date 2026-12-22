@@ -8,10 +8,8 @@
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <Logging.h>
-#include <Utf8.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -41,8 +39,6 @@ void BaseTheme::setCheckboxRow(freeink::ui::ListItem& item, const bool checked) 
 
 // Internal constants
 namespace {
-constexpr int homeMenuMargin = 20;
-constexpr int homeMarginTop = 30;
 constexpr int bookmarkStatusIconWidth = 16;
 constexpr int bookmarkStatusIconHeight = 14;
 constexpr int bookmarkStatusIconGap = 4;
@@ -57,76 +53,6 @@ void drawBookmarkStatusIcon(const GfxRenderer& renderer, const int x, const int 
       renderer.drawPixel(x + col, y + row, (byte & mask) != 0);
     }
   }
-}
-
-std::vector<int> allocateTabTextWidths(const std::vector<int>& desiredWidths, int textBudget) {
-  const int tabCount = static_cast<int>(desiredWidths.size());
-  std::vector<int> widths(tabCount, 0);
-  if (tabCount == 0 || textBudget <= 0) {
-    return widths;
-  }
-
-  std::vector<bool> fixed(tabCount, false);
-  int remainingBudget = textBudget;
-  int remainingCount = tabCount;
-  while (remainingCount > 0) {
-    const int fairWidth = std::max(0, remainingBudget / remainingCount);
-    bool fixedAny = false;
-    for (int i = 0; i < tabCount; ++i) {
-      if (!fixed[i] && desiredWidths[i] <= fairWidth) {
-        widths[i] = desiredWidths[i];
-        fixed[i] = true;
-        remainingBudget -= desiredWidths[i];
-        --remainingCount;
-        fixedAny = true;
-      }
-    }
-    if (!fixedAny) {
-      break;
-    }
-  }
-
-  if (remainingCount > 0) {
-    const int fairWidth = std::max(0, remainingBudget / remainingCount);
-    for (int i = 0; i < tabCount; ++i) {
-      if (!fixed[i]) {
-        widths[i] = fairWidth;
-      }
-    }
-  }
-  return widths;
-}
-
-std::string fitTabTextToWidth(const GfxRenderer& renderer, const int fontId, const char* text, const int maxWidth,
-                              const EpdFontFamily::Style style) {
-  if (!text || maxWidth <= 0) {
-    return {};
-  }
-  if (renderer.getTextWidth(fontId, text, style) <= maxWidth) {
-    return text;
-  }
-
-  std::vector<size_t> charEnds;
-  const auto* start = reinterpret_cast<const unsigned char*>(text);
-  const auto* cursor = start;
-  while (*cursor != '\0') {
-    utf8NextCodepoint(&cursor);
-    charEnds.push_back(static_cast<size_t>(cursor - start));
-  }
-
-  size_t low = 0;
-  size_t high = charEnds.size();
-  while (low < high) {
-    const size_t mid = low + (high - low + 1) / 2;
-    const std::string candidate(text, charEnds[mid - 1]);
-    if (renderer.getTextWidth(fontId, candidate.c_str(), style) <= maxWidth) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  return low == 0 ? std::string() : std::string(text, charEnds[low - 1]);
 }
 
 }  // namespace
@@ -235,29 +161,6 @@ bool BaseTheme::drawCoverThumbFill(const GfxRenderer& renderer, const Bitmap& bi
   const bool drawn = renderer.drawBitmap(bitmap, x, y, bitmap.getWidth(), bitmap.getHeight());
   renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
   return drawn;
-}
-
-void BaseTheme::drawBatteryRight(const GfxRenderer& renderer, Rect rect, const bool showPercentage) const {
-  // Right aligned: percentage on left, icon on right (UI headers)
-  // rect.x is already positioned for the icon (drawHeader calculated it)
-  const uint16_t percentage = powerManager.getBatteryPercentage();
-  const int y = rect.y + 6;
-
-  if (showPercentage) {
-    const auto percentageText = std::to_string(percentage) + "%";
-    const int textWidth = renderer.getTextWidth(SMALL_FONT_ID, percentageText.c_str());
-    // Clear the area where we're going to draw the text to prevent ghosting
-    const auto textHeight = renderer.getTextHeight(SMALL_FONT_ID);
-    renderer.fillRect(rect.x - textWidth - BaseTheme::batteryPercentSpacing, rect.y, textWidth, textHeight, false);
-    // Draw text to the left of the icon
-    renderer.drawText(SMALL_FONT_ID, rect.x - textWidth - BaseTheme::batteryPercentSpacing, rect.y,
-                      percentageText.c_str());
-  }
-
-  // Icon is already at correct position from rect.x
-  const Rect iconRect{rect.x, y, rect.width, rect.height};
-  drawBatteryOutline(renderer, rect.x, y, rect.width, rect.height);
-  fillBatteryIcon(renderer, iconRect, percentage);
 }
 
 void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const size_t current,
@@ -411,81 +314,6 @@ void BaseTheme::drawSideButtonHints(const GfxRenderer& renderer, const char* top
         const int textY = y + (buttonHeight + textWidth) / 2;
         renderer.drawTextRotated90CW(SMALL_FONT_ID, textX, textY, labels[i]);
       }
-    }
-  }
-}
-
-void BaseTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
-                         const std::function<std::string(int index)>& rowTitle,
-                         const std::function<std::string(int index)>& rowSubtitle,
-                         const std::function<UIIcon(int index)>& rowIcon,
-                         const std::function<std::string(int index)>& rowValue, bool highlightValue,
-                         const std::function<bool(int index)>& rowCompleted) const {
-  (void)rowIcon;
-  (void)highlightValue;
-  (void)rowCompleted;
-
-  int rowHeight =
-      (rowSubtitle != nullptr) ? BaseMetrics::values.listWithSubtitleRowHeight : BaseMetrics::values.listRowHeight;
-  int pageItems = rect.height / rowHeight;
-
-  const int totalPages = (itemCount + pageItems - 1) / pageItems;
-  if (totalPages > 1) {
-    constexpr int indicatorWidth = 20;
-    constexpr int arrowSize = 6;
-    constexpr int margin = 15;  // Offset from right edge
-
-    const int centerX = rect.x + rect.width - indicatorWidth / 2 - margin;
-    const int indicatorTop = rect.y;  // Offset to avoid overlapping side button hints
-    const int indicatorBottom = rect.y + rect.height - arrowSize;
-
-    // Draw up arrow at top (^) - narrow point at top, wide base at bottom
-    for (int i = 0; i < arrowSize; ++i) {
-      const int lineWidth = 1 + i * 2;
-      const int startX = centerX - i;
-      renderer.drawLine(startX, indicatorTop + i, startX + lineWidth - 1, indicatorTop + i);
-    }
-
-    // Draw down arrow at bottom (v) - wide base at top, narrow point at bottom
-    for (int i = 0; i < arrowSize; ++i) {
-      const int lineWidth = 1 + (arrowSize - 1 - i) * 2;
-      const int startX = centerX - (arrowSize - 1 - i);
-      renderer.drawLine(startX, indicatorBottom - arrowSize + 1 + i, startX + lineWidth - 1,
-                        indicatorBottom - arrowSize + 1 + i);
-    }
-  }
-
-  // Draw selection
-  int contentWidth = rect.width - 5;
-  if (selectedIndex >= 0) {
-    renderer.fillRect(0, rect.y + selectedIndex % pageItems * rowHeight - 2, rect.width, rowHeight);
-  }
-  // Draw all items
-  const auto pageStartIndex = selectedIndex / pageItems * pageItems;
-  for (int i = pageStartIndex; i < itemCount && i < pageStartIndex + pageItems; i++) {
-    const int itemY = rect.y + (i % pageItems) * rowHeight;
-    int textWidth = contentWidth - BaseMetrics::values.contentSidePadding * 2 - (rowValue != nullptr ? 60 : 0);
-
-    // Draw name
-    auto itemName = rowTitle(i);
-    auto font = (rowSubtitle != nullptr) ? UI_12_FONT_ID : UI_10_FONT_ID;
-    auto item = renderer.truncatedText(font, itemName.c_str(), textWidth);
-    renderer.drawText(font, rect.x + BaseMetrics::values.contentSidePadding, itemY, item.c_str(), i != selectedIndex);
-
-    if (rowSubtitle != nullptr) {
-      // Draw subtitle
-      std::string subtitleText = rowSubtitle(i);
-      auto subtitle = renderer.truncatedText(UI_10_FONT_ID, subtitleText.c_str(), textWidth);
-      renderer.drawText(UI_10_FONT_ID, rect.x + BaseMetrics::values.contentSidePadding, itemY + 30, subtitle.c_str(),
-                        i != selectedIndex);
-    }
-
-    if (rowValue != nullptr) {
-      // Draw value
-      std::string valueText = rowValue(i);
-      const auto valueTextWidth = renderer.getTextWidth(UI_10_FONT_ID, valueText.c_str());
-      renderer.drawText(UI_10_FONT_ID, rect.x + contentWidth - BaseMetrics::values.contentSidePadding - valueTextWidth,
-                        itemY, valueText.c_str(), i != selectedIndex);
     }
   }
 }
@@ -698,69 +526,6 @@ void BaseTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char
     auto truncatedLabel = renderer.truncatedText(UI_12_FONT_ID, label, labelWidth, EpdFontFamily::REGULAR);
     renderer.drawText(UI_12_FONT_ID, rect.x + BaseMetrics::values.contentSidePadding, rect.y, truncatedLabel.c_str(),
                       true, EpdFontFamily::REGULAR);
-  }
-}
-
-// Draw the "Recent Book" cover card on the home screen
-// TODO: Refactor method to make it cleaner, split into smaller methods
-void BaseTheme::drawTabBar(const GfxRenderer& renderer, const Rect rect, const std::vector<TabInfo>& tabs,
-                           bool selected) const {
-  constexpr int underlineHeight = 2;  // Height of selection underline
-  constexpr int underlineGap = 4;     // Gap between text and underline
-  const int tabCount = static_cast<int>(tabs.size());
-  if (tabCount == 0) {
-    return;
-  }
-
-  std::vector<int> fontIds;
-  std::vector<EpdFontFamily::Style> fontFamilies;
-  std::vector<int> desiredWidths;
-  fontIds.reserve(tabCount);
-  fontFamilies.reserve(tabCount);
-  desiredWidths.reserve(tabCount);
-
-  for (const auto& tab : tabs) {
-    const int fontId = tab.compact ? SMALL_FONT_ID : UI_12_FONT_ID;
-    const EpdFontFamily::Style family = tab.selected ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-    fontIds.push_back(fontId);
-    fontFamilies.push_back(family);
-    desiredWidths.push_back(renderer.getTextWidth(fontId, tab.label, family));
-  }
-
-  const int availableWidth = std::max(0, rect.width - BaseMetrics::values.contentSidePadding * 2);
-  const int totalGapWidth = BaseMetrics::values.tabSpacing * std::max(0, tabCount - 1);
-  const std::vector<int> textWidths = allocateTabTextWidths(desiredWidths, availableWidth - totalGapWidth);
-
-  int currentX = rect.x + BaseMetrics::values.contentSidePadding;
-
-  for (int i = 0; i < tabCount; ++i) {
-    const auto& tab = tabs[i];
-    const int fontId = fontIds[i];
-    const EpdFontFamily::Style fontFamily = fontFamilies[i];
-    const int lineHeight = renderer.getLineHeight(fontId);
-    const std::string label =
-        textWidths[i] > 0 ? fitTabTextToWidth(renderer, fontId, tab.label, textWidths[i], fontFamily) : std::string();
-    const int textWidth = label.empty() ? 0 : renderer.getTextWidth(fontId, label.c_str(), fontFamily);
-
-    // Draw underline for selected tab
-    if (tab.selected) {
-      if (selected) {
-        renderer.fillRect(currentX - 3, rect.y, textWidth + 6, lineHeight + underlineGap);
-      } else {
-        renderer.fillRect(currentX, rect.y + lineHeight + underlineGap, textWidth, underlineHeight);
-      }
-    }
-
-    // Draw tab label
-    if (!label.empty()) {
-      renderer.drawText(fontId, currentX, rect.y + (tab.compact ? 2 : 0), label.c_str(), !(tab.selected && selected),
-                        fontFamily);
-    }
-
-    currentX += textWidth;
-    if (i < tabCount - 1) {
-      currentX += BaseMetrics::values.tabSpacing;
-    }
   }
 }
 
@@ -1310,59 +1075,6 @@ void BaseTheme::drawTextField(const GfxRenderer& renderer, Rect rect, const int 
     const int lineStart = rect.x + (rect.width - lineW) / 2;
     renderer.drawLine(lineStart, lineY, lineStart + lineW + metrics.textFieldLineEndOffset, lineY, thickness, true);
   }
-}
-
-void BaseTheme::drawKeyboardKey(const GfxRenderer& renderer, Rect rect, const char* label, const bool isSelected,
-                                const char* secondaryLabel, const KeyboardKeyType keyType,
-                                const bool inactiveSelection) const {
-  if (isSelected) {
-    if (inactiveSelection) {
-      renderer.drawRect(rect.x, rect.y, rect.width, rect.height, 2, true);
-    } else if (keyType == KeyboardKeyType::Disabled) {
-      renderer.fillRectDither(rect.x, rect.y, rect.width, rect.height, Color::LightGray);
-    } else {
-      renderer.fillRect(rect.x, rect.y, rect.width, rect.height, true);
-    }
-  } else if (keyType == KeyboardKeyType::Shift || keyType == KeyboardKeyType::Mode || keyType == KeyboardKeyType::Del ||
-             keyType == KeyboardKeyType::Space || keyType == KeyboardKeyType::Ok ||
-             keyType == KeyboardKeyType::Disabled) {
-    renderer.drawRect(rect.x, rect.y, rect.width, rect.height);
-  }
-
-  const bool invert = isSelected && !inactiveSelection;
-
-  if (keyType == KeyboardKeyType::Space) {
-    const int lineHalfWidth = rect.width * 3 / 10;
-    const int centerX = rect.x + rect.width / 2;
-    const int lineY = rect.y + rect.height / 2 + 3;
-    renderer.drawLine(centerX - lineHalfWidth, lineY, centerX + lineHalfWidth, lineY, 3, !invert);
-    return;
-  }
-
-  if (keyType == KeyboardKeyType::Del) {
-    const int centerX = rect.x + rect.width / 2;
-    const int centerY = rect.y + rect.height / 2;
-    const int arrowLen = rect.width / 4;
-    const int arrowHead = arrowLen / 2;
-    renderer.drawLine(centerX - arrowLen / 2, centerY, centerX + arrowLen / 2, centerY, 3, !invert);
-    renderer.drawLine(centerX - arrowLen / 2, centerY, centerX - arrowLen / 2 + arrowHead, centerY - arrowHead, 3,
-                      !invert);
-    renderer.drawLine(centerX - arrowLen / 2, centerY, centerX - arrowLen / 2 + arrowHead, centerY + arrowHead, 3,
-                      !invert);
-    return;
-  }
-
-  const bool hasSecondary = secondaryLabel != nullptr && secondaryLabel[0] != '\0';
-  const int itemWidth = renderer.getTextWidth(UI_12_FONT_ID, label);
-  const int textX = rect.x + (rect.width - itemWidth) / 2;
-  const int textY = rect.y + (rect.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
-
-  if (hasSecondary) {
-    const int secWidth = renderer.getTextWidth(SMALL_FONT_ID, secondaryLabel);
-    renderer.drawText(SMALL_FONT_ID, rect.x + rect.width - secWidth - 1, rect.y, secondaryLabel, !invert);
-  }
-
-  renderer.drawText(UI_12_FONT_ID, textX, textY, label, !invert);
 }
 
 void BaseTheme::drawSelectionHandle(const GfxRenderer& renderer, const Rect rect, const bool left) {
