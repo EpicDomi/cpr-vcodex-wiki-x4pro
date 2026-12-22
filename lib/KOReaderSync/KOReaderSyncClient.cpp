@@ -112,7 +112,6 @@ const char* skipBomAndWhitespace(const char* p) {
 }
 
 constexpr char DEVICE_NAME[] = "CrossPoint";
-constexpr char DEVICE_ID[] = "crosspoint-reader";
 
 // Small TLS buffers reduce peak handshake memory. KOSync payloads are tiny JSON.
 constexpr int HTTP_BUF_SIZE = 1024;
@@ -380,6 +379,8 @@ esp_http_client_handle_t createClient(const char* url, ResponseBuffer* buf,
   if (g_keepSessionOpen && g_sessionClient) {
     esp_http_client_set_url(g_sessionClient, url);
     esp_http_client_set_method(g_sessionClient, method);
+    // The handle keeps a pointer to the last request's body, which is gone by now.
+    esp_http_client_set_post_field(g_sessionClient, nullptr, 0);
     applyAuthHeaders(g_sessionClient);
     return g_sessionClient;
   }
@@ -791,7 +792,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   doc["progress"] = progress.progress;
   doc["percentage"] = progress.percentage;
   doc["device"] = DEVICE_NAME;
-  doc["device_id"] = DEVICE_ID;
+  doc["device_id"] = KOReaderSyncClient::DEVICE_ID;
   if (progress.position.has_value() && KOREADER_STORE.supportsRichProgress()) {
     // Enhanced position is opt-in by server type; strict KOSync never receives it.
     const auto& p = *progress.position;
