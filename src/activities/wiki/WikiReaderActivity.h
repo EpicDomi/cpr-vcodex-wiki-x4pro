@@ -115,6 +115,7 @@ class WikiReaderActivity final : public Activity {
   static constexpr size_t GLYPH_PIXMAP_BUDGET = 24u << 10;
 #endif
   bool pixmapsReady_ = false;
+  bool matchBarsReady_ = false;
   bool fromMenu_ = false;
   wiki::Page ahead_;        // the next page, laid out while this one is read
   wiki::Cursor aheadNext_;  // where the page after it starts

@@ -156,6 +156,7 @@ void WikiReaderActivity::showPage(int index) {
   pageIndex_ = std::max(0, std::min(index, static_cast<int>(pages_.size()) - 1));
   pixmaps_.clear();
   pixmapsReady_ = false;
+  matchBarsReady_ = false;
   wiki::Cursor next;
   if (pageIndex_ == aheadIndex_ && layout_) {
     // Laid out ahead while the page before was read.
@@ -695,6 +696,8 @@ void WikiReaderActivity::openFind() {
 }
 
 void WikiReaderActivity::runFind(const std::string& text) {
+  RenderLock lock(*this);
+  matchBarsReady_ = false;
   findHits_.clear();
   findIndex_ = -1;
   // The needle: folded, its spaces collapsed and trimmed.
@@ -765,7 +768,7 @@ void WikiReaderActivity::clearFind() {
   find_.clear();
   findHits_.clear();
   findIndex_ = -1;
-  matchBars_.clear();
+  matchBarsReady_ = false;
   requestUpdate();
 }
 
@@ -823,12 +826,12 @@ void WikiReaderActivity::openPicture(uint32_t image) {
 // ------------------------------------------------------------------ drawing
 
 void WikiReaderActivity::preparePixmaps() {
+  if (!matchBarsReady_) computeMatchBars();
   if (pixmapsReady_) return;
   pixmapsReady_ = true;
   perflog::Scope timing("wiki.pictures", static_cast<int32_t>(page_.items.size()));
   pixmaps_.clear();
   pixmaps_.resize(page_.items.size());
-  computeMatchBars();
   size_t glyphBytes = 0;
   for (size_t i = 0; i < page_.items.size(); i++) {
     const wiki::DrawItem& it = page_.items[i];
@@ -937,6 +940,7 @@ void WikiReaderActivity::displayPicturePage(bool full) {
 }
 
 void WikiReaderActivity::computeMatchBars() {
+  matchBarsReady_ = true;
   matchBars_.clear();
   if (find_.empty()) return;
   // The page's words in order, as Find compares text, and where each one is.
