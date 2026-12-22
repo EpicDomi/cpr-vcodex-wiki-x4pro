@@ -13,10 +13,17 @@
 #include "util/TaskWatchdog.h"
 
 namespace {
+// WebServer::urlDecode() is for form data, where '+' stands for a space. In a
+// path it is a plus sign ("C++ Primer.epub").
+String decodePath(String path) {
+  path.replace("+", "%2B");
+  return WebServer::urlDecode(path);
+}
+
 // RFC 1123 date format helper: "Sun, 06 Nov 1994 08:49:37 GMT"
 // ESP32 doesn't have real-time clock set by default, so we use a fixed epoch date
 // as a fallback. The date is not critical for WebDAV Class 1 operations.
-const char* FIXED_DATE = "Thu, 01 Jan 2024 00:00:00 GMT";
+const char* FIXED_DATE = "Mon, 01 Jan 2024 00:00:00 GMT";
 }  // namespace
 
 // ── RequestHandler interface ─────────────────────────────────────────────────
@@ -711,7 +718,7 @@ void WebDAVHandler::handleUnlock(WebServer& s) {
 
 String WebDAVHandler::getRequestPath(WebServer& s) const {
   String uri = s.uri();
-  String decoded = WebServer::urlDecode(uri);
+  String decoded = decodePath(uri);
 
   // Normalize using FsHelpers
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
@@ -744,7 +751,7 @@ String WebDAVHandler::getDestinationPath(WebServer& s) const {
     }
   }
 
-  String decoded = WebServer::urlDecode(dest);
+  String decoded = decodePath(dest);
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
   String result = normalized.c_str();
 
