@@ -10,7 +10,6 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
-#include "util/TimeZoneRegistry.h"
 #include "util/Timezones.h"
 
 namespace {

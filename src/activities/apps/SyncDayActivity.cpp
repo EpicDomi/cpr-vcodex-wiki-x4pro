@@ -19,7 +19,6 @@
 #include "fontIds.h"
 #include "util/HeaderDateUtils.h"
 #include "util/TimeUtils.h"
-#include "util/TimeZoneRegistry.h"
 
 namespace fui = freeink::ui;
 

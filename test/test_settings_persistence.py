@@ -17,7 +17,14 @@ LOAD = SOURCE.split("bool loadSettingsDirect(", 1)[1].split("// ---- CrossPointS
 SAVE = SOURCE.split("bool JsonSettingsIO::saveSettings(", 1)[1].split("bool JsonSettingsIO::loadSettings(", 1)[0]
 
 # Read from older files only, never written again.
-LEGACY_FIELDS = {"statusBar", "frontButtonLayout", "statsShortcut", "statsShortcutOrder", "statsShortcutVisible"}
+LEGACY_FIELDS = {
+    "statusBar",
+    "frontButtonLayout",
+    "statsShortcut",
+    "statsShortcutOrder",
+    "statsShortcutVisible",
+    "timeZonePreset",
+}
 # Persisted through fork/ReaderSideButtons' KEYS and FIELDS tables.
 TABLE_FIELDS = {f"side{side}{gesture}Action" for side in ("Left", "Right") for gesture in ("Tap", "DoubleTap", "LongPress")}
 
