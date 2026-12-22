@@ -85,44 +85,6 @@ void Txt::setupCacheDir() const {
   }
 }
 
-std::string Txt::findCoverImage() const {
-  // Get the folder containing the txt file
-  size_t lastSlash = filepath.find_last_of('/');
-  std::string folder = (lastSlash != std::string::npos) ? filepath.substr(0, lastSlash) : "";
-  if (folder.empty()) {
-    folder = "/";
-  }
-
-  // Get the base filename without extension (e.g., "mybook" from "/books/mybook.txt")
-  std::string baseName = getTitle();
-
-  // Image extensions to try
-  const char* extensions[] = {".bmp", ".jpg", ".jpeg", ".png", ".BMP", ".JPG", ".JPEG", ".PNG"};
-
-  // First priority: look for image with same name as txt file (e.g., mybook.jpg)
-  for (const auto& ext : extensions) {
-    std::string coverPath = folder + "/" + baseName + ext;
-    if (Storage.exists(coverPath.c_str())) {
-      LOG_DBG("TXT", "Found matching cover image: %s", coverPath.c_str());
-      return coverPath;
-    }
-  }
-
-  // Fallback: look for cover image files
-  const char* coverNames[] = {"cover", "Cover", "COVER"};
-  for (const auto& name : coverNames) {
-    for (const auto& ext : extensions) {
-      std::string coverPath = folder + "/" + std::string(name) + ext;
-      if (Storage.exists(coverPath.c_str())) {
-        LOG_DBG("TXT", "Found fallback cover image: %s", coverPath.c_str());
-        return coverPath;
-      }
-    }
-  }
-
-  return "";
-}
-
 std::string Txt::getCoverBmpPath() const { return cachePath + "/cover.bmp"; }
 
 bool Txt::generateCoverBmp() const {
@@ -131,81 +93,14 @@ bool Txt::generateCoverBmp() const {
     return true;
   }
 
-  std::string coverImagePath = findCoverImage();
+  const std::string coverImagePath = findCompanionCoverImage(filepath);
   if (coverImagePath.empty()) {
     LOG_DBG("TXT", "No cover image found for TXT file");
     return false;
   }
 
-  // Setup cache directory
   setupCacheDir();
-
-  if (FsHelpers::hasBmpExtension(coverImagePath)) {
-    // Copy BMP file to cache
-    LOG_DBG("TXT", "Copying BMP cover image to cache");
-    HalFile src, dst;
-    if (!Storage.openFileForRead("TXT", coverImagePath, src)) {
-      return false;
-    }
-    if (!Storage.openFileForWrite("TXT", getCoverBmpPath(), dst)) {
-      return false;
-    }
-    uint8_t buffer[1024];
-    while (src.available()) {
-      size_t bytesRead = src.read(buffer, sizeof(buffer));
-      dst.write(buffer, bytesRead);
-    }
-    src.close();
-    dst.close();
-    LOG_DBG("TXT", "Copied BMP cover to cache");
-    return true;
-  } else if (FsHelpers::hasJpgExtension(coverImagePath)) {
-    // Convert JPG/JPEG to BMP (same approach as Epub)
-    LOG_DBG("TXT", "Generating BMP from JPG cover image");
-    HalFile coverJpg, coverBmp;
-    if (!Storage.openFileForRead("TXT", coverImagePath, coverJpg)) {
-      return false;
-    }
-    if (!Storage.openFileForWrite("TXT", getCoverBmpPath(), coverBmp)) {
-      coverJpg.close();
-      return false;
-    }
-    const bool success = JpegToBmpConverter::jpegFileToBmpStream(coverJpg, coverBmp);
-    coverJpg.close();
-    coverBmp.close();
-
-    if (!success) {
-      LOG_ERR("TXT", "Failed to generate BMP from JPG cover image");
-      Storage.remove(getCoverBmpPath().c_str());
-    } else {
-      LOG_DBG("TXT", "Generated BMP from JPG cover image");
-    }
-    return success;
-  } else if (FsHelpers::hasPngExtension(coverImagePath)) {
-    LOG_DBG("TXT", "Generating BMP from PNG cover image");
-    HalFile coverPng, coverBmp;
-    if (!Storage.openFileForRead("TXT", coverImagePath, coverPng)) {
-      return false;
-    }
-    if (!Storage.openFileForWrite("TXT", getCoverBmpPath(), coverBmp)) {
-      coverPng.close();
-      return false;
-    }
-    const bool success = PngToBmpConverter::pngFileToBmpStream(coverPng, coverBmp);
-    coverPng.close();
-    coverBmp.close();
-
-    if (!success) {
-      LOG_ERR("TXT", "Failed to generate BMP from PNG cover image");
-      Storage.remove(getCoverBmpPath().c_str());
-    } else {
-      LOG_DBG("TXT", "Generated BMP from PNG cover image");
-    }
-    return success;
-  }
-
-  LOG_ERR("TXT", "Cover image format not supported (only BMP/JPG/JPEG/PNG)");
-  return false;
+  return convertCoverImageToBmp(coverImagePath, getCoverBmpPath());
 }
 
 bool Txt::readContent(uint8_t* buffer, size_t offset, size_t length) const {
@@ -222,8 +117,7 @@ bool Txt::readContent(uint8_t* buffer, size_t offset, size_t length) const {
     return false;
   }
 
-  size_t bytesRead = file.read(buffer, length);
-  return bytesRead > 0;
+  return file.read(buffer, length) == static_cast<int>(length);
 }
 
 bool Txt::isTxtOrMd(std::string_view path) {
