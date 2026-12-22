@@ -9,7 +9,6 @@
 #include <Logging.h>
 #include <ReleaseJsonParser.h>
 #include <esp_ota_ops.h>
-#include <esp_wifi.h>
 #include <mbedtls/sha256.h>
 // clang-format on
 
@@ -36,13 +35,7 @@ struct ParsedVersion {
   bool isDev = false;
 };
 
-const char* currentVersionString() {
-#ifdef VCODEX_VERSION
-  return VCODEX_VERSION;
-#else
-  return CROSSPOINT_VERSION;
-#endif
-}
+const char* currentVersionString() { return CROSSPOINT_VERSION; }
 
 ParsedVersion parseVersion(const char* version) {
   ParsedVersion parsedVersion;
@@ -96,7 +89,7 @@ void legacyAssetName(char* out, size_t outSize) {
 // Stream the response straight into a parser as it arrives. Buffering the whole
 // body in a std::string would add a growing allocation on top of the TLS
 // session's heap during the fetch; with -fno-exceptions an OOM there aborts.
-// fetchUrl handles the verified-https GET, redirects, and User-Agent.
+// fetchUrl handles the https GET, redirects, and User-Agent.
 template <typename Parser>
 OtaUpdater::OtaUpdaterError performStreamingRequest(const char* url, Parser& parser, size_t& bytesReceived) {
   bytesReceived = 0;
@@ -107,12 +100,6 @@ OtaUpdater::OtaUpdaterError performStreamingRequest(const char* url, Parser& par
   });
   return ok ? OtaUpdater::OK : OtaUpdater::HTTP_ERROR;
 }
-
-class WifiPowerSaveGuard {
- public:
-  WifiPowerSaveGuard() { esp_wifi_set_ps(WIFI_PS_NONE); }
-  ~WifiPowerSaveGuard() { esp_wifi_set_ps(WIFI_PS_MIN_MODEM); }
-};
 
 void notifyProgress(OtaUpdater::ProgressCallback callback, void* ctx) {
   if (callback) {
@@ -156,8 +143,8 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
     OtaUpdaterError manifestResult = performStreamingRequest(firmwareManifestUrl, manifestParser, bytesReceived);
     if (manifestResult != OK || !manifestParser.foundManifest()) {
       // The same published manifest is committed by the Pages sync. Retry via
-      // GitHub's raw host when Pages/TLS fails, retaining certificate validation
-      // and the mandatory image digest. Never turn a failed query into NO_UPDATE.
+      // GitHub's raw host when Pages/TLS fails; the image digest stays mandatory.
+      // Never turn a failed query into NO_UPDATE.
       manifestParser.reset();
       manifestResult = performStreamingRequest(firmwareManifestFallbackUrl, manifestParser, bytesReceived);
     }
@@ -261,13 +248,13 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
     return UPDATE_OLDER_ERROR;
   }
 
-  // CrossPoint's direct-OTA design avoids a second copy on the SD card. For the
-  // C3 image, the payload uses the proven pre-1.6.0.31 Arduino TLS transport to
-  // avoid the CA-chain heap spike, while the SHA-256 comes from the separately
-  // verified manifest. The inactive slot is never selected unless the digest,
+  // CrossPoint's direct-OTA design avoids a second copy on the SD card. The
+  // manifest's SHA-256 catches a damaged or mixed-up download, but not a forged
+  // one: HttpDownloader does not verify server certificates, so the manifest is
+  // no more trusted than the image. The inactive slot is never selected unless the digest,
   // image format, chip and embedded board tag all pass.
   if (isC3X4Board() && (expectedSha256.size() != 64 || otaSize < 64 * 1024)) {
-    LOG_ERR("OTA", "Authenticated manifest SHA-256 or firmware size invalid");
+    LOG_ERR("OTA", "Manifest SHA-256 or firmware size invalid");
     return JSON_PARSE_ERROR;
   }
 
@@ -285,7 +272,6 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
     return INTERNAL_UPDATE_ERROR;
   }
 
-  WifiPowerSaveGuard wifiPowerSaveGuard;
   setProgress(0, otaSize);
   notifyProgress(onProgress, ctx);
   int lastReportedPercent = -1;
@@ -361,7 +347,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback onProgres
     return writeOk ? HTTP_ERROR : INTERNAL_UPDATE_ERROR;
   }
   if (!expectedSha256.empty() && !sha256Matches(expectedSha256, actualSha256)) {
-    LOG_ERR("OTA", "Firmware SHA-256 does not match verified manifest");
+    LOG_ERR("OTA", "Firmware SHA-256 does not match the manifest");
     esp_ota_abort(otaHandle);
     return HTTP_ERROR;
   }
