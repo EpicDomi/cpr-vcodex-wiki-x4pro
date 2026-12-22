@@ -3,19 +3,14 @@
 #include <ArduinoJson.h>
 #include <BoardConfig.h>
 #include <FsHelpers.h>
-#include <HalClock.h>
 #include <HalGPIO.h>
 #include <HalMemory.h>
 #include <HalStorage.h>
-#include <HalTiltSensor.h>
 #include <HiddenItems.h>
 #include <I18n.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
-#include <MD5Builder.h>
 #include <Memory.h>
-#include <Utf8.h>
-#include <Util.h>
 #include <VectorFontSupport.h>
 #include <WiFi.h>
 #include <esp_efuse.h>
@@ -29,21 +24,16 @@
 #include <cstring>
 #include <string_view>
 
-#include "AchievementsStore.h"
 #include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
-#include "KOReaderCredentialStore.h"
 #include "OpdsServerStore.h"
 #include "ProtectedPaths.h"
 #include "ReadingStatsStore.h"
-#include "RecentBooksStore.h"
-#include "SdCardFontGlobals.h"
 #include "SdCardFontSystem.h"
 #include "SettingsList.h"
 #include "WebDAVHandler.h"
 #include "WifiCredentialStore.h"
-#include "WifiPowerSaveGuard.h"
 #include "activities/RenderLock.h"
 #include "html/FilesPageHtml.generated.h"
 #include "html/FontsPageHtml.generated.h"
@@ -116,33 +106,7 @@ void releaseRequestArguments(WebServer* server) {
   static_cast<CrossPointHttpServer*>(server)->releaseRequestArguments();
 }
 
-constexpr uint16_t UDP_PORTS[] = {54982, 48123, 39001, 44044, 59678};
 constexpr uint16_t LOCAL_UDP_PORT = 8134;
-
-bool isTrackedReadingFile(const String& fileName) {
-  const std::string_view fileView{fileName.c_str(), fileName.length()};
-  return FsHelpers::hasEpubExtension(fileView) || FsHelpers::hasXtcExtension(fileView) ||
-         FsHelpers::hasTxtExtension(fileView) || FsHelpers::hasMarkdownExtension(fileView);
-}
-
-bool isCompletedReadingFilePath(const String& filePath) {
-  if (!isTrackedReadingFile(filePath)) {
-    return false;
-  }
-
-  const auto* statsBook = READING_STATS.findBook(std::string{filePath.c_str(), filePath.length()});
-  return statsBook != nullptr && statsBook->completed;
-}
-
-uint32_t getUnlockedAchievementCount() {
-  uint32_t unlocked = 0;
-  for (const auto& achievement : ACHIEVEMENTS.buildViews()) {
-    if (achievement.state.unlocked) {
-      ++unlocked;
-    }
-  }
-  return unlocked;
-}
 
 // Static pointer for WebSocket callback (WebSocketsServer requires C-style callback)
 CrossPointWebServer* wsInstance = nullptr;
@@ -514,35 +478,6 @@ void CrossPointWebServer::begin(GfxRenderer& renderer) {
   LOG_DBG("WEB", "[MEM] Free heap after server.begin(): %d bytes", ESP.getFreeHeap());
 }
 
-void CrossPointWebServer::suspendTransferServices() {
-  // Leave the WebSocket server alone mid-upload; killing it would abort the
-  // transfer. The fetch just stalls that upload until it completes.
-  if (wsServer && !wsUploadInProgress) {
-    wsServer->close();
-    wsServer.reset();
-  }
-  if (udpActive) udp.stop();
-  LOG_DBG("WEB", "Transfer services suspended, heap %u, max block %u", (unsigned)ESP.getFreeHeap(),
-          (unsigned)ESP.getMaxAllocHeap());
-}
-
-void CrossPointWebServer::resumeTransferServices() {
-  if (!running) return;
-  if (!wsServer) {
-    auto* ws = new (std::nothrow) WebSocketsServer(wsPort);
-    if (ws) {
-      wsServer.reset(ws);
-      wsServer->begin();
-      wsServer->onEvent(wsEventCallback);
-    } else {
-      LOG_ERR("WEB", "OOM: WebSocket server restart");
-    }
-  }
-  if (udpActive) udpActive = udp.begin(LOCAL_UDP_PORT);
-  LOG_DBG("WEB", "Transfer services resumed, heap %u, max block %u", (unsigned)ESP.getFreeHeap(),
-          (unsigned)ESP.getMaxAllocHeap());
-}
-
 bool CrossPointWebServer::dropUploadIfCancelled() const {
   if (!uploadCancelCheck || !uploadCancelCheck()) return false;
   // WebServer's next read of the body then fails and it raises UPLOAD_FILE_ABORTED.
@@ -726,8 +661,6 @@ void CrossPointWebServer::handleNotFound() const {
 void CrossPointWebServer::handleStatus() const {
   // Get correct IP based on AP vs STA mode
   const String ipAddr = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
-  const uint32_t unlockedAchievements = getUnlockedAchievementCount();
-  const uint32_t totalAchievements = static_cast<uint32_t>(AchievementId::_COUNT);
 
   JsonDocument doc;
   doc["version"] = CROSSPOINT_VERSION;
@@ -736,24 +669,6 @@ void CrossPointWebServer::handleStatus() const {
   doc["rssi"] = apMode ? 0 : WiFi.RSSI();
   doc["freeHeap"] = ESP.getFreeHeap();
   doc["uptime"] = millis() / 1000;
-  doc["recentCount"] = RECENT_BOOKS.getCount();
-  doc["booksStarted"] = READING_STATS.getBooksStartedCount();
-  doc["booksCompleted"] = READING_STATS.getBooksFinishedCount();
-  doc["todayReadingMs"] = READING_STATS.getTodayReadingMs();
-  doc["dailyGoalMs"] = getDailyReadingGoalMs();
-  doc["streakDays"] = READING_STATS.getCurrentStreakDays();
-  doc["achievementsUnlocked"] = unlockedAchievements;
-  doc["achievementsTotal"] = totalAchievements;
-
-  char serialNumber[33] = {};
-  bool validSerial = false;
-  if (esp_efuse_read_field_blob(ESP_EFUSE_USER_DATA, serialNumber, 256) == ESP_OK) {
-    validSerial = serialNumber[0] != '\0' && serialNumber[0] != static_cast<char>(0xFF);
-    for (size_t index = 0; validSerial && index < 32 && serialNumber[index] != '\0'; ++index) {
-      validSerial = std::isprint(static_cast<unsigned char>(serialNumber[index])) != 0;
-    }
-  }
-  doc["serial"] = validSerial ? serialNumber : "Not found";
   // Tells the EPUB optimizer to keep the book's TTF/OTF fonts (BookFontSystem).
   doc["embeddedFonts"] = CROSSPOINT_VECTOR_FONTS != 0;
 #if FREEINK_DEVICE_X4 || FREEINK_DEVICE_X3
@@ -830,16 +745,9 @@ void CrossPointWebServer::scanFiles(const char* path, const FileVisitor visitor,
       if (info.isDirectory) {
         info.size = 0;
         info.isEpub = false;
-        info.completed = false;
       } else {
         info.size = file.size();
         info.isEpub = isEpubFile(info.name);
-        String fullPath = path;
-        if (!fullPath.endsWith("/")) {
-          fullPath += "/";
-        }
-        fullPath += info.name;
-        info.completed = isCompletedReadingFilePath(fullPath);
       }
 
       visitor(info, context);
@@ -980,7 +888,6 @@ void CrossPointWebServer::handleFileListData() const {
         (*context.doc)["size"] = info.size;
         (*context.doc)["isDirectory"] = info.isDirectory;
         (*context.doc)["isEpub"] = info.isEpub;
-        (*context.doc)["completed"] = info.completed;
 
         const size_t written = serializeJson(*context.doc, context.output, context.outputCapacity);
         if (written >= context.outputCapacity) {
@@ -2243,29 +2150,6 @@ void CrossPointWebServer::handleDeleteWifiNetwork() {
 
   LOG_DBG("WEB", "Deleted Wi-Fi network at index %d (SSID: %s)", idx, ssid->c_str());
   server->send(200, "text/plain", "OK");
-}
-
-bool CrossPointWebServer::readJsonBody(JsonDocument& out) const {
-  if (!server->hasArg("plain")) {
-    server->send(400, "application/json", "{\"error\":\"missing body\"}");
-    return false;
-  }
-  if (deserializeJson(out, server->arg("plain")) != DeserializationError::Ok) {
-    server->send(400, "application/json", "{\"error\":\"bad json\"}");
-    return false;
-  }
-  return true;
-}
-
-void CrossPointWebServer::sendJson(const JsonDocument& doc) const {
-  String out;
-  if (!out.reserve(measureJson(doc))) {
-    LOG_ERR("WEB", "OOM: JSON response");
-    server->send(503, "application/json", "{\"error\":\"out of memory\"}");
-    return;
-  }
-  serializeJson(doc, out);
-  server->send(200, "application/json", out);
 }
 
 // WebSocket callback trampoline

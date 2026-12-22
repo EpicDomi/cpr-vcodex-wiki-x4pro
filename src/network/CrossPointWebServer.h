@@ -16,7 +16,6 @@ struct FileInfo {
   size_t size;
   bool isEpub;
   bool isDirectory;
-  bool completed;
 };
 
 class GfxRenderer;
@@ -74,9 +73,6 @@ class CrossPointWebServer {
   // Returning true drops the client: the upload aborts and its partial file is removed.
   void setUploadCancelCheck(std::function<bool()> check) { uploadCancelCheck = std::move(check); }
 
-  // Get the port number
-  uint16_t getPort() const { return port; }
-
  private:
   std::unique_ptr<WebServer> server = nullptr;
   std::unique_ptr<WebSocketsServer> wsServer = nullptr;
@@ -97,7 +93,6 @@ class CrossPointWebServer {
   // File scanning
   using FileVisitor = void (*)(const FileInfo& info, void* context);
   void scanFiles(const char* path, FileVisitor visitor, void* context) const;
-  String formatFileSize(size_t bytes) const;
   bool isEpubFile(const String& filename) const;
 
   // Dispatches every route from one table, defined in the .cpp file.
@@ -163,15 +158,4 @@ class CrossPointWebServer {
   void handleGetOpdsServers() const;
   void handlePostOpdsServer();
   void handleDeleteOpdsServer();
-
-  // Missing or malformed JSON sends a 400 response and returns false.
-  bool readJsonBody(JsonDocument& out) const;
-  void sendJson(const JsonDocument& doc) const;
-
-  // An outbound transfer blocks the serving task for its whole duration, so
-  // the WebSocket server and discovery UDP cannot answer anyone until it
-  // finishes; their buffers are worth more as TLS headroom (4.4KB heap floor
-  // measured with them resident during a large transfer).
-  void suspendTransferServices();
-  void resumeTransferServices();
 };
