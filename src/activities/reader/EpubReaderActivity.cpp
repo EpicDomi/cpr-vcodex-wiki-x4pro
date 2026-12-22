@@ -3960,7 +3960,7 @@ void EpubReaderActivity::activateMoreRow(int row) {
     }
     case MA::SEARCH_WIKIPEDIA: {
       // Offer only the lookups this book can answer; the popup has no disabled rows.
-      static constexpr const char* kWikiLabels[] = {"Look up word", "Author", "Book title"};
+      static constexpr StrId kWikiLabels[] = {StrId::STR_LOOK_UP_WORD, StrId::STR_LIBRARY_TAB_AUTHOR, StrId::STR_TITLE};
       static constexpr MA kWikiActions[] = {MA::SEARCH_WIKIPEDIA_WORD, MA::SEARCH_WIKIPEDIA_AUTHOR,
                                             MA::SEARCH_WIKIPEDIA_BOOK_TITLE};
       const bool available[] = {true, epub && !epub->getAuthor().empty(), epub && !epub->getTitle().empty()};
@@ -3969,11 +3969,11 @@ void EpubReaderActivity::activateMoreRow(int row) {
       int count = 0;
       for (int i = 0; i < 3; ++i) {
         if (!available[i]) continue;
-        labels[count] = kWikiLabels[i];
+        labels[count] = I18N.get(kWikiLabels[i]);
         actions[count] = kWikiActions[i];
         ++count;
       }
-      overlayPopup.show("Search Wikipedia", labels, count, 0, [this, actions, count](int idx) {
+      overlayPopup.show(tr(STR_SEARCH_WIKIPEDIA), labels, count, 0, [this, actions, count](int idx) {
         overlay = Overlay::None;
         overlayPopup.dismiss();
         discardOverlayPage();

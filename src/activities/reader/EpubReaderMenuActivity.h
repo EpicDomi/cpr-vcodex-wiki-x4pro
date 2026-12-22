@@ -46,8 +46,7 @@ class EpubReaderMenuActivity final : public UiListActivity {
   struct MenuItem {
     MenuAction action;
     StrId labelId;
-    const char* staticLabel = nullptr;
-    const char* label() const { return staticLabel ? staticLabel : I18N.get(labelId); }
+    const char* label() const { return I18N.get(labelId); }
   };
 
   // Bluetooth page turner on/off; shared with the toolbar reader menu's "More" panel.

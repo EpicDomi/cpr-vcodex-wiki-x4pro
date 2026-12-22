@@ -70,7 +70,7 @@ void EpubReaderMenuActivity::buildMenuItems(std::vector<MenuItem>& items, const 
   items.push_back({MenuAction::LOOK_UP_WORD, StrId::STR_LOOK_UP_WORD});
   items.push_back({MenuAction::LOOKUP_HISTORY, StrId::STR_LOOKUP_HISTORY});
   items.push_back({MenuAction::DICTIONARY, StrId::STR_DICTIONARY});
-  items.push_back({MenuAction::SEARCH_WIKIPEDIA, StrId::STR_NONE_OPT, "Search Wikipedia"});
+  items.push_back({MenuAction::SEARCH_WIKIPEDIA, StrId::STR_SEARCH_WIKIPEDIA});
   items.push_back({MenuAction::SAVE_CLIPPING, StrId::STR_SAVE_CLIPPING});
   if (CLIPPINGS.hasClippings()) {
     items.push_back({MenuAction::VIEW_CLIPPINGS, StrId::STR_VIEW_CLIPPINGS});
@@ -185,8 +185,8 @@ void EpubReaderMenuActivity::activateIndex(const int index) {
   }
 
   if (selectedAction == MenuAction::SEARCH_WIKIPEDIA) {
-    static constexpr const char* kWikiOptions[] = {"Look up word", "Author", "Book title"};
-    optionPopup.show("Search Wikipedia", kWikiOptions, 3, 0, [this](int idx) {
+    static constexpr StrId kWikiOptions[] = {StrId::STR_LOOK_UP_WORD, StrId::STR_LIBRARY_TAB_AUTHOR, StrId::STR_TITLE};
+    optionPopup.show(StrId::STR_SEARCH_WIKIPEDIA, kWikiOptions, 3, 0, [this](int idx) {
       MenuAction targetAction = MenuAction::SEARCH_WIKIPEDIA_WORD;
       if (idx == 1) {
         targetAction = MenuAction::SEARCH_WIKIPEDIA_AUTHOR;
