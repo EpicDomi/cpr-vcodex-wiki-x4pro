@@ -7,27 +7,19 @@
 
 #include "CrossPointSettings.h"
 
-namespace {
-uint32_t getSourceFileSize(const std::string& sourcePath) {
-  HalFile file;
-  if (!Storage.openFileForRead("SLC", sourcePath, file)) {
-    return 0;
-  }
-  const uint32_t size = file.fileSize();
-  file.close();
-  return size;
-}
-}  // namespace
-
-uint32_t SleepScreenCache::hashKey(const std::string& sourcePath, const uint32_t fileSize) {
+uint32_t SleepScreenCache::hashKey(const std::string& sourcePath, const uint32_t fileSize, const uint32_t modified) {
   uint32_t hash = 2166136261u;
   for (char c : sourcePath) {
     hash ^= static_cast<uint8_t>(c);
     hash *= 16777619u;
   }
-  for (int i = 0; i < 4; i++) {
-    hash ^= static_cast<uint8_t>((fileSize >> (i * 8)) & 0xFF);
-    hash *= 16777619u;
+  // Two pictures of the same dimensions have the same BMP size, so the date is
+  // what tells a replaced picture from the old one.
+  for (const uint32_t value : {fileSize, modified}) {
+    for (int i = 0; i < 4; i++) {
+      hash ^= static_cast<uint8_t>((value >> (i * 8)) & 0xFF);
+      hash *= 16777619u;
+    }
   }
   hash ^= static_cast<uint8_t>(SETTINGS.sleepScreenCoverFilter);
   hash *= 16777619u;
@@ -36,19 +28,29 @@ uint32_t SleepScreenCache::hashKey(const std::string& sourcePath, const uint32_t
   return hash;
 }
 
-std::string SleepScreenCache::getCachePath(const std::string& sourcePath, const uint32_t fileSize) {
+std::string SleepScreenCache::getCachePath(const std::string& sourcePath) {
+  HalFile file;
+  if (!Storage.openFileForRead("SLC", sourcePath, file)) {
+    return {};
+  }
+  const uint32_t size = file.fileSize();
+  const uint32_t modified = file.modificationTime();
+  file.close();
+  if (size == 0) {
+    return {};
+  }
   char filename[64];
-  snprintf(filename, sizeof(filename), "%s/%08x.raw", CACHE_DIR, hashKey(sourcePath, fileSize));
+  snprintf(filename, sizeof(filename), "%s/%08x.raw", CACHE_DIR,
+           static_cast<unsigned>(hashKey(sourcePath, size, modified)));
   return std::string(filename);
 }
 
 bool SleepScreenCache::load(GfxRenderer& renderer, const std::string& sourcePath) {
-  const uint32_t sourceSize = getSourceFileSize(sourcePath);
-  if (sourceSize == 0) {
+  const auto path = getCachePath(sourcePath);
+  if (path.empty()) {
     return false;
   }
 
-  const auto path = getCachePath(sourcePath, sourceSize);
   HalFile file;
   if (!Storage.openFileForRead("SLC", path, file)) {
     return false;
@@ -78,12 +80,11 @@ bool SleepScreenCache::load(GfxRenderer& renderer, const std::string& sourcePath
 void SleepScreenCache::save(const GfxRenderer& renderer, const std::string& sourcePath) {
   Storage.mkdir(CACHE_DIR);
 
-  const uint32_t sourceSize = getSourceFileSize(sourcePath);
-  if (sourceSize == 0) {
+  const auto path = getCachePath(sourcePath);
+  if (path.empty()) {
     return;
   }
 
-  const auto path = getCachePath(sourcePath, sourceSize);
   HalFile file;
   if (!Storage.openFileForWrite("SLC", path, file)) {
     LOG_ERR("SLC", "Could not open cache file %s", path.c_str());

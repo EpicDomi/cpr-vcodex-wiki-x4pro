@@ -10,6 +10,8 @@
 #include <cstring>
 
 #include "ClippingStore.h"
+#include "util/SleepImageUtils.h"
+#include "util/SleepScreenCache.h"
 
 namespace {
 std::string getBookCachePath(const std::string& path) {
@@ -49,23 +51,11 @@ void clearBookCache(const std::string& path) {
 void sleepImageChanged(const char* path) {
   while (path[0] == '/' && path[1] == '/') ++path;
   // FAT names are case-insensitive.
-  if (strcasecmp(path, "/sleep.bmp") != 0 && strncasecmp(path, "/sleep/", 7) != 0 &&
-      strncasecmp(path, "/.sleep/", 8) != 0) {
-    return;
+  if (strcasecmp(path, "/sleep.bmp") != 0) {
+    const char* const slash = path[0] == '/' ? strchr(path + 1, '/') : nullptr;
+    if (!slash || !SleepImageUtils::isSleepDirectoryName(std::string(path, slash))) return;
   }
-  auto dir = Storage.open("/.crosspoint");
-  if (!dir || !dir.isDirectory()) return;
-  char cachePath[64] = "/.crosspoint/";
-  constexpr size_t DIR_LEN = 13;
-  char* const name = cachePath + DIR_LEN;
-  for (auto entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
-    name[0] = '\0';
-    entry.getName(name, sizeof(cachePath) - DIR_LEN);
-    entry.close();
-    // Only sleep_<key>.bmp: sleep_frame.bin must stay.
-    const size_t len = strlen(name);
-    if (len > 4 && strncmp(name, "sleep_", 6) == 0 && strcmp(name + len - 4, ".bmp") == 0) Storage.remove(cachePath);
-  }
+  SleepScreenCache::invalidateAll();
 }
 
 bool removeBookFile(const std::string& path) {

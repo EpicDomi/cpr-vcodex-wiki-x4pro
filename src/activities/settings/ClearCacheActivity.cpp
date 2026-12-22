@@ -9,6 +9,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookCacheUtils.h"
+#include "util/SleepScreenCache.h"
 
 void ClearCacheActivity::onEnter() {
   Activity::onEnter();
@@ -121,6 +122,7 @@ void ClearCacheActivity::clearCache() {
     }
   }
   root.close();
+  clearedCount += SleepScreenCache::invalidateAll();
 
   LOG_DBG("CLEAR_CACHE", "Cache cleared: %d removed, %d failed", clearedCount, failedCount);
 
