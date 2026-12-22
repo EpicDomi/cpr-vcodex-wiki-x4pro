@@ -19,6 +19,8 @@ struct ShortcutDefinition;
 struct HomeShortcutEntry {
   const ShortcutDefinition* definition = nullptr;
   bool isAppsHub = false;
+  std::string subtitle;    // some read the card, so not on every drawing
+  bool accessory = false;  // the daily goal tick
 };
 
 class HomeActivity final : public Activity {
@@ -87,6 +89,7 @@ class HomeActivity final : public Activity {
   void invalidateResidentCarouselFrame();
   void invalidateCarouselFrameHash();
   void requestFreshHomeRender(bool immediate = false);
+  void refreshShortcutTexts();
   uint32_t getCachedCarouselFrameHash(int bookIndex);
   void scheduleCarouselCoverLoadIfNeeded();
   void loadRecentBooks(int maxBooks);

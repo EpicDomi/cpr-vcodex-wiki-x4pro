@@ -798,6 +798,7 @@ void HomeActivity::onEnter() {
   hasOpdsServers = OPDS_STORE.hasServers();
   homeEntries = getHomeShortcutEntries(hasOpdsServers);
   if (isLyraCarouselTheme()) homeEntries = buildCarouselEntries(homeEntries);
+  refreshShortcutTexts();
 
   selectorIndex = 0;
   firstRenderDone = false;
@@ -1049,7 +1050,17 @@ void HomeActivity::invalidateCarouselFrameHash() {
   cachedCarouselFrameHashValid = false;
 }
 
+void HomeActivity::refreshShortcutTexts() {
+  RenderLock lock(*this);
+  for (auto& entry : homeEntries) {
+    entry.subtitle = getHomeShortcutSubtitle(entry);
+    entry.accessory = showHomeShortcutAccessory(entry);
+  }
+}
+
+// Called on return from a screen opened over Home.
 void HomeActivity::requestFreshHomeRender(const bool immediate) {
+  refreshShortcutTexts();
   if (isLyraCarouselTheme()) {
     invalidateResidentCarouselFrame();
   }
@@ -1718,8 +1729,8 @@ void HomeActivity::render(RenderLock&&) {
         renderer, shortcutsRect, shortcutDisplayCount, selectedHomeIndex,
         [this](const int index) { return getHomeShortcutTitle(homeEntries[index]); },
         [this](const int index) { return getHomeShortcutIcon(homeEntries[index]); },
-        [this](const int index) { return getHomeShortcutSubtitle(homeEntries[index]); },
-        [this](const int index) { return showHomeShortcutAccessory(homeEntries[index]); });
+        [this](const int index) { return homeEntries[index].subtitle; },
+        [this](const int index) { return homeEntries[index].accessory; });
   } else {
     const int headerHeight = 34;
     const int listTop = shortcutsRect.y + headerHeight + 12;
@@ -1743,8 +1754,8 @@ void HomeActivity::render(RenderLock&&) {
         renderer, Rect{0, listTop, pageWidth, listHeight}, pageItemCount, localSelectedIndex,
         [this, pageStart](const int index) { return getHomeShortcutTitle(homeEntries[pageStart + index]); },
         [this, pageStart](const int index) { return getHomeShortcutIcon(homeEntries[pageStart + index]); },
-        [this, pageStart](const int index) { return getHomeShortcutSubtitle(homeEntries[pageStart + index]); },
-        [this, pageStart](const int index) { return showHomeShortcutAccessory(homeEntries[pageStart + index]); });
+        [this, pageStart](const int index) { return homeEntries[pageStart + index].subtitle; },
+        [this, pageStart](const int index) { return homeEntries[pageStart + index].accessory; });
   }
 
   const char* backLabel = recentBooks.empty() ? "" : tr(STR_RESUME);
