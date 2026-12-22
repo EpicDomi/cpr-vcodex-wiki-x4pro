@@ -1098,9 +1098,6 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
       showTransientPopup(tr(STR_EXPORTING), 20, 120);
       Storage.mkdir("/exports");
       const std::string exportPath = getReadingStatsExportPath();
-      if (Storage.exists(exportPath.c_str())) {
-        Storage.remove(exportPath.c_str());
-      }
       const bool exported = READING_STATS.exportToFile(exportPath);
       showTransientPopup(exported ? tr(STR_EXPORT_DONE) : tr(STR_EXPORT_FAILED), exported ? 100 : -1,
                          exported ? 350 : 700);
