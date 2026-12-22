@@ -10,7 +10,7 @@
 #include "../UiListActivity.h"
 #include "BookmarkStore.h"
 
-// Fork: the reader's highlights / page-marks list. Tap (or Confirm) opens the
+// Fork: the reader's page-marks list. Tap (or Confirm) opens the
 // bookmark; long-press (or a held Confirm) asks to delete it.
 class BookmarksActivity final : public UiListActivity {
   std::shared_ptr<Epub> epub;

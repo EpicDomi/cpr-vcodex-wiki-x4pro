@@ -23,7 +23,7 @@ struct Epub {
 };
 enum TranslationKey {
   STR_TEXT_HIGHLIGHT_PREFIX, STR_PAGE_MARK_PREFIX, STR_SECTION_PREFIX,
-  STR_HIGHLIGHTS, STR_NO_HIGHLIGHTS, STR_DELETE_HIGHLIGHT
+  STR_PAGE_MARKS, STR_NO_PAGE_MARKS, STR_DELETE_PAGE_MARK, STR_PAGE_NUMBER_FORMAT
 };
 inline int formattedLabels = 0;
 inline const char* tr(TranslationKey key) {
@@ -31,7 +31,8 @@ inline const char* tr(TranslationKey key) {
     case STR_TEXT_HIGHLIGHT_PREFIX: ++formattedLabels; return "Highlight: ";
     case STR_PAGE_MARK_PREFIX: ++formattedLabels; return "Mark: ";
     case STR_SECTION_PREFIX: return "Section ";
-    default: return "Highlights";
+    case STR_PAGE_NUMBER_FORMAT: return "Page %d";
+    default: return "Page marks";
   }
 }
 struct UIScaleSpec { int smallFontId = 7; };
