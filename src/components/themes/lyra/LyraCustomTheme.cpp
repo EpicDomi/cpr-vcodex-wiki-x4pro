@@ -52,7 +52,7 @@ void LyraCustomTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, cons
     if (!coverRendered) {
       for (int i = 0;
            i < std::min(static_cast<int>(recentBooks.size()), LyraCustomMetrics::values.homeRecentBooksCount); ++i) {
-        std::string coverPath = recentBooks[i].coverBmpPath;
+        const std::string& coverPath = recentBooks[i].coverBmpPath;
         bool hasCover = true;
         const int tileX = LyraCustomMetrics::values.contentSidePadding + tileWidth * i;
         if (coverPath.empty()) {

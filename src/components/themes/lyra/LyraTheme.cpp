@@ -114,23 +114,6 @@ const uint8_t* iconForName(UIIcon icon, int size) {
   return nullptr;
 }
 
-bool drawUiIcon(const GfxRenderer& renderer, const UIIcon icon, const int x, const int y, const int size) {
-  if (const uint8_t* iconBitmap = iconForName(icon, size); iconBitmap != nullptr) {
-    renderer.drawIcon(iconBitmap, x, y, size, size);
-    return true;
-  }
-
-  if (size > 24) {
-    if (const uint8_t* fallbackBitmap = iconForName(icon, 24); fallbackBitmap != nullptr) {
-      const int inset = (size - 24) / 2;
-      renderer.drawIcon(fallbackBitmap, x + inset, y + inset, 24, 24);
-      return true;
-    }
-  }
-
-  return false;
-}
-
 const ReadingBookStats* getRecentBookStats(const RecentBook& recentBook) {
   if (!recentBook.bookId.empty()) {
     if (const ReadingBookStats* stats = READING_STATS.findBook(recentBook.bookId)) {
@@ -148,6 +131,12 @@ void drawLyraProgressBar(GfxRenderer& renderer, const Rect& rect, const uint8_t 
   }
 }
 }  // namespace
+
+LyraTheme::IconBitmap LyraTheme::iconBitmap(const UIIcon icon, const int size) {
+  if (const uint8_t* bits = iconForName(icon, size)) return {bits, size};
+  if (size > 24) return {iconForName(icon, 24), 24};
+  return {};
+}
 
 void LyraTheme::fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage) const {
   const bool charging = gpio.isUsbConnected();
@@ -303,9 +292,9 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
   // Draw cover image as background if available (inside the box)
   // Only load from SD on first render, then use stored buffer
   if (hasContinueReading) {
-    RecentBook book = recentBooks[0];
+    const RecentBook& book = recentBooks[0];
     if (!coverRendered) {
-      std::string coverPath = book.coverBmpPath;
+      const std::string& coverPath = book.coverBmpPath;
       bool hasCover = true;
       int tileX = rect.x + LyraMetrics::values.contentSidePadding;
       if (coverPath.empty()) {
@@ -328,8 +317,11 @@ void LyraTheme::drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std:
             hasCover = false;
           }
           file.close();
+        } else {
+          hasCover = false;
         }
       }
+      if (!hasCover) coverWidth = LyraMetrics::values.homeCoverHeight * 0.6;
 
       // Draw either way
       renderer.drawRect(tileX + hPaddingInSelection, tileY + hPaddingInSelection, coverWidth,
@@ -447,9 +439,11 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const int titleLineHeight = renderer.getLineHeight(UI_12_FONT_ID);
 
     if (rowIcon != nullptr) {
-      UIIcon icon = rowIcon(i);
-      const int iconY = tileRect.y + (tileRect.height - mainMenuIconSize) / 2 + 1;
-      if (drawUiIcon(renderer, icon, textX, iconY, mainMenuIconSize)) {
+      const IconBitmap icon = iconBitmap(rowIcon(i), mainMenuIconSize);
+      if (icon.bits) {
+        const int inset = (mainMenuIconSize - icon.size) / 2;
+        const int iconY = tileRect.y + (tileRect.height - mainMenuIconSize) / 2 + 1;
+        renderer.drawIcon(icon.bits, textX + inset, iconY + inset, icon.size, icon.size);
         textX += mainMenuIconSize + hPaddingInSelection + 2;
       }
     }

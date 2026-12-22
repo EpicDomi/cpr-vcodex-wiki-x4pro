@@ -84,6 +84,14 @@ constexpr ThemeMetrics values = {.batteryWidth = 16,
 }  // namespace LyraMetrics
 
 class LyraTheme : public BaseTheme {
+ protected:
+  struct IconBitmap {
+    const uint8_t* bits = nullptr;
+    int size = 0;
+  };
+  // The icon at `size`, or its 24 px form when there is no larger one.
+  static IconBitmap iconBitmap(UIIcon icon, int size);
+
  public:
   // Component drawing methods
   void fillBatteryIcon(const GfxRenderer& renderer, Rect rect, uint16_t percentage) const override;

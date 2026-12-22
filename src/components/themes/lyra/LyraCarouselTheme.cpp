@@ -11,26 +11,7 @@
 #include "ReadingStatsStore.h"
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
-#include "components/icons/book.h"
-#include "components/icons/book24.h"
 #include "components/icons/cover.h"
-#include "components/icons/file24.h"
-#include "components/icons/folder.h"
-#include "components/icons/folder24.h"
-#include "components/icons/heart.h"
-#include "components/icons/heart24.h"
-#include "components/icons/hotspot.h"
-#include "components/icons/image24.h"
-#include "components/icons/library.h"
-#include "components/icons/recent.h"
-#include "components/icons/settings.h"
-#include "components/icons/settings2.h"
-#include "components/icons/text24.h"
-#include "components/icons/transfer.h"
-#include "components/icons/trophy.h"
-#include "components/icons/trophy24.h"
-#include "components/icons/wifi.h"
-#include "components/icons/wikipedia.h"
 #include "fontIds.h"
 
 namespace {
@@ -50,62 +31,6 @@ constexpr int kProgressBadgeRadius = 4;
 constexpr int kHighlightPad = 12;
 
 int lastCarouselSelectorIndex = -1;
-
-const uint8_t* iconForName(UIIcon icon, int size) {
-  if (size == 24) {
-    switch (icon) {
-      case UIIcon::Folder:
-        return Folder24Icon;
-      case UIIcon::Text:
-        return Text24Icon;
-      case UIIcon::Image:
-        return Image24Icon;
-      case UIIcon::Book:
-        return Book24Icon;
-      case UIIcon::File:
-        return File24Icon;
-      case UIIcon::Trophy:
-        return Trophy24Icon;
-      case UIIcon::Heart:
-        return Heart24Icon;
-      default:
-        return nullptr;
-    }
-  }
-
-  if (size == 32) {
-    switch (icon) {
-      case UIIcon::Folder:
-        return FolderIcon;
-      case UIIcon::Book:
-        return BookIcon;
-      case UIIcon::Recent:
-        return RecentIcon;
-      case UIIcon::Settings:
-        return Settings2Icon;
-      case UIIcon::Apps:
-        return SettingsIcon;
-      case UIIcon::Transfer:
-        return TransferIcon;
-      case UIIcon::Wikipedia:
-        return WikipediaIcon;
-      case UIIcon::Library:
-        return LibraryIcon;
-      case UIIcon::Trophy:
-        return TrophyIcon;
-      case UIIcon::Wifi:
-        return WifiIcon;
-      case UIIcon::Hotspot:
-        return HotspotIcon;
-      case UIIcon::Heart:
-        return HeartIcon;
-      default:
-        return nullptr;
-    }
-  }
-
-  return nullptr;
-}
 
 void drawCarouselPlaceholder(GfxRenderer& renderer, int x, int y, int maxW, int maxH) {
   renderer.drawRoundedRect(x, y, maxW, maxH, 1, kCornerRadius, true);
@@ -329,16 +254,17 @@ void LyraCarouselTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int but
     }
 
     if (rowIcon != nullptr) {
-      const uint8_t* bmp = iconForName(rowIcon(i), kMenuIconSize);
-      if (bmp != nullptr) {
-        if (safeSelectedIndex == i) {
-          if (renderer.isDarkMode()) {
-            renderer.drawIconBlack(bmp, iconX, iconY, kMenuIconSize, kMenuIconSize);
-          } else {
-            renderer.drawIconInverted(bmp, iconX, iconY, kMenuIconSize, kMenuIconSize);
-          }
+      const IconBitmap icon = iconBitmap(rowIcon(i), kMenuIconSize);
+      if (icon.bits != nullptr) {
+        const int inset = (kMenuIconSize - icon.size) / 2;
+        const int x = iconX + inset;
+        const int y = iconY + inset;
+        if (safeSelectedIndex != i) {
+          renderer.drawIcon(icon.bits, x, y, icon.size, icon.size);
+        } else if (renderer.isDarkMode()) {
+          renderer.drawIconBlack(icon.bits, x, y, icon.size, icon.size);
         } else {
-          renderer.drawIcon(bmp, iconX, iconY, kMenuIconSize, kMenuIconSize);
+          renderer.drawIconInverted(icon.bits, x, y, icon.size, icon.size);
         }
       }
     }
