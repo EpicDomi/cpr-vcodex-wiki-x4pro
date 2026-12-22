@@ -9,6 +9,7 @@
 #include "ClippingStore.h"
 #include "ProtectedPaths.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookMove.h"
 #include "util/TaskWatchdog.h"
 
 namespace {
@@ -563,12 +564,12 @@ void WebDAVHandler::handleMove(WebServer& s) {
     return;
   }
 
-  clearBookCache(srcPath.c_str());
+  const bool directory = file.isDirectory();
   file.close();
-  const bool success = ClippingStore::moveBook(srcPath.c_str(), dstPath.c_str());
+  const bool success = directory ? ClippingStore::moveBook(srcPath.c_str(), dstPath.c_str())
+                                 : BookMove::moveFile(srcPath.c_str(), dstPath.c_str());
 
   if (success) {
-    if (!dstExists) sleepImageChanged(dstPath.c_str());
     s.send(dstExists ? 204 : 201);
   } else {
     s.send(500, "text/plain", "Move failed");

@@ -27,7 +27,6 @@
 #include <cstring>
 #include <string_view>
 
-#include "ClippingStore.h"
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
 #include "OpdsServerStore.h"
@@ -49,6 +48,7 @@
 #include "html/js/epub_optimizerJs.generated.h"
 #include "html/js/jszip_minJs.generated.h"
 #include "util/BookCacheUtils.h"
+#include "util/BookMove.h"
 #include "util/DictionaryRegistry.h"
 #include "util/IfFoundFile.h"
 #include "util/TaskWatchdog.h"
@@ -1330,12 +1330,10 @@ void CrossPointWebServer::handleRename() const {
     return;
   }
 
-  clearBookCache(itemPath.c_str());
   file.close();
-  const bool success = ClippingStore::moveBook(itemPath.c_str(), newPath.c_str());
+  const bool success = BookMove::moveFile(itemPath.c_str(), newPath.c_str());
 
   if (success) {
-    sleepImageChanged(newPath.c_str());
     LOG_DBG("WEB", "Renamed file: %s -> %s", itemPath.c_str(), newPath.c_str());
     server->send(200, "text/plain", "Renamed successfully");
   } else {
@@ -1429,12 +1427,10 @@ void CrossPointWebServer::handleMove() const {
     return;
   }
 
-  clearBookCache(itemPath.c_str());
   file.close();
-  const bool success = ClippingStore::moveBook(itemPath.c_str(), newPath.c_str());
+  const bool success = BookMove::moveFile(itemPath.c_str(), newPath.c_str());
 
   if (success) {
-    sleepImageChanged(newPath.c_str());
     LOG_DBG("WEB", "Moved file: %s -> %s", itemPath.c_str(), newPath.c_str());
     server->send(200, "text/plain", "Moved successfully");
   } else {
@@ -1570,7 +1566,6 @@ void CrossPointWebServer::handleGetSettings() const {
   // three built-in fonts.
   std::vector<DictionaryEntry> dictionaries;
   DictionaryRegistry::discover(dictionaries);
-  // ?keys=a,b returns only those settings, so a plugin need not read the whole list.
   const auto wants = [](const char* key) { return key != nullptr; };  // skip action rows
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
@@ -1581,15 +1576,14 @@ void CrossPointWebServer::handleGetSettings() const {
   bool seenFirst = false;
   JsonDocument doc;
 
-  // One entry at a time: building the whole list first can exhaust the heap
-  // right after a plugin relay.
+  // One entry at a time: building the whole list first can exhaust the heap.
   forEachSetting(&sdFontSystem.registry(), &dictionaries, wants, [&](const SettingInfo& s) {
     if (s.webHidden) return;
 
     doc.clear();
     doc["key"] = s.key;
     doc["name"] = I18N.get(s.nameId);
-    // No category: persisted and readable by plugins, but not a row on the settings page.
+    // No category: persisted, but not a row on the settings page.
     if (s.category != StrId::STR_NONE_OPT) doc["category"] = I18N.get(s.category);
 
     switch (s.type) {
