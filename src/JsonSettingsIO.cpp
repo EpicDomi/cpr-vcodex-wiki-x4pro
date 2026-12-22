@@ -542,6 +542,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   loadToggle("frontlightRestoreOnWake", s.frontlightRestoreOnWake);
 
   loadString("sdFontFamilyName", s.sdFontFamilyName, sizeof(s.sdFontFamilyName));
+  loadString("uiFontFamilyName", s.uiFontFamilyName, sizeof(s.uiFontFamilyName));
   const uint8_t rawFontFamily = doc["fontFamily"] | s.fontFamily;
   const uint8_t fontFamilySchemaVersion = doc["fontFamilySchemaVersion"] | static_cast<uint8_t>(0);
   if (fontFamilySchemaVersion < FONT_FAMILY_SCHEMA_VERSION && rawFontFamily == LEGACY_LEXEND_FONT_FAMILY &&
@@ -595,6 +596,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
             CrossPointSettings::SCREEN_MARGIN_MAX);
   loadEnum("paragraphAlignment", s.paragraphAlignment, CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT);
   loadToggle("embeddedStyle", s.embeddedStyle);
+  loadEnum("publisherFonts", s.publisherFonts, static_cast<uint8_t>(PublisherFonts::All) + 1);
   loadToggle("hyphenationEnabled", s.hyphenationEnabled);
   // Fork key "bionicReading" (tri-state); upstream files carry a boolean "focusReadingEnabled".
   if (!doc["bionicReading"].isNull()) {
@@ -608,6 +610,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
       needsResave) {
     *needsResave = true;
   }
+  loadToggle("vocabularyHistoryEnabled", s.vocabularyHistoryEnabled);
   loadEnum("orientation", s.orientation, CrossPointSettings::ORIENTATION_COUNT);
   loadToggle("extraParagraphSpacing", s.extraParagraphSpacing);
   loadToggle("forceParagraphIndents", s.forceParagraphIndents);
@@ -690,6 +693,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   // Legacy key name kept from upstream: 0 = Off, 1 = Tap, 2 = Swipe up.
   loadEnum("tapForReaderMenu", s.showReaderMenu, CrossPointSettings::SHOW_READER_MENU_COUNT);
   loadToggle("frontButtonFollowOrientation", s.frontButtonFollowOrientation);
+  loadToggle("sideButtonFollowOrientation", s.sideButtonFollowOrientation);
   loadEnum("longPressMenuFunction", s.longPressMenuFunction, CrossPointSettings::LONG_PRESS_MENU_FUNCTION_COUNT);
   if (doc["homeButtonLongPressAction"].isNull()) {
     static constexpr HomeButtonAction legacyActions[] = {HomeButtonAction::Sync, HomeButtonAction::Ignore,
@@ -733,6 +737,7 @@ bool loadSettingsDirect(CrossPointSettings& s, const JsonDocument& doc, bool* ne
   loadToggle("showHiddenFiles", s.showHiddenFiles);
   loadToggle("hideFileExtension", s.hideFileExtension);
   loadToggle("libraryUseMetadata", s.libraryUseMetadata);
+  loadToggle("libraryRecentOpenedOnly", s.libraryRecentOpenedOnly);
   loadToggle("removeReadBooksFromRecents", s.removeReadBooksFromRecents);
 
   // Language: ISO code string for stability across enum reorders (upstream format).
@@ -1133,6 +1138,10 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   }
   doc["fontSize"] = s.fontPointSize;  // point size (upstream-compatible key)
   doc["fontSizeSchemaVersion"] = FONT_SIZE_SCHEMA_VERSION;
+  if (s.uiFontFamilyName[0] != '\0') {
+    doc["uiFontFamilyName"] = s.uiFontFamilyName;
+  }
+  doc["vocabularyHistoryEnabled"] = s.vocabularyHistoryEnabled;
   if (s.dictionaryName[0] != '\0') {
     doc["dictionaryName"] = s.dictionaryName;
   }
@@ -1140,6 +1149,7 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["screenMargin"] = s.screenMargin;
   doc["paragraphAlignment"] = s.paragraphAlignment;
   doc["embeddedStyle"] = s.embeddedStyle;
+  doc["publisherFonts"] = s.publisherFonts;
   doc["hyphenationEnabled"] = s.hyphenationEnabled;
   doc["bionicReading"] = s.bionicReading;  // upstream name: focusReadingEnabled (alias of the same field)
   doc["orientation"] = s.orientation;
@@ -1176,11 +1186,13 @@ bool JsonSettingsIO::saveSettings(const CrossPointSettings& s, const char* path)
   doc["hapticIntensity"] = s.hapticIntensity;
   doc["vibration"] = s.vibration;
   doc["libraryUseMetadata"] = s.libraryUseMetadata;
+  doc["libraryRecentOpenedOnly"] = s.libraryRecentOpenedOnly;
   doc["clockTimezone"] = s.clockTimezone;
   doc["clockDst"] = s.clockDst;
   doc["clockShowHeader"] = s.clockShowInHeader;
   doc["tapForReaderMenu"] = s.showReaderMenu;
   doc["frontButtonFollowOrientation"] = s.frontButtonFollowOrientation;
+  doc["sideButtonFollowOrientation"] = s.sideButtonFollowOrientation;
   doc["longPressButtonBehavior"] = s.longPressButtonBehavior;
   doc["longPressChapterSkip"] = s.longPressButtonBehavior == CrossPointSettings::LONG_PRESS_CHAPTER_SKIP;
   doc["longPressMenuFunction"] = s.longPressMenuFunction;
