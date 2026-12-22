@@ -50,7 +50,6 @@
 #include "components/UITheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
 #include "fontIds.h"
-#include "util/BookProgress.h"
 #include "util/HeaderDateUtils.h"
 #include "util/ShortcutRegistry.h"
 #include "util/ShortcutUiMetadata.h"
@@ -470,7 +469,14 @@ void HomeActivity::loadRecentBooks(const int maxBooks) {
   }
 }
 
+int HomeActivity::homeThumbHeight() const {
+  const int themeThumbHeight = GUI.homeCoverThumbHeight(renderer);
+  return themeThumbHeight > 0 ? themeThumbHeight : UITheme::getInstance().getMetrics().homeCoverHeight;
+}
+
 void HomeActivity::reloadHomeBooks(const int maxBooks) {
+  // The render task draws from recentBooks.
+  RenderLock lock(*this);
   loadRecentBooks(maxBooks);
 
   const int menuCount = getMenuItemCount();
@@ -479,14 +485,22 @@ void HomeActivity::reloadHomeBooks(const int maxBooks) {
   }
 
   recentsLoading = false;
-  recentsLoaded = !needsRecentCoverLoad(UITheme::getInstance().getMetrics().homeCoverHeight);
+  recentsLoaded = !needsRecentCoverLoad(homeThumbHeight());
   coverRendered = false;
   freeCoverBuffer();
 }
 
+// Books whose cover could not be made this boot; not tried again on every
+// return to Home. Opening the book from Home gives it another try.
+static std::vector<std::string> coverFailures;
+
+static bool coverFailed(const std::string& path) {
+  return std::find(coverFailures.begin(), coverFailures.end(), path) != coverFailures.end();
+}
+
 bool HomeActivity::needsRecentCoverLoad(const int coverHeight) const {
   for (const RecentBook& book : recentBooks) {
-    if (!canLoadHomeCover(book.path)) {
+    if (!canLoadHomeCover(book.path) || coverFailed(book.path)) {
       continue;
     }
 
@@ -543,17 +557,9 @@ void HomeActivity::fillCoverGridFromLibrary() {
   }
 }
 
-// Books whose cover could not be made this boot; not tried again on every
-// return to Home.
-static std::vector<std::string> gridCoverFailures;
-
-static bool gridCoverFailed(const std::string& path) {
-  return std::find(gridCoverFailures.begin(), gridCoverFailures.end(), path) != gridCoverFailures.end();
-}
-
 void HomeActivity::resolveGridCoverPaths() {
   for (auto& book : recentBooks) {
-    if (gridCoverFailed(book.path)) {
+    if (coverFailed(book.path)) {
       book.coverBmpPath.clear();
       continue;
     }
@@ -579,7 +585,7 @@ void HomeActivity::resolveGridCoverPaths() {
 }
 
 void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect) {
-  if (gridCoverFailed(book.path)) {
+  if (coverFailed(book.path)) {
     book.coverBmpPath.clear();
     return;
   }
@@ -607,7 +613,7 @@ void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoad
     const bool isTextBook = Txt::isTxtOrMd(book.path);
     const auto companionCover = isTextBook ? Txt::findCompanionCoverImage(book.path) : std::string();
     if (isTextBook && companionCover.empty()) {
-      gridCoverFailures.push_back(book.path);
+      coverFailures.push_back(book.path);
       book.coverBmpPath.clear();
       return;
     }
@@ -632,10 +638,12 @@ void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoad
       if (xtc->generateThumbBmp(height)) return;
     }
   }
-  gridCoverFailures.push_back(book.path);
+  coverFailures.push_back(book.path);
   book.coverBmpPath.clear();
 }
 
+// Runs inside render(), so the render lock is already held: taking it again
+// here would wait forever.
 bool HomeActivity::loadRecentCovers(int coverHeight) {
   recentsLoading = true;
   bool gridChanged = false;
@@ -649,7 +657,6 @@ bool HomeActivity::loadRecentCovers(int coverHeight) {
   bool needsRefresh = false;
 
   const auto updateProgress = [this, &showingLoading, &popupRect](const int progress) {
-    RenderLock lock(*this);
     if (!showingLoading) {
       showingLoading = true;
       popupRect = GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
@@ -682,7 +689,8 @@ bool HomeActivity::loadRecentCovers(int coverHeight) {
     const bool missingThumb =
         book.coverBmpPath.empty() ||
         (isLyraCarouselTheme() ? !hasCarouselUsableThumb(book) : !isValidHomeCoverPath(book.coverBmpPath, coverHeight));
-    if (missingThumb) {
+    if (missingThumb && !coverFailed(book.path)) {
+      bool made = false;
       if (isLyraCarouselTheme()) {
         carouselCoverLoadAttemptPath = book.path;
         carouselFramesReady = false;
@@ -711,6 +719,7 @@ bool HomeActivity::loadRecentCovers(int coverHeight) {
             removeInvalidHomeCoverTarget(book.coverBmpPath, coverHeight);
             book.coverBmpPath = "";
           }
+          made = success;
           updateHomeBookMetadata(book);
           coverRendered = false;
           needsRefresh = true;
@@ -736,6 +745,7 @@ bool HomeActivity::loadRecentCovers(int coverHeight) {
             removeInvalidHomeCoverTarget(book.coverBmpPath, coverHeight);
             book.coverBmpPath = "";
           }
+          made = success;
           updateHomeBookMetadata(book);
           coverRendered = false;
           needsRefresh = true;
@@ -754,18 +764,21 @@ bool HomeActivity::loadRecentCovers(int coverHeight) {
             removeInvalidHomeCoverTarget(book.coverBmpPath, coverHeight);
             book.coverBmpPath = "";
           }
+          made = success;
           updateHomeBookMetadata(book);
           coverRendered = false;
           needsRefresh = true;
         }
       }
+      if (!made) coverFailures.push_back(book.path);
     }
     progress++;
   }
 
   recentsLoaded = true;
   recentsLoading = false;
-  if (needsRefresh) {
+  // Also clears the loading popup when nothing could be made.
+  if (needsRefresh || (showingLoading && !coverGridUi)) {
     if (isLyraCarouselTheme()) {
       carouselFramesReady = false;
       invalidateResidentCarouselFrame();
@@ -783,10 +796,9 @@ void HomeActivity::scheduleCarouselCoverLoadIfNeeded() {
     return;
   }
   const RecentBook& book = recentBooks[lastCarouselBookIndex];
-  if (book.path != carouselCoverLoadAttemptPath && canLoadHomeCover(book.path) &&
+  if (book.path != carouselCoverLoadAttemptPath && canLoadHomeCover(book.path) && !coverFailed(book.path) &&
       (book.coverBmpPath.empty() || !hasCarouselUsableThumb(book))) {
-    recentsLoaded = false;
-    requestUpdate();
+    recentsLoaded = false;  // loaded at the end of this render
   }
 }
 
@@ -814,6 +826,7 @@ void HomeActivity::onEnter() {
   reloadHomeBooks(coverGridUi ? CoverGridHomeUi::MAX_BOOKS : metrics.homeRecentBooksCount);
   hasContinueReading = !recentBooks.empty();
   if (coverGridUi) {
+    RenderLock lock(*this);
     fillCoverGridFromLibrary();
     resolveGridCoverPaths();
     const HomeMenuItem slot = slotItem();
@@ -821,9 +834,6 @@ void HomeActivity::onEnter() {
         recentBooks,
         slot == HomeMenuItem::OPDS_BROWSER ? CoverGridHomeUi::SlotTab::OPDS : CoverGridHomeUi::SlotTab::NONE,
         hasContinueReading);
-  } else if (hasContinueReading &&
-             (SETTINGS.uiTheme == CrossPointSettings::LYRA || SETTINGS.uiTheme == CrossPointSettings::COVER_GRID)) {
-    continueReadingProgress = loadBookProgress(recentBooks.front().path);
   }
 
   // Land on the shortcut the user came back from (ActivityManager::goHome).
@@ -1091,11 +1101,6 @@ void HomeActivity::preRenderCarouselFrames() {
 }
 
 void HomeActivity::loop() {
-  if (firstRenderDone && !recentsLoaded && !recentsLoading) {
-    loadRecentCovers(UITheme::getInstance().getMetrics().homeCoverHeight);
-    return;
-  }
-
   const int menuCount = getMenuItemCount();
   const int recentCount = static_cast<int>(recentBooks.size());
   const int homeCount = std::max(0, menuCount - recentCount);
@@ -1792,17 +1797,21 @@ void HomeActivity::render(RenderLock&&) {
 
   if (!firstRenderDone) {
     firstRenderDone = true;
-    if (!recentsLoaded || (carouselTheme && recentsLoaded && !carouselFramesReady)) {
+    if (carouselTheme && recentsLoaded && !carouselFramesReady) {
       requestUpdate();
     }
-  } else if (!recentsLoaded && !recentsLoading) {
-    recentsLoading = true;
-    const int themeThumbHeight = GUI.homeCoverThumbHeight(renderer);
-    loadRecentCovers(themeThumbHeight > 0 ? themeThumbHeight : metrics.homeCoverHeight);
   }
+  // Home is on screen with placeholders; make the missing covers and redraw.
+  if (!recentsLoaded && !recentsLoading) loadRecentCovers(homeThumbHeight());
 }
 
-void HomeActivity::onSelectBook(const std::string& path) { activityManager.goToReader(path); }
+void HomeActivity::onSelectBook(const std::string& path) {
+  {
+    RenderLock lock(*this);
+    coverFailures.erase(std::remove(coverFailures.begin(), coverFailures.end(), path), coverFailures.end());
+  }
+  activityManager.goToReader(path);
+}
 
 void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(); }
 
