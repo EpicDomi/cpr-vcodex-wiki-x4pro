@@ -16,7 +16,7 @@ struct WikiRow {
 
 // A list of wiki things (contents, recent articles, results, menus, the
 // archive's details). Choosing a row returns IntervalResult{its id}.
-// `more` is asked for further rows when the selection nears the end (long
+// `more` is asked for further rows when the reader nears the end (long
 // title listings are read from the index as the reader scrolls).
 class WikiListActivity final : public UiListActivity {
  public:

@@ -80,6 +80,7 @@ uint32_t WikiActivity::todaysArticle() const {
 }
 
 void WikiActivity::rebuild() {
+  RenderLock lock(*this);  // the screen draws from these rows
   rows_.clear();
   auto add = [this](const char* label, int64_t id, std::string subtitle = {}) {
     WikiRow r;
