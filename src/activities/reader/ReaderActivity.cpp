@@ -253,7 +253,7 @@ void ReaderActivity::beginLoanTimeSync() {
       goToLibrary(initialBookPath);
       return;
     }
-    GUI.drawPopup(renderer, tr(STR_SYNCING_TIME));
+    showPopupMessage(tr(STR_SYNCING_TIME), 0);
     const bool synced = trustedtime::syncNow(5000);
     WiFi.disconnect(false);
     delay(30);
