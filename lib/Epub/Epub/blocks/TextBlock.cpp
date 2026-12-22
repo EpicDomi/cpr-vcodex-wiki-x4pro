@@ -506,7 +506,9 @@ void TextBlock::render(const GfxRenderer& renderer, const int sectionFontId, con
       const int suffixX = drawX + (rtl ? 0 : focusSplitXArr[i]);
       renderer.drawText(wordFont, prefixX, wordY, boldBuf, true, boldStyle, baseDir, tracking);
       renderer.drawText(wordFont, suffixX, wordY, word + boldLen, true, currentStyle, baseDir, tracking);
-    } else if (subtleFocus && !scanning && (currentStyle & EpdFontFamily::BOLD) == 0 && wordTextLen(i) < 128) {
+    } else if (subtleFocus && !scanning && (currentStyle & EpdFontFamily::BOLD) == 0 && wordTextLen(i) < 128 &&
+               laidOut.display == nullptr && !BidiUtils::startsWithRtl(word)) {
+      // Right-to-left and shaped words are drawn whole: their pieces do not sit left to right.
       drawSubtleFocusWord(renderer, wordFont, drawX, wordY, word, currentStyle, baseDir, tracking);
     } else {
       renderer.drawText(wordFont, drawX, wordY, laidOut, true, currentStyle, baseDir, tracking);
