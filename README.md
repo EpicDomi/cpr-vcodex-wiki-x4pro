@@ -1,1026 +1,113 @@
-> **CPR-vCodex is a personal fork of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader)**, focused on improving reading consistency, long-term reading habits, and overall reader experience without sacrificing simplicity or performance.
->
-> Instead of only tracking progress, this fork focuses on the full reading journey — consistency, habits, milestones, statistics, customization, and personal reading identity.
->
-> The project adds optional layers such as reading streaks, detailed analytics, achievements, heatmaps, Sync Day tracking, session history, and deeper personalization, while still allowing the interface to remain clean and distraction-free if preferred.
-
-# CPR-vCodex
-
-<p align="center">
-  <img src="./docs/images/500x100.png" alt="CPR-vCodex logo" width="500" />
-  <br />
-  <sub>Logo contributed by Which-Estimate4566.</sub>
-</p>
-
-## Screenshots
-
-<p align="center">
-  <img src="./docs/images/screenshots.png" alt="CPR-vCodex overview" width="1000" />
-</p>
-
-## What's different in this fork
-
-My goal with this fork was to preserve CrossPoint experience while expanding the firmware around long-term reading engagement and personalization.
-
-Unlike a complete rewrite, CPR-vCodex intentionally stays close to the upstream CrossPoint project and only carries forward additions or upstream changes that are stable and safe enough for daily reading.
-
-Some of the main additions include:
-
-- full Offline Wikipedia reader (`Apps > Wikipedia`) powered by `xt-zim-imager` `.img` archives on the SD card, with instant B-Tree prefix search, live article previews, recent search & link-visit history, random articles, "On this day", interactive in-article hyperlinks, staged Infobox & sidebar navigation viewer, 2D scrollable Table & Cladogram viewer, inline e-ink images, and a 16 MB `FBF1` multilingual Noto/Unifont glyph fallback
-- full reading analytics: reading stats, heatmaps, day detail, reading profile, session history, goals, streaks, and achievements
-- Sync Day support for reliable offline day-based statistics on hardware without a trustworthy sleep RTC
-- optional fixed EPUB reference-page totals from CrossInk/Inky metadata and a configurable hold-Power shortcut to Reading Stats
-- per-book statistics tools, including reading-time correction, start-date editing, and per-book stats reset
-- StarDict dictionary support from the SD card, with selectable monolingual and translation dictionaries, per-language folders, reader word lookup, suggestions, and lookup history
-- offline Flashcards with CSV decks, multiple study modes, recents, stats, and session summaries
-- unified EPUB Highlights for selected text and saved pages, with a global Highlights app and backward-compatible bookmark storage
-- repagination-resistant EPUB page marks and highlights, stored with visible-text anchors in BookmarkStore v5 while retaining v1-v4 migration
-- highlight matching that survives layout-inserted hyphens, split ellipses, and non-breaking-space fragments without confusing authored hyphens
-- customizable Home and Apps shortcuts, reader quick settings, reading layouts, themes, and Lyra Carousel workflow improvements
-- enhanced sleep tools, including custom image directories, cover/custom stats screens, sleep previews, cached sleep frames, and configurable clean sleep refresh
-- downloadable and manually installable SD-card fonts, including vCodex families such as `ChareInk` and `Lexend`
-- improved EPUB image handling for packed low-depth PNGs, scaled images and SVG image references, with low-memory band rendering and decode placeholders
-- native EPUB ruby annotations for Chinese/Japanese reading aids, improved CJK line breaking, and SD-font CJK fallback for book lists and chapter titles
-- Screen Clean, SD firmware update, Auto Flash, reading stats editor, and other maintenance/workflow utilities
-- named KOReader Sync profiles with optional metadata, ask/smart synchronization behavior and per-profile account registration
-- OPDS filename options, reader refresh controls, Bionic Reading, text darkness, dark mode, and other reader quality-of-life settings
-- carefully selected upstream CrossPoint improvements and fixes adapted without dropping vCodex-specific behavior
-
-The philosophy of this fork is simple: keep the firmware fast, stable, and focused on reading, while making the device feel more rewarding and personal for people who read every day.
-
-## Offline Wikipedia (`Apps > Wikipedia`)
-
-`CPR-vCodex` includes a complete offline encyclopedia reader (`Apps > Wikipedia`) capable of browsing multi-gigabyte Wikipedia dumps (such as full English Wikipedia with or without images) directly from a microSD card with instant search and zero heap fragmentation.
-
-### 1. Preparing & Installing a Wikipedia `.img` Archive
-
-Wikipedia archives are prepared from Kiwix `.zim` files using the companion **[xt-zim-imager](https://github.com/Metske/xt-zim-imager)** desktop/CLI tool:
-
-1. Download a Kiwix `.zim` archive (e.g., `wikipedia_en_all_maxi_*.zim` for articles + images, `wikipedia_en_all_nopic_*.zim` for text-only, or `wikipedia_en_simple_all_maxi_*.zim`).
-2. Open **xt-zim-imager** and choose **Convert ZIM to `.img`** to build a self-contained `.img` file (which embeds compressed article clusters, e-ink optimized images, the 512-byte B-Tree search index, the 16 MB `FBF1` Noto/Unifont multilingual fallback font, and a self-describing `CPR1` metadata footer).
-3. Use **Copy `.img` to SD Card (Contiguous)** in `xt-zim-imager` (or copy the `.img` file onto a clean FAT32/exFAT SD card under `/` or `/wiki/`).
-   - *Tip:* Using **Copy `.img` to SD Card (Contiguous)** preallocates contiguous sectors on the SD card, allowing the firmware's raw sector reader (`SdRawReader`) to seek across 20 GB+ archives instantaneously.
-   - You can store multiple `.img` files on the same SD card (for example, English Wikipedia, Simple Wikipedia, and Wiktionary) and switch between them at any time from the on-device Wikipedia menu.
-
-### 2. First Launch & Storage Discovery
-
-1. Open **`Apps > Wikipedia`** (or place the `Wikipedia` shortcut directly on `Home` via `Settings > Apps > Location Home and Apps`).
-2. On first launch (or if no valid archive is configured in `/.crosspoint/wiki.cfg`), select **Choose .img file** (`[...] > Choose .img file`) to browse your microSD card for `.img` archives.
-3. Select the desired `.img` file. The firmware reads the final 512-byte `CPR1` footer sector to configure:
-   - `INDEX_SECTOR` (B-Tree root sector)
-   - `CHUNKS_SECTOR` (compressed article/image clusters)
-   - `FONT_SECTOR` (`FBF1` multilingual fallback font sector)
-   - `HAS_IMAGES` (`1` for Maxi archives with images, `0` for NoPic text-only archives)
-4. Your selection is saved automatically to `/.crosspoint/wiki.cfg`.
-
-### 3. Search Screen & On-Screen Keyboard
-
-The Wikipedia Search screen features a search input bar at the top, a **Wikipedia Menu (`[...]`)** button at the top-right, up to 4 live B-Tree prefix search results in the middle, an **Article Preview** pane below the results, and a full on-screen **QWERTY keyboard** at the bottom.
-
-```text
-┌──────────────────────────────────────────────┐
-│ [ Search query...                  ]  [...]  │  <-- Search bar & Menu button
-├──────────────────────────────────────────────┤
-│ > Result 1                                   │
-│   Result 2                                   │  <-- B-Tree prefix results
-│   Result 3                                   │
-├──────────────────────────────────────────────┤
-│ Preview of selected result...                │  <-- Live article preview
-├──────────────────────────────────────────────┤
-│  q   w   e   r   t   y   u   i   o   p       │
-│    a   s   d   f   g   h   j   k   l         │  <-- On-screen keyboard
-│  ^   z   x   c   v   b   n   m      <-       │
-│  ?123        [     SPACE     ]      Enter    │
-└──────────────────────────────────────────────┘
-```
-
-#### Keyboard & Search Navigation Controls
-| Input / Action | Behavior on Keyboard | Behavior on Search Results / Menu Button |
-|---|---|---|
-| **D-Pad (`Up` / `Down` / `Left` / `Right`)** | Moves the highlight cursor across keyboard keys. Pressing `Up` from the top keyboard row moves focus into the search results list (or to the `[...]` Menu button if there are no results). | Moves selection up/down through the 4 visible search results (scrolling the result window up to 12 matches) and up to the `[...]` Menu button. |
-| **`Confirm` (Short Press)** | Types the highlighted character, toggles Shift (`^`), switches symbol layers (`?123` / `ABC`), deletes a character (`<-`), or opens the top matching article (`Enter`). | Opens the selected search result in the Article Reader (or opens the **Wikipedia Menu** if `[...]` is selected). |
-| **Hold Right-Side (`Down`) Button** | **Quick Backspace Shortcut:** Immediately jumps the keyboard cursor to the **Backspace (`<-`)** key for rapid text deletion. | Jumps focus from the search results list directly back down to the keyboard. |
-| **Hold `Confirm` (Long Press)** | Submits the current search query and moves focus directly to the first search result. | Opens the selected result. |
-| **Hold `Left` / `Right` (Repeat)** | Rapidly moves the cursor horizontally across the keyboard row. | — |
-| **`Back` (Short Press)** | Exits the Wikipedia app back to `Home` / `Apps`. | Returns focus from the search results list or `[...]` button back to the keyboard. |
-
-### 4. Wikipedia Menu (`[...]`)
-
-Selecting the **`[...]`** button in the top-right corner of the Search screen opens the **Wikipedia Menu** popup with the following features:
-
-- **`Recent` (`WikiRecentActivity`)**:
-  Opens a dedicated history screen divided into two persistent sections (stored in `/.crosspoint/wiki.cfg`):
-  - **`Searches`**: Tracks the **5 most recent articles launched from search results**.
-  - **`Visited`**: Tracks the **5 most recent articles opened via internal links** inside article bodies or infoboxes.
-  - **`Clear history`**: A selectable button at the bottom of the screen that clears all persisted `Searches` and `Visited` entries.
-  - Selecting any article under `Searches` or `Visited` opens it immediately.
-- **`Random article`**:
-  Traverses random branches of the B-Tree index to pick and open a random Wikipedia article.
-- **`On this day`**:
-  Uses the device's synced calendar date (from `Sync Day` / RTC, e.g., `October_19`) to open the corresponding historical events, births, and deaths article for today.
-- **`Choose .img file`**:
-  Browse the microSD card and switch to another `.img` archive at any time.
-
-### 5. Reading Articles (`WikiReaderActivity`)
-
-When an article is opened, it is decompressed on the fly from its 32 KB Gzip cluster using a fixed streaming window (`WikiDecompressor`) and paginated cleanly for the e-ink display.
-
-#### Reader Controls
-| Button / Action | Behavior while Reading |
-|---|---|
-| **Next Page (`Page Down` / `Right`)** | Advances to the next page of the article. If the article exceeds the initial decompression window, the reader automatically streams the next segment from the Gzip cluster. |
-| **Previous Page (`Page Up` / `Left`)** | Returns to the previous page of the article. |
-| **`Up` / `Down` (Link Selection)** | Cycles focus through clickable **`[Links]`**, **`[Infobox]`**, and **`[Table N]`** tags visible on the current page. The active link is drawn with an inverted black highlight box. |
-| **`Confirm` (Short Press)** | When a link is highlighted: follows the hyperlink to the target article (recording it under `Recent > Visited`), or opens the **Infobox Viewer** (`[Infobox]`) or **2D Table Viewer** (`[Table N]`). |
-| **Hold `Confirm` (Long Press)** | Opens the **Article Menu** popup (`Table of Contents`, `Infobox`, `Back to Search`, etc.). |
-| **`Back` (Short Press)** | • If a link is currently highlighted on the page, pressing `Back` **clears the link highlight** first.<br>• If no link is highlighted, pressing `Back` returns to the **previous article** in your navigation history stack (up to 10 levels deep), or returns to the **Search screen** if at the first article. |
-
-### 6. Article Menu, TOC, Infoboxes, Tables & Images
-
-#### Table of Contents (`WikiTocActivity`)
-- Hold `Confirm` while reading and choose **`Table of Contents`** (available whenever the article contains `== Section ==` or `=== Subsection ===` headings).
-- Displays a paginated, hierarchical list of all section and subsection headings in the article.
-- Selecting any heading jumps directly to the page containing that section (streaming forward automatically if the target section lies beyond the currently paginated window).
-
-#### Infobox & Sidebar Viewer (`WikiInfoboxViewerActivity`)
-- Articles containing an infobox or vertical navigation sidebar display a clickable **`[Infobox]`** link near the top of the article and also expose **`Infobox`** inside the Article Menu (hold `Confirm`).
-- **Staged Low-Memory Streaming:** Large infoboxes and merged sidebar navigation tables (such as *"Part of a series on..."*) are extracted from the compressed cluster in memory-safe stages so even massive biographical or country infoboxes never exhaust ESP32-C3 RAM.
-- **Rich Layout & Links:**
-  - Renders the lead **Infobox Image** at the top of the first page (on `Maxi` archives) using 4-level grayscale e-ink tone mapping.
-  - Formats section headers (`[H]`), bold key labels, and wrapped value columns.
-  - Supports interactive **`Up` / `Down` link selection** and **`Left` / `Right` page turning** inside the infobox. Pressing `Confirm` on any highlighted link inside the infobox jumps directly to that article!
-
-#### 2D Table & Cladogram Viewer (`WikiTableViewerActivity`)
-- Data tables and biological cladograms (`===CLADE:N===`) appear in the article body as clickable **`[Table 1]`**, **`[Table 2]`**, etc. markers.
-- Selecting a `[Table N]` marker opens a dedicated **2D Grid & Cladogram Viewer**:
-  - Use **`Up` / `Down`** and **`Left` / `Right`** to pan vertically and horizontally across rows and columns of wide tables, or scroll across box-drawing phylogenetic cladogram trees (`┌`, `├`, `└`, `─`, `│`).
-  - Press **`Back`** to return to your exact reading position in the article.
-
-#### Inline Article Images & Math Formulas
-- When using an image-enabled (`Maxi`) `.img` archive:
-  - Inline article photographs, diagrams, and rasterized block MathJax `<svg>` formulas (`[IMG:hash]`) are looked up in the B-Tree by their 32-character MD5 key and rendered inline with automatic page-break fitting and 4-level e-ink grayscale tone mapping.
-  - Inline `<math>` expressions are rendered directly in text using Unicode mathematical symbols and superscripts/subscripts.
-
-#### Multilingual Glyph Support (`FBF1` Fallback Font)
-- Whenever an article, search result, preview, TOC heading, infobox, or table contains characters outside the primary Latin reader font—such as **IPA pronunciations**, **Greek**, **Cyrillic**, **CJK (Chinese, Japanese, Korean)**, **Arabic**, **Hebrew** (pre-shaped into visual RTL order), **Devanagari**, **Thai**, **Mathematical Alphanumeric Symbols (`U+1D400`–`U+1D7FF`)**, or **Box Drawing** characters—the firmware seamlessly fetches the glyph bitmap from the 16 MB `FBF1` fallback font sector embedded inside the `.img` archive.
-
-### 7. Wikipedia Persistence (`/.crosspoint/wiki.cfg`)
-All Wikipedia settings and recent history are persisted in `/.crosspoint/wiki.cfg`:
-- `IMG_PATH`: Path to the active `.img` file on the SD card
-- `INDEX_SECTOR`, `CHUNKS_SECTOR`, `FONT_SECTOR`, `HAS_IMAGES`: Automatically populated from the `CPR1` footer
-- `RECENT_SEARCH=<offset>|<title>`: Up to 5 most recent articles opened from Search results
-- `RECENT_VISITED=<offset>|<title>`: Up to 5 most recent articles opened via in-article or infobox links
-
----
-
-## At a glance
-
-| Item | Value |
-|---|---|
-| Project | `CPR-vCodex` |
-| Device | `Xteink X4` original (ESP32-C3, personally tested); `Xteink X3` UC8253/UC8279d runtime support, with physical validation of this integration pending. **Not for X4 Classic/X4C (ESP32-S3). X4 Pro firmware distribution remains withdrawn.** |
-| Current release (CPR-vCodex) build | [`1.6.5.7-cpr-vcodex`](https://github.com/franssjz/cpr-vcodex/releases/tag/1.6.5.7-cpr-vcodex) |
-| Release hardware stack | `freeink-sdk` [`9729236c`](https://github.com/Free-Ink/freeink-sdk/commit/9729236ce7b730b81b8fcceec4aa77051b6dfae3), with runtime X3/X4 panel detection. |
-| Latest SD font package | [`sd-fonts-m1-b4`](https://github.com/franssjz/cpr-vcodex/releases/tag/sd-fonts-m1-b4) |
-| Changelog | [CHANGELOG.md](./CHANGELOG.md) |
-| Current release sync | CrossPoint Reader `develop` [`28971493`](https://github.com/crosspoint-reader/crosspoint-reader/commit/28971493dcc2b32804601785a31960a740351f2b), checked on 2026-10-07; preserves the fork's statistics, Sync Day, highlights, dictionaries, flashcards, themes and release tooling. |
-| Current work | Validate real OTA/SD updates, panel variants, sleep/wake and recovery on X3/X4. [Audit and validation status](agent-docs/stability-audit-2026-09.md). |
-| Release validation | All 898 native tests pass. Simulator checks cover reference-page metadata, the statistics shortcut, reading-time accounting, antialiasing composition and OPDS recovery. Physical X3/X4 timings, panel appearance, buttons, the reporter's Grimmory catalog and end-to-end OTA/SD checks remain pending. [Reference pages](agent-docs/issue-207-stable-page-numbers.md) · [OPDS](agent-docs/issue-228-opds-memory.md) · [Antialiasing](agent-docs/issue-229-text-antialiasing.md). |
-| Base firmware line | CPR-vCodex `1.6.5`, incorporating upstream `develop` through [`28971493`](https://github.com/crosspoint-reader/crosspoint-reader/commit/28971493dcc2b32804601785a31960a740351f2b). |
-| Latest references reviewed | CrossPoint [`aa994cf7`](https://github.com/crosspoint-reader/crosspoint-reader/commit/aa994cf7bf8fb3fd0e08c7c264ae1802c818ab86), its allocation checks in [`3555ff55`](https://github.com/crosspoint-reader/crosspoint-reader/commit/3555ff5569754933be2e0839a583748b42dbe941), and CrossInk [`7a092e88`](https://github.com/uxjulia/CrossInk/commit/7a092e8822c9c90e8beecacd317acc13d3e24dfb). Selected changes and exclusions are recorded in the stability audit. |
-| Latest official commit incorporated | [`28971493`](https://github.com/crosspoint-reader/crosspoint-reader/commit/28971493dcc2b32804601785a31960a740351f2b), with FreeInk SDK `9729236c`. See [integration decisions](agent-docs/upstream-sync.md). |
-| Intentional upstream exclusions | Additional upstream device/theme variants remain outside the supported CPR-vCodex release targets unless explicitly documented. |
-| Firmware targets | `default`/`gh_release` build the ESP32-C3 binary shared by X4 and X3 (runtime panel detection). Tags publish only `<tag>.bin`; X4 Pro release assets, OTA entries, and browser flashing are blocked. |
-
-## What's new in 1.6.5.7
-
-- **Stable Page Numbers (EPUB)**: enable this in Settings > Reader > Customise
-  Status Bar for EPUBs prepared with CrossInk/Inky `META-INF/x-locations.json`.
-  The whole-book reference total stays fixed across font and layout changes;
-  the current reference page is approximate. Books without usable metadata
-  keep chapter pages. The option defaults off and does not generate metadata.
-- **Hold Power for Reading Stats**: select Reading Stats under Settings >
-  Controls > Long Power Button Press. Back returns to your book, and time
-  spent viewing statistics does not count as reading time. Sleep stays the default.
-- **Text antialiasing** shares the work for both gray masks when memory permits,
-  with a low-memory fallback. Panel waveforms and image grayscale are preserved.
-  Actual X3/X4 page-turn improvements still need physical measurement.
-- **OPDS follow-up** removes a memory check introduced in 1.6.5.6 that could
-  reject X3/X4 HTTPS catalogs before trying the connection. SD staging and
-  error recovery remain in place. The reporter's Grimmory setup still needs
-  confirmation on X3.
-
-See the [changelog](CHANGELOG.md) for validation details and remaining limits.
-
-## Previous release: 1.6.5.6
-
-- Reduce memory pressure when opening OPDS catalogs by downloading the feed to
-  a temporary SD file and closing the network connection before processing it.
-  This adapts the SD approach proposed in CrossInk for constrained readers.
-- Release reader-font caches and previous catalog data before loading another
-  feed. Clean up failed loads so the next attempt starts with fresh data.
-- Detect SD write failures even when they occur while closing the file, and
-  distinguish parser memory errors from invalid catalog data.
-
-These changes target the Grimmory loading and recovery problem reported in
-[#228](https://github.com/franssjz/cpr-vcodex/issues/228). The automated tests and
-simulator recovery checks pass; confirmation with the reporter's X3 and
-Grimmory shelves remains pending. Catalog browsing now needs a writable SD card.
-
-## Previous release: 1.6.5.5
-
-- Recover highlights on the first opening of a chapter when pagination has not
-  yet reached the complete search window. Give the active paginator one bounded
-  extension before checking the saved text.
-- Restore verified highlight shading when resuming a book, even when an older
-  page-start anchor points to a neighboring page. Keep the current reading position.
-- Preserve the original `bookmarks.bin` records. Recovery still requires a unique
-  complete match near the saved anchor; a full recovery cache cannot fall back
-  to shading an unverified occurrence.
-
-The reporter's EPUB, exact font and all 28 saved highlights from
-[#227](https://github.com/franssjz/cpr-vcodex/issues/227) pass opening and resume
-checks in the simulator. The 14 synthetic regression scenarios also pass.
-Existing highlights do not need to be deleted or recreated. Physical X3/X4
-timing and memory validation remains pending.
-
-## Previous release: 1.6.5.4
-
-- Opening an older EPUB highlight now looks for its saved text near the old
-  position, fixing demonstrated cases that jumped to the wrong page or shaded
-  unrelated words. This works from both Highlights lists and supports legacy
-  Korean/CJK spacing and text crossing one page boundary.
-- Recovery requires a unique complete match within three pages of the resolved
-  page hint. Missing or ambiguous matches no longer fall back to stale word
-  indices. The original `bookmarks.bin` records remain unchanged.
-- Newly selected highlights retain their exact range in the current layout,
-  including repeated text and selections longer than the saved snippet.
-
-These changes introduced the legacy-highlight recovery for
-[#227](https://github.com/franssjz/cpr-vcodex/issues/227). Subsequent validation
-with the supplied files found the cold-opening and resume cases addressed by
-the 1.6.5.5 follow-up above.
-
-## Previous release: 1.6.5.3
-
-- Large Highlights lists scroll more efficiently, including Korean text using
-  SD-card fonts. Short presses stay single steps even when rendering is slow;
-  holding a button still moves through the list.
-- KOReader registration, authentication and manual sync can restart once into
-  a fresh network session when there is too little contiguous memory before
-  sending a request. The saved profile, book position and reader font are
-  preserved; a failed request with an uncertain server outcome is not replayed
-  through this recovery path.
-- KOReader connection errors show the available ESP/TLS details and the actual
-  server instead of a misleading `HTTP -1`. Certificate verification remains
-  enabled.
-- KOReader settings show the effective server URL. An empty URL continues to
-  use `https://sync.koreader.rocks:443`; the guide now matches this behavior.
-
-These changes address the demonstrated failure paths in
-[#221](https://github.com/franssjz/cpr-vcodex/issues/221),
-[#222](https://github.com/franssjz/cpr-vcodex/issues/222) and
-[#227](https://github.com/franssjz/cpr-vcodex/issues/227). The separate
-legacy-highlight follow-up is covered by the 1.6.5.4 and 1.6.5.5 changes above. Real-device
-KOReader recovery, locked-X3 OTA compatibility and the reported SD-card mounting
-failure remain unconfirmed.
-
-> [!IMPORTANT]
-> Use only the shared ESP32-C3 BIN for the original X4 or X3. Do not use it on
-> X4 Classic/X4C or X4 Pro. Physical OTA/SD validation of this integration on
-> X3 remains pending. Keep a backup and a known recovery path; passing tests
-> or an OTA `VALID` flag does not guarantee recovery from every boot failure.
-> Existing books, settings and reading data do not require a factory reset.
-
-See [the release changes](CHANGELOG.md) and the [validation audit](agent-docs/stability-audit-2026-09.md).
-
-## EPUB images fixed since 1.6.0.38
-
-EPUB diagrams and gray backgrounds now retain their gray levels when text
-anti-aliasing is disabled ([#215](https://github.com/franssjz/cpr-vcodex/issues/215)).
-Progressive JPEGs with separate component scans are also corrected using
-CrossPoint's #2925 fix. Existing image caches and settings remain valid.
-The image changes passed simulator regressions and tests against the actual
-JPEG decoder. The development build booted twice on X4; the two reported
-EPUBs still need visual confirmation on the physical screen.
-
-## OTA shows 0 B / 0% — recovery status
-
-CPR-vCodex 1.6.0.31 through 1.6.0.33 can find a new release but fail before
-receiving firmware bytes ([#219](https://github.com/franssjz/cpr-vcodex/issues/219)).
-Version 1.6.0.37 still had a separate update-check failure: on X4, HTTPS
-certificate signature verification could run out of memory while Settings
-remained on the activity stack. Version 1.6.0.38 adapts CrossInk's fresh network
-boot: opening Update briefly shows Loading, then opens the updater with a clean
-heap and without SD reader fonts. It retains certificate verification.
-A successful check shows the installed and published versions;
-an equal or newer installed version is reported as up to date. A failed network
-or manifest check is reported separately and can be retried. The updater also
-retries the certificate-verified manifest through GitHub's raw host if Pages fails.
-
-An installed updater cannot acquire a client-side fix through a download path
-that consistently fails on that device. For an affected reader, the existing
-alternative is to upload the published X3/X4 release BIN using
-`File Transfer > Join Network`, then install it with
-`Settings > System > SD Card Firmware Update`. Use the exact C3 release asset
-and keep the reader powered throughout validation and installation. This path
-does not require USB flashing or removing the microSD card.
-
-Do not substitute an X4 Pro binary. X4 Pro distribution remains withdrawn.
-Keep `/.crosspoint` (settings, progress and statistics) intact. A general
-factory reset or downgrade is not the remedy for this transport failure.
-
-The repaired updater obtains the expected SHA-256 over certificate-verified
-HTTPS and checks the downloaded size, digest, chip and image before selecting
-the inactive OTA partition. Automated fault-injection tests verify activation
-policy; they do not replace an end-to-end transfer and reboot on X3 and X4.
-
-## Froze in Update Complete (Soft Bricked?) — X3 recovery
-
-Some USB-locked Xteink X3 units with the newer UC8279d display controller appeared to remain frozen on the previous or `Update Complete` screen after installing older CPR-vCodex releases. The device was not actually bricked: the firmware continued running, but the unsupported display controller prevented the screen from refreshing.
-
-Affected users have successfully recovered devices running CPR-vCodex `1.5.0.3` and `1.5.0.9` by blindly opening the SD firmware updater and installing `1.5.0.22`, which detects both the original UC8253 and newer UC8279d X3 panels at boot.
-
-> [!IMPORTANT]
-> This emergency procedure is intended for an X3 whose display is already frozen on an older CPR-vCodex release. Do not use the blind sequence for a normally working device; use the visible `Settings > System > SD Card Firmware Update` flow instead. Back up the card first or use a separate clean FAT32 recovery card, and do not interrupt the device or remove the microSD while firmware validation or flashing is in progress.
-
-- [XTEINK X3 — vCodex Unfreeze procedure (PDF)](https://github.com/user-attachments/files/31417306/XTEINK.X3.-.vCodex.Unfreeze.procedure.pdf) consolidates the physical-button sequence, required waits, SD-card preparation, and final confirmation used for the successful recoveries.
-- [Froze in Update Complete (Soft Bricked?) — issue #193](https://github.com/franssjz/cpr-vcodex/issues/193) contains the complete investigation and the step-by-step discussion with affected users, including their questions, screenshots, clarifications, and successful recovery reports.
-
-## Web tools
-
-- [Auto Flash](https://franssjz.github.io/cpr-vcodex/flash.html) installs the latest CPR-vCodex firmware on the Xteink X4 and X3 from Chrome or Edge using Web Serial. X4 is always the default. X4 Pro remains visibly marked as withdrawn, but the page cannot select, download, or flash it—even if an obsolete manifest is cached.
-- [Reading Stats Editor](https://franssjz.github.io/cpr-vcodex/reading-stats-editor/) edits exported reading stats locally in the browser. No upload, no server.
-- Device web settings treat the KOReader password as write-only: the stored value is never returned to the browser, which only indicates that a password is already configured.
-
-## SD card DICTIONARIES
-
-`CPR-vCodex` can use StarDict-format dictionaries stored on the microSD card. Dictionary data stays on the SD card; after a dictionary is selected, the firmware creates a small `.cpridx` cache next to it so later lookups stay fast.
-
-Important: a loose `.dict` file is not enough. The dictionary must be a complete StarDict package with matching `.ifo`, `.idx`, and uncompressed `.dict` files using the same base filename.
-
-Recommended microSD layout:
-
-```text
-SD:/
-  dictionaries/
-    spanish/
-      es-es.ifo
-      es-es.idx
-      es-es.dict
-      es-es.syn        # optional synonym/headword file
-      es-es.cpridx     # generated by CPR-vCodex; do not copy manually
-    english-spanish/
-      en-es.ifo
-      en-es.idx
-      en-es.dict
-```
-
-Each language or dictionary group lives in `dictionaries/<language>/`. The directory name is the visible language/group label, so names such as `spanish`, `english`, `english-spanish`, or `en-es` are all valid. Each directory may contain one or more dictionaries.
-
-The root folder is resolved case-insensitively, so `/Dictionaries`, `/DICTIONARIES`, and `/dictionaries` all work; CPR-vCodex keeps using the exact capitalization already present on the card.
-
-For every StarDict dictionary, the required files are:
-
-- `<name>.ifo`: dictionary metadata, including name, word count, and format hints.
-- `<name>.idx`: word index; it maps each headword to the byte offset of its definition.
-- uncompressed `<name>.dict`: definition data.
-
-Optional files:
-
-- `<name>.syn` enables alternate headwords and synonym redirects when the dictionary provides them.
-- `<name>.cpridx` is generated by CPR-vCodex after preparing the dictionary and should not be downloaded or copied by hand.
-*All files with the same name.
-
-Compressed `<name>.dict.dz` dictionaries are detected but are not currently supported directly. If the downloaded package contains a `.dict.dz` file, open or extract it first and copy the resulting uncompressed `.dict` file to the SD card. The valid format for CPR-vCodex is `.dict`, not compressed `.dict.dz`.
-
-Use on the Xteink:
-
-1. Copy the dictionary files to `dictionaries/<language>/` on the microSD card.
-2. Reinsert the card and open `Apps > Dictionary`.
-3. Choose the definition text size. `Medium` is the default.
-4. Select the dictionary to prepare and activate it. Depending on the dictionary size, the first activation can take several seconds while CPR-vCodex builds its lookup cache.
-5. While reading an EPUB, open the reader menu to use `Look up word`, `Lookup history`, or `Dictionary` to change the active dictionary/configuration and return to the book.
-
-Dictionary download sources vary in quality, completeness, format, and license. Always extract the downloaded package until you have the `.ifo`, `.idx`, and `.dict` files, and check the license before redistributing a dictionary.
-
-Monolingual (Defining) dictionary:
-- [Monolingual dictionaries adapted for CPR-vCodex](https://www.mediafire.com/folder/xistn8eurgvih/xteink#7ox8nert1gl68) includes several monolingual dictionaries adapted for cpr-vcodex.
-
-Bilingual (Translation) dictionary:
-- [Bilingual dictionaries adapted for CPR-vCodex](https://www.mediafire.com/folder/xistn8eurgvih/xteink#jdlxf65m3l4c3) includes several bilingual dictionaries adapted for cpr-vcodex.
-- [WikDict StarDict downloads](https://download.wikdict.com/dictionaries/stardict/) includes translation dictionaries such as German-English and English-German, depending on the published package. Includes several StarDict packages. Extract packages until you have matching `.ifo`, `.idx`, and uncompressed `.dict` files.
-
-If you know reliable public dictionary links for more languages, please contact the project or open an issue/discussion so this list can be updated.
-
-## SD card fonts
-
-`CPR-vCodex` supports extra `.cpfont` families stored on the microSD card. The built-in reader fonts still work as usual, and downloaded SD fonts such as Lexend appear in `Settings > Reader > Font Family` after the firmware discovers them.
-
-Font discovery is lazy while the built-in font is selected, and the active SD font plus its catalog are released before Wi-Fi startup to leave more contiguous RAM for the radio. Both `/.fonts` and `/fonts` are resolved case-insensitively, including installs and deletion.
-
-SD-card font rendering keeps a fast per-glyph advance cache when it is complete, and falls back to direct glyph measurement when an external font cache is missing an entry. Browser File Transfer downloads also preserve the advertised response size so downloaded files do not fail with content-length mismatch errors.
-
-CJK-capable families can also provide 8, 10, and 12 pt files. CPR-vCodex uses those as size-matched fallbacks for Chinese, Japanese, and Korean text in the File Browser, Recent Books, and EPUB chapter list, and preloads each visible screen in one SD pass to avoid per-glyph reads.
-
-The File Transfer EPUB optimizer includes an optional `Remove embedded fonts` advanced setting. It is off by default so the optimized book remains portable to readers that honor publisher fonts; enabling it removes font files, matching OPF/encryption entries, and `@font-face` rules because CPR-vCodex renders with its selected built-in or SD-card font.
-
-Device download:
-
-1. Connect the reader to Wi-Fi.
-2. Open `Settings > Reader > Manage Fonts`.
-3. Select a family and download it.
-4. Return to `Reader Font Family` and choose the newly installed font.
-
-Manual install from GitHub is faster when Wi-Fi on the device is slow. The CPR-vCodex package contains
-vCodex-specific additions; use the CrossPoint source/package for other common families:
-
-1. Download [`all-fonts.zip`](https://github.com/franssjz/cpr-vcodex/releases/download/sd-fonts-m1-b4/all-fonts.zip) from the latest CPR-vCodex SD font package.
-2. Extract it into the root of the microSD card. The archive creates `fonts/<Family>/*.cpfont`.
-3. Reinsert the card, restart the device, and select the font under `Settings > Reader > Font Family`.
-
-Manual single-family install also works. Download all `.cpfont` files for a family from [`sd-fonts-m1-b4`](https://github.com/franssjz/cpr-vcodex/releases/tag/sd-fonts-m1-b4), create `fonts/<Family>/` on the microSD card, and copy the matching files there.
-
-Recommended microSD layout:
-
-```text
-SD:/
-  fonts/
-    ChareInk/
-      ChareInk_12.cpfont
-      ChareInk_14.cpfont
-      ChareInk_16.cpfont
-      ChareInk_18.cpfont
-    Lexend/
-      Lexend_10.cpfont
-      Lexend_12.cpfont
-      Lexend_14.cpfont
-      Lexend_16.cpfont
-      Lexend_18.cpfont
-```
-
-## Flashcards study modes
-
-`Flashcards` currently offers four review modes:
-
-- `Due`: builds a finite session from cards that are due first, then fills with unseen cards if needed. `Session size` is respected here, and `All` means "all due cards plus unseen cards".
-- `Scheduled`: builds a finite shuffled session from the whole deck. `Session size` is respected here, and `All` means the whole deck.
-- `Infinite`: ignores `Session size`, keeps drawing cards from the whole deck, and never finishes on its own. Exit manually when you want the session summary.
-- `Sequential`: uses every card in CSV order, ignores `Session size`, and finishes after the last card.
-
-Why it is split this way:
-
-- `Study mode` decides **which cards** enter the session
-- `Session size` decides **how many** of those cards are included
-
-`Fail` and `Next` send the current card back through the session flow. In `Infinite`, the queue is rebuilt again when a full pass is consumed, so practice can continue indefinitely. In `Sequential`, the deck is kept in file order.
-
-Example CSV deck structure:
-
-```csv
-front,back
-"What is the capital of France?","Paris"
-"Who wrote Don Quixote?","Miguel de Cervantes"
-"What is 12 x 12?","144"
-```
-
-Sample deck ready to copy to the SD card:
-- [flashcards_sample.csv](./flashcards_sample.csv)
-
-`CPR-vCodex` is a reading-focused firmware fork for the **Xteink X4**, built on top of the stable **CrossPoint Reader** baseline and extended with analytics, reader utilities, branding cleanup, extra UI features, and carefully selected upstream carry-forwards.
-
-The official `crosspoint-reader` project is treated as the stable reference. `vcodex` only carries forward upstream work when it is useful on the X4 and safe enough to keep the reader fast and reliable.
-
-There may be some **involuntary or incidental X3 compatibility** because parts of the upstream codebase still carry X3-aware paths. `CPR-vCodex` now also includes an **experimental X3-only tilt page-turn option** for devices with the QMI8658 IMU, but it is hidden when the sensor is not detected and remains off by default. The firmware is still developed and validated on **X4**, and I do **not** currently have an **X3** device available to test or confirm that compatibility.
-
-This project is **not affiliated with Xteink**.
-
-## Highlights
-
-- stable upstream-based reader baseline kept fast on large EPUBs
-- richer on-device analytics: `Reading Stats`, `Reading Heatmap`, `Reading Day`, `Reading Profile`
-- manual per-book reading-time/date corrections for missed or accidental stats
-- `Achievements` built on top of the same reading data model
-- `Sync Day` for coherent day-based stats on hardware without a trustworthy sleep RTC
-- `Lyra Carousel` Home theme, originally created by [zgredex](https://github.com/zgredex), adapted to this fork by [erickosanchezj](https://github.com/erickosanchezj), limited to 3 books for smoother X4 navigation, with a sliding bottom shortcut row so every configured Home action remains reachable
-- experimental X3-only `Tilt Page Turn`, hidden unless the QMI8658 IMU is detected and disabled by default
-- downloadable SD-card fonts from CrossPoint plus vCodex families such as `ChareInk` and `Lexend`
-- SD-card firmware update from Settings for local `.bin` flashing without a browser
-- configurable long-press side-button behavior: `Off`, `Chapter skip`, or `Orientation change`
-- EPUB Highlights for selected text and saved pages, plus a global Highlights app
-- context-aware screenshot filenames that include the current book title when available
-- KOReader Sync compatibility improvements, including Calibre-Web-Automated `/kosync` support
-- configurable OPDS download filename format: `Author - Title` or `Title - Author`
-- configurable `Home` and `Apps` shortcuts
-- `Flashcards` with offline CSV decks, session summary, recents, stats and settings
-- `Text Darkness`, `Bionic Reading`, `Reader Refresh Mode`, downloadable `Lexend`, `X Small`
-- `Sleep` tools with directory selection, preview, cache, sequential and shuffle behavior
-- `Dark Mode (Experimental)`
-- Vietnamese UI support and synchronized translation coverage across all shipped languages
-
-## Languages
-
-`CPR-vCodex` currently ships with **23 UI languages**:
-
-- English
-- Spanish
-- French
-- German
-- Czech
-- Portuguese
-- Russian
-- Swedish
-- Romanian
-- Catalan
-- Ukrainian
-- Belarusian
-- Italian
-- Polish
-- Finnish
-- Danish
-- Dutch
-- Turkish
-- Kazakh
-- Hungarian
-- Lithuanian
-- Slovenian
-- Vietnamese
-
-The translation set is maintained from `english.yaml` as the source of truth. Current shipped UI keys are synchronized across all 23 languages; safe English fallback remains available for future keys that have not been translated yet.
-
-## Easy installation
-
-For most users, this is the easiest way to install the firmware:
-
-1. Download the latest `*-cpr-vcodex.bin` release file.
-2. Turn on and unlock your Xteink X4.
-3. Open [xteink.dve.al](https://xteink.dve.al/).
-4. In `OTA fast flash controls`, select the firmware file.
-5. Click `Flash firmware from file`.
-6. Select the device when the browser asks.
-7. Wait for the installation to finish.
-8. Restart the device if needed.
-
-To return to the original CrossPoint Reader later, repeat the same process with the original firmware file.
-
-## 5-minute start
-
-If you just flashed `CPR-vCodex` and want the main value quickly:
-
-1. Open `Home > Sync Day`
-2. Connect to Wi-Fi and sync the date
-3. Open a book and read normally
-4. Open `Apps > Reading Stats`
-5. Open `Apps > Reading Heatmap`
-
-That is enough to start using the core `vcodex` additions: coherent day-based analytics, better stats visibility, and improved app-level reading tools.
-
-## What this fork adds
-
-| Feature | What it adds | More info |
-|---|---|---|
-| `Offline Wikipedia` | B-Tree search, live previews, recent search/visited history, random/on-this-day, infoboxes, 2D tables, inline images & `FBF1` glyph fallback | [Offline Wikipedia](#offline-wikipedia-apps--wikipedia) |
-| `Reading Stats` | totals, streaks, goal tracking, started books, finished books, and per-book detail | [Reading analytics suite](#reading-analytics-suite) |
-| `Manual stats correction` | add or subtract per-book minutes for a selected date without typing on the device | [Reading analytics suite](#reading-analytics-suite) |
-| `Reading Heatmap` | monthly calendar of reading intensity | [Reading analytics suite](#reading-analytics-suite) |
-| `Reading Day` | one-day drill-down from the heatmap | [Reading analytics suite](#reading-analytics-suite) |
-| `Reading Profile` | weekly reading behavior summary | [Reading analytics suite](#reading-analytics-suite) |
-| `Achievements` | console-style milestones and optional popups | [Achievements](#achievements) |
-| `Flashcards` | offline deck study with `Scheduled` and `Infinite` session modes | [Flashcards](#flashcards) |
-| `Sync Day` | manual Wi-Fi date sync and fallback-day logic | [Sync Day and date model](#sync-day-and-date-model) |
-| `Home + Apps shortcuts` | configurable placement, visibility, ordering, and a fallback to `Lyra vCodex` for removed/unknown themes | [Home and Apps](#home-and-apps) |
-| `SD card fonts` | download, upload, or manually install extra `.cpfont` families from the SD card | [Settings](#settings) |
-| `SD firmware update` | select a `.bin` from the SD card and flash it locally from Settings | [Settings](#settings) |
-| `Long-press button behavior` | choose `Off`, `Chapter skip`, or `Orientation change` for reader side-button holds | [Settings](#settings) |
-| `Highlights` | selected EPUB text and saved pages in one backward-compatible app | [Highlights](#highlights) |
-| `Sleep tools` | folder selection, preview, cache, sequential and shuffle behavior | [Sleep](#sleep) |
-| `Text Darkness` | global `Normal / Dark / Extra Dark` text rendering control, based on the idea first seen in `crosspet` | [Settings](#settings) |
-| `Bionic Reading` | `Off / Normal / Subtle` EPUB focus-reading modes with stable text weight in BW and anti-aliased rendering | [Settings](#settings) |
-| `Reader Refresh Mode` | `Auto / Fast / Half / Full` | [Settings](#settings) |
-| `Lexend` | downloadable SD-card reader font family | [Settings](#settings) |
-| `Dark Mode (Experimental)` | optional white-on-black UI and reader presentation | [Settings](#settings) |
-| `ReadMe` | on-device quick guide for the main fork features | [ReadMe](#readme) |
-| `If found, please return me` | lost-device contact screen from `/if_found.txt` on the SD card | [If found, please return me](#if-found-please-return-me) |
-| `Vietnamese UI` | extra UI language with matching font binding | [Languages](#languages) |
-
-## Home and Apps
-
-The launcher is split into `Home` and `Apps`.
-
-`Home` stays focused on frequently used reading entry points, while `Apps` collects the richer tools added by the fork.
-
-Notable launcher behavior:
-
-- shortcut placement can be moved between `Home` and `Apps`
-- shortcut visibility can be toggled
-- ordering is configurable
-- stats-related shortcuts show useful live metadata
-- `Apps` paginates long lists and supports page-jump navigation
-- `Lyra Carousel` is available as an optional cover-focused Home theme and is limited to 3 books for smoother X4 navigation; its bottom shortcut row shows five icons at a time but scrolls laterally with selection so longer Home shortcut lists remain reachable
-  It was originally created by [zgredex](https://github.com/zgredex) and adapted to CPR-vCodex by [erickosanchezj](https://github.com/erickosanchezj).
-
-Management lives in:
-
-- `Settings > Apps > Location Home and Apps`
-- `Settings > Apps > Visibility Home and Apps`
-- `Settings > Apps > Order Home shortcuts`
-- `Settings > Apps > Order Apps shortcuts`
-
-## Sync Day and date model
-
-This part matters, because several `vcodex` features depend on day-level data.
-
-The ESP32-C3 in the X4 does not provide a sleep-resilient real-time clock you can trust after every sleep cycle. So the fork uses a practical model:
-
-1. `Sync Day` connects over Wi-Fi and gets a valid date/time using NTP
-2. that becomes the trusted reference date for stats
-3. if the live clock later becomes unreliable, the firmware falls back to the last valid saved date
-4. day-based views stay coherent instead of drifting randomly
-
-In practice:
-
-- syncing once per day before reading is usually enough
-- day-based stats depend on having a valid day reference
-- timezone and date format are configurable globally
-
-## Reading analytics suite
-
-All reading analytics features share the same persistence model and data source.
-
-That means these views stay coherent with each other:
-
-- `Reading Stats`
-- `Reading Heatmap`
-- `Reading Day`
-- `Reading Profile`
-- per-book stats detail
-
-### What gets tracked
-
-- started books
-- finished books
-- total reading time
-- daily reading time
-- counted sessions
-- daily-goal progress
-- goal streak and max streak
-- per-book progress and last-read state
-
-### Important rules
-
-- a session counts only after reaching the minimum tracked duration
-- daily goal is configurable
-- day-based analytics depend on a valid synced or recovered day
-- books under ignored stats paths are excluded from tracking
-
-### Main views
-
-| View | Purpose |
-|---|---|
-| `Reading Stats` | main analytics hub with goal, streak, totals and started books |
-| `More Details` | wider trends and graphs |
-| `Reading Heatmap` | monthly calendar of reading intensity |
-| `Reading Day` | one-day detail view opened from the heatmap |
-| `Reading Profile` | summary of recent reading behavior |
-| `Per-book stats detail` | cover, progress, sessions, time and last-read info for one book |
-
-Per-book detail also includes a small settings button under the cover. It opens book-specific stats actions:
-
-- `Adjust reading time` opens the correction screen for missed or accidental reading time
-- `Modify start date` changes only the book's displayed start date metadata
-- `Reset this book's stats` asks for confirmation, then removes that book's stats entry, attributed session history, and rebuilds aggregate reading totals
-
-The correction screen can:
-
-- choose `Add` or `Subtract`
-- choose the exact date with the same numeric picker style used by `Sync Day`
-- choose 15, 30, 45, or 60 minutes
-- subtracting is capped so a day can never go below zero
-
-Manual corrections update the same daily totals used by streaks, heatmaps and achievements.
-
-## Achievements
-
-`Achievements` adds a lightweight progression layer on top of the same reading data used by stats.
-
-It provides:
-
-- a dedicated `Apps > Achievements` screen
-- pending vs completed sections
-- unlock popups
-- reset support
-- retroactive sync from existing reading stats
-
-The current catalog rewards, among other things:
-
-- started books
-- counted sessions
-- finished books
-- total reading time
-- goal-completion days
-- streaks
-- bookmark usage
-- long sessions
-
-## ReadMe
-
-`ReadMe` is an on-device quick guide for the main fork features.
-
-It includes compact help pages for:
-
-- `Sync Day`
-- `Reading Stats`
-- `Bookmarks`
-- `Flashcards`
-- `Sleep`
-- `Customize Home and Apps`
-- `Achievements`
-- `If found, please return me`
-
-This gives device-side help without needing to reopen GitHub every time.
-
-## If found, please return me
-
-This app is a simple lost-device return screen.
-
-How it works:
-
-- open `Apps > If found, please return me`
-- the screen always shows a fixed intro message
-- if `/if_found.txt` exists on the SD root, its content is shown below
-- common filename/encoding variants are tolerated, including case differences, `if_found.txt.txt`, UTF-8 BOM, and UTF-16 text files
-- if the file does not exist, the app shows a fallback message explaining how to create it
-
-## Highlights
-
-Highlights are implemented for EPUB as one feature with two entry types:
-
-- text highlights for a selected phrase
-- page marks, preserving the behavior and data of the previous Bookmarks feature
-
-Supported flow:
-
-- open the reader menu and choose `Highlight text`; select the first and last word, then save
-- long-press `Select` inside EPUB reading to toggle a page mark
-- use `Save page mark` when the current page should be kept without toggling it
-- open `View highlights` or the global `Apps > Highlights` screen to browse both types together
-- reopen a book at the saved page and delete individual entries or all highlights for one book
-
-Existing `bookmarks.bin` files remain readable. They are upgraded in place only when
-the user next changes the book's Highlights. Legacy page bookmarks remain page-mark
-entries rather than being discarded. Format v5 adds a visible Unicode-codepoint anchor
-for the saved page start, which serves as a position hint after layout changes.
-
-Opening a text highlight searches for its complete saved text within three pages of
-that hint, including text that now crosses one page boundary. Legacy Korean/CJK token
-spacing is supported. Recovery keeps the original records unchanged and requires a
-unique match; missing or ambiguous text remains in the list without shading unrelated
-words. Large layout changes or incomplete saved text may still prevent recovery.
-
-Highlights also recognize words split by a layout-inserted hyphen and adjacent ellipsis/NBSP fragments after reflow. A hyphen authored in the EPUB remains part of the text and is never silently discarded by matching.
-
-The text-selection and on-page highlighting behavior is adapted from
-[CrossInk](https://github.com/uxjulia/CrossInk) by
-[Julia Nguyen (`uxjulia`)](https://github.com/uxjulia), beginning with CrossInk
-commit [`b4d0ee1`](https://github.com/uxjulia/CrossInk/commit/b4d0ee190480fb3c9a175f09daab9dede3ca467a)
-and incorporating relevant later robustness fixes through
-[`ffda6de`](https://github.com/uxjulia/CrossInk/commit/ffda6de71554a53f60b861ef08ad6770426b4ac5).
-
-## Flashcards
-
-`Flashcards` is an offline study app built around CSV decks on the SD card.
-
-Main sections:
-
-- `Open`
-- `Recents`
-- `Statistics`
-- `Settings`
-
-Deck flow:
-
-- open a CSV deck from the SD card
-- study in landscape using `Flip`, `Next`, `Success` and `Fail`
-- leave the deck through the page buttons when you want to finish
-- get a session summary when you exit
-
-Study modes:
-
-- `Due`: finite review-oriented session, using due cards first and unseen cards second
-- `Scheduled`: finite shuffled session from the whole deck
-- `Infinite`: endless practice, ignores `Session size`
-- `Sequential`: whole deck in CSV order, ignores `Session size`
-
-Statistics:
-
-- each deck keeps its own seen / unseen / due / mastered metrics
-- `Statistics` lists known decks
-- holding `Select` on a deck inside `Statistics` lets you reset that deck's flashcard stats after confirmation
-
-## Sleep
-
-The `Sleep` app makes custom sleep images easier to manage.
-
-It supports:
-
-- directory discovery
-- preview
-- sequential vs shuffle order
-- persistent selected directory
-- case-insensitive default folders such as `/Sleep`, `/sleep`, and `/.Sleep`
-- cached sleep framebuffers
-- reduced repetition through recent-wallpaper tracking
-- `Reading Dashboard` sleep mode with daily goal, streak, reading totals, and achievement progress
-- `Cover + Stats` and `Custom + Stats` sleep modes with compact reading overlays on either the current cover or configured custom images
-
-## Settings
-
-The most important fork-specific options are concentrated in `Settings > Apps`, while reader and display behavior stay under the normal settings categories.
-
-Useful reader/display additions include:
-
-| Area | Options |
-|---|---|
-| Reader | `Text Anti-Aliasing`, `Text Darkness`, `Bionic Reading`, `Reader Refresh Mode`, `Reader Font Family`, `Reader Font Size`, `Manage Fonts` |
-| Display | `UI Theme`, sleep-screen controls, `Dark Mode (Experimental)`, `Sunlight Fading Fix` |
-| Controls | `Side Button Layout`, `Long-press button behavior`, `Short Power Button Click`, `Tilt Page Turn` |
-| Status bar | EPUB/status-bar fields, battery visibility, `XTC Status Bar` |
-| System | `Hide File Extension`, `SD Card Firmware Update`, OTA update check, cache clearing, language, OPDS servers |
-| Date | `Display Day`, `Date Format`, `Time Zone`, `Sync Day` reminder behavior |
-| Reading stats | `Daily Goal`, `Show after reading`, `Reset Reading Stats`, `Export Reading Stats`, `Import Reading Stats` |
-| Achievements | `Enable achievements`, `Achievement popups`, `Reset achievements`, `Sync with prev. stats` |
-| Navigation | `Location Home and Apps`, `Visibility Home and Apps`, `Order Home shortcuts`, `Order Apps shortcuts` |
-
-`Text Darkness` is a feature idea seen in the `crosspet` fork and adapted here for `vcodex`.
-
-Font notes:
-
-- `Bookerly` and `Noto Sans` have full regular/bold/italic coverage in the compiled sizes
-- `Lexend` is available as a downloadable SD-card reader family
-- `Lexend` italic and bold-italic still use safe fallbacks rather than separate real italic assets
-- `Manage Fonts` downloads common SD-card font families from CrossPoint and CPR-vCodex additions, currently `ChareInk` and `Lexend`
-
-## What requires Sync Day
-
-Anything tied to day-level analytics depends on having a valid day reference.
-
-That includes:
-
-- daily goal
-- goal streak
-- max goal streak
-- heatmap
-- `today`
-- `7D`
-- `30D`
-- last read date
-
-Recommended rule:
-
-- do `Sync Day` once before reading each day
-
-## Data persistence
-
-`CPR-vCodex` keeps storage compatibility as a first priority.
-
-It does **not** use a database. User state is persisted mainly under `/.crosspoint/`.
-
-Important artifacts include:
-
-- `/.crosspoint/state.json`
-- `/.crosspoint/reading_stats.json`
-- `/.crosspoint/achievements.json`
-- `/.crosspoint/recent.json`
-- per-book `bookmarks.bin`, now a versioned Highlights store that retains legacy page bookmarks
-- `/exports/stats_exported` for manual Reading Stats export/import
-- `/exports/stats_backup_YYYY-MM-DD` for automatic dated Reading Stats backups (every 7 days by default)
-
-### Recovering Reading Stats after 1.5.0.1 or 1.5.0.2
-
-Update to `1.6.5.7-cpr-vcodex` before resetting or deleting any data. In most cases the existing `/.crosspoint/reading_stats.json` will load automatically after the update because the affected releases rejected the file without overwriting it.
-
-If the displayed totals are still incomplete or incorrect, open `Settings > Apps > Reading Stats > Import Reading Stats` and select the newest suitable dated backup under `/exports/stats_backup_YYYY-MM-DD`. Those weekly backups appear directly in the import list and do not need to be renamed. If the only copy is on a computer, place it on the SD card as exactly `/exports/stats_exported` (without a `.json` extension), then import it. Try older dated backups newest-first if necessary, and preserve a copy of the SD card before cleaning or resetting statistics.
-
-This is one of the main reasons the fork was rebuilt on a cleaner upstream-derived base instead of continuing to patch the older fork in place.
-
-## Versioning
-
-Each packaged dev build now keeps the base firmware line and the local flash identity easy to distinguish.
-
-Practical values to look at:
-
-- base firmware line: `CPR-vCodex 1.6.5` (CrossPoint develop integration)
-- current release build style: `1.6.5.7-cpr-vcodex`
-- packaged artifact style: `artifacts/<version>-cpr-vcodex.bin`
-
-The incremental `.bNNNN` suffix exists specifically to help distinguish newer flashes from older ones on real hardware.
-
-## Main docs
-
-- [User Guide](./USER_GUIDE.md)
-- [Scope](./SCOPE.md)
-- [i18n notes](./docs/i18n.md)
-- [Contributing docs](./docs/contributing/README.md)
-- [Touch and UI development](./docs/contributing/touch-and-ui.md) - how to build screens on the FreeInkUI activity bases (UiListActivity and friends) so they work with both buttons and the X4 Pro touchscreen
-- [Web server usage](./docs/webserver.md) and [endpoints](./docs/webserver-endpoints.md)
-- [SD card fonts](./docs/sd-card-fonts.md) and [dictionaries](./docs/dictionary.md)
-
-## Build from source
-
-### Prerequisites
-
-- [pioarduino PlatformIO Core](https://github.com/pioarduino/platformio-core) (`pio`) or `VS Code + pioarduino IDE`
-- Python 3.8+
-- `clang-format` 21 (for contributor formatting checks)
-- USB-C cable supporting data transfer
-- Xteink X4 or X3 (ESP32-C3)
-- Xteink X3 compatibility has been reported by users, but this maintainer does not have X3 hardware for direct validation
-
-Possible note about X3:
-
-- the codebase may still retain some upstream X3-aware behavior
-- the X3-only `Tilt Page Turn` setting is experimental, off by default, and hidden unless the QMI8658 IMU is detected
-- `CPR-vCodex` is not validated on X3 hardware
-- no X3 device is currently available for testing
-
-### Build
-
-Use the project build wrapper:
-
-```powershell
-.\bin\build-vcodex.ps1
-```
-
-The wrapper forces UTF-8 Python/console output for PlatformIO on Windows and
-uses one build job by default for more repeatable local diagnostics. You can
-still pass another environment or job count explicitly:
-
-```powershell
-.\bin\build-vcodex.ps1 -Environment gh_release_rc -Jobs 2
-```
+# CPR-vCodex Wiki
+
+E-reader firmware for the **Xteink X4 Pro** and **Xteink X4**, combining three
+projects:
+
+- [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader):
+  the base (reading engine, fonts, screens, file transfer).
+- [CPR-vCodex](https://github.com/franssjz/cpr-vcodex): reading statistics, the
+  configurable Home and Apps screens, flashcards and many reader extras.
+- An **offline wiki reader**: articles, tables, pictures and search from one
+  archive file on the SD card, made with
+  [xwa-tool](https://github.com/EpicDomi/xwa-tool).
+
+It is a personal build. There are no public releases, and it is not affiliated
+with Xteink.
+
+| Device | Chip | Build | State |
+|---|---|---|---|
+| Xteink X4 Pro | ESP32-S3, 8 MB extra memory, touch | `x4pro` | main device |
+| Xteink X4 | ESP32-C3, about 380 KB memory, buttons | `default` | kept working; a few features are left out |
+| Xteink X3 | ESP32-C3 | `default` (same file as X4) | builds, not tested here |
+
+## What it does
+
+**Reading**
+
+- EPUB, TXT, Markdown and XTC/XTCH books, with tables, footnotes, pictures and
+  text in Arabic, Hebrew and Indic scripts.
+- Text settings with a live preview: font, size, spacing, margins, alignment,
+  hyphenation, bionic reading. Fonts from the SD card, including TTF and OTF on
+  the X4 Pro.
+- Clippings across page breaks, page marks, and an export to
+  `My Clippings.txt`.
+- Offline StarDict dictionaries, with lookup history and suggestions for
+  misspelled words.
+- KOReader-compatible progress sync, Bluetooth page turners, OPDS catalogues.
+
+**Wiki** (needs an `.xwa` archive on the card)
+
+- Search with suggestions, a title list, contents, find in article,
+  recent articles and a picture viewer.
+- Search for a word, the title or the author from inside a book.
+
+**Around the books**
+
+- Library, recent books, favourites and a file browser.
+- Reading statistics: goals, streaks, heatmap, profile, achievements, export and
+  import.
+- Flashcards from CSV files.
+- Seven Home themes and a choice of sleep screens.
+- File transfer over Wi-Fi (web page, WebDAV, Calibre) or USB (X4 Pro).
+
+The [user guide](./USER_GUIDE.md) explains how to use all of it.
+
+## Installing
 
 > [!WARNING]
-> X4 Pro release binaries are not published. The source retains an internal
-> ESP32-S3 environment for maintainers investigating the hardware, but it is
-> not a supported installation path. Do not give local X4 Pro builds to users,
-> especially owners of CN/USB-locked units, until a tested recovery procedure
-> exists.
+> Some X4 Pro units are locked against USB flashing
+> ([CrossPoint issue 212](https://github.com/crosspoint-reader/crosspoint-reader/issues/212)).
+> On those, a firmware that does not start may not be recoverable. Read
+> [recovering a bricked Xteink](./docs/fix-bricked-xteink.md) first.
 
-To verify the `gh_release` environment locally without advancing the release
-counter or rewriting this README:
+1. Build the firmware (below), or download it from a build under this
+   repository's **Actions** tab.
+2. Flash the `.bin` over USB at <https://crosspointreader.com/install>. Only the
+   app is replaced; never flash a bootloader or partition table from here.
 
-```powershell
-$env:VCODEX_RELEASE_DRY_RUN = "1"
-.\bin\build-vcodex.ps1 -Environment gh_release
-Remove-Item Env:\VCODEX_RELEASE_DRY_RUN
+Do not use **Check for updates** on the device. It looks at CPR-vCodex's
+releases, so on an X4 it would replace this firmware, and it has nothing for the
+X4 Pro.
+
+## Building
+
+```bash
+git clone --recursive https://github.com/EpicDomi/cpr-vcodex-wiki-x4pro
 ```
 
-This generates a packaged firmware artifact under:
-
-```text
-artifacts/<version>-cpr-vcodex.bin
+```bash
+pio run -e x4pro
 ```
 
-Versioning rules:
-
-- release builds: `1.6.5.<release>-cpr-vcodex.bin`
-- dev builds: `1.6.5.<release>.dev<build>-<sha>-cpr-vcodex.bin`
-- internal maintainer-only X4 Pro builds carry `-x4pro`; these artifacts must
-  not be distributed while the safety withdrawal remains active
-
-Release publishing:
-
-- before tagging, run:
-
-```powershell
-python scripts/pre_release_check.py --tag 1.6.5.7-cpr-vcodex
+```bash
+pio run -e default
 ```
 
-- push a stable tag named like `1.6.5.7-cpr-vcodex`
-- `pre_release_check.py` dry-runs `gh_release`, checks it against the 6,553,600
-  byte X4 OTA slot, validates the artifact pair, and rejects any X4 Pro entry
-  or stale X4 Pro browser binary
-- the release workflow builds `gh_release` and attaches only `<tag>.bin`, its
-  build metadata, and its firmware-budget reports (four assets)
-- tagged CI release builds derive the firmware release number from the tag, not
-  from a local counter file
-- the auto-flash sync workflow mirrors the published C3 release asset into
-  `docs/firmware/firmware.bin`, removes any stale `firmware-x4pro.bin`, and
-  writes only `devices.x4` and `devices.x3` to the manifest
+The finished file is in `artifacts/`. [Getting started](./docs/contributing/getting-started.md)
+covers the first-time setup, and [the simulator notes](./agent-docs/simulator.md)
+explain how to run the firmware on a computer.
+
+## Documentation
+
+- [User guide](./USER_GUIDE.md)
+- [SD card fonts](./docs/sd-card-fonts.md), [dictionaries](./docs/dictionary.md),
+  [bionic reading](./docs/focus-reading.md)
+- [File transfer and web page](./docs/webserver.md), [its
+  endpoints](./docs/webserver-endpoints.md), [connection
+  problems](./docs/troubleshooting.md)
+- [For developers](./docs/contributing/README.md), [file
+  formats](./docs/file-formats.md), [translations](./docs/i18n.md)
 
 ## Credits
 
-Huge credit goes to:
+- The **CrossPoint Reader** project and its contributors, for the base and the
+  FreeInk hardware library.
+- **franssjz** and the CPR-vCodex contributors.
+- [zgredex](https://github.com/zgredex) for the Lyra Carousel theme, and
+  [erickosanchezj](https://github.com/erickosanchezj) for adapting it.
+- [Julia Nguyen](https://github.com/uxjulia) and
+  [CrossInk](https://github.com/uxjulia/CrossInk) for the first highlighting
+  feature in CPR-vCodex.
+- The [translators](./docs/translators.md).
 
-- the **CrossPoint Reader** project for the upstream base
-- the Xteink X4 community around the firmware ecosystem
-- [zgredex](https://github.com/zgredex) for the original `Lyra Carousel` Home theme
-- [erickosanchezj](https://github.com/erickosanchezj) for adapting `Lyra Carousel` to CPR-vCodex
-- [Julia Nguyen (`uxjulia`)](https://github.com/uxjulia) and her
-  [CrossInk](https://github.com/uxjulia/CrossInk) fork for the original clipping/highlighting feature adapted into
-  CPR-vCodex Highlights
-- Which-Estimate4566 for the logo artwork used in the docs
-
----
-
-CPR-vCodex is **not affiliated with Xteink or any manufacturer of the X4 hardware**.
+Licences are in [LICENSE](./LICENSE) and [licenses/](./licenses).
