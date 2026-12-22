@@ -73,7 +73,7 @@ will appear under **Settings > Reader > Font Family**.
 
 ### Direct TTF/OTF/TTC fonts
 
-If CrossPoint enables external RAM on your device, copy a `.ttf`, `.otf`, or
+If your device has external RAM (the X4 Pro does), copy a `.ttf`, `.otf`, or
 `.ttc` file directly into `/fonts/` or `/.fonts/`. The filename without its
 extension becomes the family name. For example, `/fonts/Bookerly.ttf` appears as
 `Bookerly` in **Settings > Reader > Font Family**.
@@ -92,7 +92,7 @@ file in the same family folder takes priority over TTF/OTF/TTC files, so keep
 the two formats in separate folders. If both font roots contain the same family
 name, the copy in `/.fonts/` takes priority.
 
-Direct fonts use the standard reader sizes: 12, 14, 16, and 18 pt. On devices
+Direct fonts can be shown at any size from 8 to 22 pt. On devices
 with external RAM, the **Fonts** tab in File Transfer accepts `.ttf` and `.otf`
 uploads as well as `.cpfont` files. To remove a loose font file, delete that
 file from the SD card. The Fonts page can delete families stored in subfolders.

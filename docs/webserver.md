@@ -79,7 +79,7 @@ OPDS server.
 
 ## Web Interface
 
-The browser UI has five primary pages.
+The browser UI has these pages.
 
 ### Home
 
@@ -101,9 +101,9 @@ The File Manager page can:
 
 Uploads do not replace a file that has the same name: the upload fails with
 "File already exists". API clients can replace a file with
-`POST /upload?overwrite=1` (see `webserver-endpoints.md`). When EPUB files are
-replaced, moved, renamed, or deleted through the web server, the matching book
-cache is cleared so stale metadata is not reused.
+`POST /upload?overwrite=1` (see `webserver-endpoints.md`). Renaming or moving a
+book keeps its reading place, clippings, page marks, statistics and favourites.
+Replacing or deleting a book clears its cached pages and cover.
 
 ### Settings
 
@@ -130,13 +130,18 @@ font magic bytes before accepting the upload.
 Installed fonts appear in **Settings > Reader > Font Family** after the font
 registry refreshes.
 
-On devices with external RAM enabled in CrossPoint, you can use TTF/OTF/TTC
+On devices with external RAM, you can use TTF/OTF/TTC
 fonts directly.
 Copy them into `/fonts/` or `/.fonts/` on the SD card. The Fonts page and
 `/api/fonts/upload` accept `.ttf` and `.otf` files but not `.ttc`. See the
 [SD card font guide](./sd-card-fonts.md) for the direct font folder layout.
 To remove a loose direct font, delete its file from the SD card. The Fonts page
 can delete a family stored in a subfolder.
+
+### If Found
+
+Edits `if_found.txt`, the text the reader shows to whoever finds it. The limit
+is 8 KB.
 
 ## Command Line Use
 

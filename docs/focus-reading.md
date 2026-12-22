@@ -8,7 +8,7 @@ Focus Reading is a reading aid that emphasizes the first portion of each word, g
 
 ## Enabling Focus Reading
 
-1. Open **Settings > Reader**
+1. Open **Settings > Reader > Text Settings**, or **Text Settings** in the reader menu
 2. Set **Bionic Reading** to **Normal** or **Subtle**
 
 Changing the setting invalidates affected EPUB section caches for the current layout, the same as changing font settings. Sections are rebuilt on demand, then page turns proceed as normal. No changes are made to your EPUB files.
