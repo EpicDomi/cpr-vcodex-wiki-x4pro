@@ -235,7 +235,10 @@ void WikiActivity::openSearch(const std::string& text, bool lookup) {
                                renderer, mappedInput, kb->text, std::move(rows), 1,
                                [this](std::vector<WikiRow>& more) { return search_->listMore(more, listHits_); }),
                            [this, lookup](const ActivityResult& r) {
-                             if (r.isCancelled) return;
+                             if (r.isCancelled) {
+                               if (lookup) leaveToBook();
+                               return;
+                             }
                              const auto* pick = std::get_if<IntervalResult>(&r.data);
                              if (!pick || pick->value >= listHits_.size()) return;
                              const xwa::Hit h = listHits_[pick->value];
@@ -280,7 +283,12 @@ void WikiActivity::openInfo() {
   add(tr(STR_WIKI_INFO_LICENSE), ar.metaValue("license"));
   add(tr(STR_WIKI_INFO_ATTRIBUTION), ar.metaValue("attribution"));
   char size[32];
-  snprintf(size, sizeof(size), "%.1f MB", ar.fileSize() / 1048576.0);
+  const double mb = ar.fileSize() / 1048576.0;
+  if (mb >= 1024) {
+    snprintf(size, sizeof(size), "%.1f GB", mb / 1024);
+  } else {
+    snprintf(size, sizeof(size), "%.1f MB", mb);
+  }
   add(tr(STR_WIKI_INFO_FILE), wiki::baseName(session_->path()) + ".xwa, " + size);
   add(tr(STR_WIKI_INFO_READS), session_->fastReads() ? tr(STR_WIKI_READS_DIRECT) : tr(STR_WIKI_READS_FILE));
   add(tr(STR_WIKI_INFO_CONVERTER), ar.metaValue("converter"));
