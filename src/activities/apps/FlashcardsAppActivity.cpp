@@ -18,11 +18,6 @@
 namespace fui = freeink::ui;
 
 namespace {
-bool hasStatsToShow(const FlashcardDeckRecord& record) {
-  return record.sessionCount > 0 || record.seenCards > 0 || record.totalReviewed > 0 || record.totalCorrect > 0 ||
-         record.totalWrong > 0 || record.totalSkipped > 0 || record.lastReviewedAt > 0;
-}
-
 std::string getSettingsSubtitle() {
   std::string studyModeLabel;
   switch (SETTINGS.flashcardStudyMode) {
@@ -60,7 +55,7 @@ void FlashcardsAppActivity::refreshCounts() {
   recentCount = static_cast<int>(FLASHCARDS.getRecentDecks().size());
   deckCount = 0;
   for (const auto& record : FLASHCARDS.getKnownDecks()) {
-    if (hasStatsToShow(record)) {
+    if (record.hasStats()) {
       deckCount++;
     }
   }

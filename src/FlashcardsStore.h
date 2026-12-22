@@ -43,6 +43,12 @@ struct FlashcardDeckRecord {
   uint32_t totalCorrect = 0;
   uint32_t totalWrong = 0;
   uint32_t totalSkipped = 0;
+
+  // Whether the deck was ever studied.
+  bool hasStats() const {
+    return sessionCount > 0 || seenCards > 0 || totalReviewed > 0 || totalCorrect > 0 || totalWrong > 0 ||
+           totalSkipped > 0 || lastReviewedAt > 0;
+  }
 };
 
 struct FlashcardDeckMetrics {
@@ -106,14 +112,15 @@ class FlashcardsStore {
   bool loadFromFile();
 
   bool loadDeck(const std::string& path, FlashcardDeck& deck, std::string* error = nullptr) const;
-  bool loadDeckCard(const FlashcardDeck& deck, int cardIndex, FlashcardCard& card,
-                    std::string* error = nullptr) const;
+  bool loadDeckCard(const FlashcardDeck& deck, int cardIndex, FlashcardCard& card, std::string* error = nullptr) const;
   bool loadDeckProgress(const FlashcardDeck& deck, std::vector<FlashcardCardProgress>& progress,
                         std::string* error = nullptr) const;
   bool saveDeckProgress(const FlashcardDeck& deck, const std::vector<FlashcardCardProgress>& progress);
 
-  FlashcardDeckMetrics buildMetrics(const FlashcardDeck& deck, const std::vector<FlashcardCardProgress>& progress) const;
-  std::vector<int> buildSessionQueue(const FlashcardDeck& deck, const std::vector<FlashcardCardProgress>& progress) const;
+  FlashcardDeckMetrics buildMetrics(const FlashcardDeck& deck,
+                                    const std::vector<FlashcardCardProgress>& progress) const;
+  std::vector<int> buildSessionQueue(const FlashcardDeck& deck,
+                                     const std::vector<FlashcardCardProgress>& progress) const;
 
   void registerDeckOpened(const FlashcardDeck& deck, const FlashcardDeckMetrics& metrics);
   void registerSession(const FlashcardDeck& deck, const FlashcardDeckMetrics& metrics);

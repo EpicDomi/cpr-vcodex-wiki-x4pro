@@ -66,11 +66,6 @@ void drawHeaderTopLine(const GfxRenderer& renderer, const ThemeMetrics& metrics,
   }
 }
 
-std::string formatHeaderDateText(const uint32_t timestamp, const bool usedFallback) {
-  (void)usedFallback;
-  return TimeUtils::formatDate(timestamp, false);
-}
-
 std::string formatHeaderTimeText(const uint32_t timestamp) {
   if (!TimeUtils::isClockValid(timestamp)) {
     return "";
@@ -122,7 +117,7 @@ std::string HeaderDateUtils::getDisplayDateText() {
   std::string text;
   if (SETTINGS.shouldShowHeaderDate()) {
     const auto info = getDisplayDateInfo();
-    text = formatHeaderDateText(info.timestamp, info.usedFallback);
+    text = TimeUtils::formatDate(info.timestamp, false);
   }
 
   if (SETTINGS.shouldShowHeaderTime()) {

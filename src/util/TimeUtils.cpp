@@ -146,24 +146,8 @@ uint32_t TimeUtils::getBestEffortFileTimestamp() {
 }
 
 bool TimeUtils::setCurrentDate(const int year, const unsigned month, const unsigned day, uint32_t* epochSeconds) {
-  configureTimezone();
-
-  const unsigned daysInMonth = getDaysInMonth(year, month);
-  if (day < 1 || daysInMonth == 0 || day > daysInMonth) {
-    return false;
-  }
-
-  tm localTime = {};
-  localTime.tm_year = year - 1900;
-  localTime.tm_mon = static_cast<int>(month) - 1;
-  localTime.tm_mday = static_cast<int>(day);
-  localTime.tm_hour = 12;
-  localTime.tm_min = 0;
-  localTime.tm_sec = 0;
-  localTime.tm_isdst = -1;
-
-  const time_t epoch = mktime(&localTime);
-  if (epoch < 0 || !isClockValid(static_cast<uint32_t>(epoch))) {
+  uint32_t epoch = 0;
+  if (!getTimestampForLocalDate(year, month, day, &epoch)) {
     return false;
   }
 
@@ -175,9 +159,9 @@ bool TimeUtils::setCurrentDate(const int year, const unsigned month, const unsig
 
   syncedThisBoot = true;
   if (epochSeconds) {
-    *epochSeconds = static_cast<uint32_t>(epoch);
+    *epochSeconds = epoch;
   }
-  writeRtcFromUtcEpoch(static_cast<uint32_t>(epoch));
+  writeRtcFromUtcEpoch(epoch);
   return true;
 }
 
