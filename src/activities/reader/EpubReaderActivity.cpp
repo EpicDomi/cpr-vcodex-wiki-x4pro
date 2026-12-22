@@ -3912,6 +3912,11 @@ void EpubReaderActivity::activateMoreRow(int row) {
                         [this](int idx) {
                           autoTurnOption = idx;
                           toggleAutoPageTurn(static_cast<uint8_t>(idx));
+                          if (!section) {
+                            // Laid out again to make room for the indicator; the stored page is stale.
+                            discardOverlayPage();
+                            requestUpdate();
+                          }
                         });
       paintOverlayPopup();
       return;
