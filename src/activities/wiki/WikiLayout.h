@@ -186,6 +186,10 @@ std::string foldForFind(std::string text);
 // Finds `needle` (folded) in `hay` (folded) from `from`; npos when absent.
 size_t findFolded(const std::string& hay, const std::string& needle, size_t from = 0);
 
+// A table's size, caption and cells, to list it or show it in the text. One
+// with more cells than memory allows comes without them. False when damaged.
+bool readTableBrief(xwa::StreamReader& r, const xwa::ArticleHeader& h, uint32_t index, xwa::TableInfo& out);
+
 // The plain text of an inline run (for summaries and labels).
 std::string runText(xwa::StreamReader& r, uint32_t pos, uint32_t len, size_t maxBytes = 200);
 

@@ -790,7 +790,7 @@ void WikiReaderActivity::openTables() {
     char label[48];
     snprintf(label, sizeof(label), "%s %u", tr(STR_WIKI_TABLE), static_cast<unsigned>(i + 1));
     row.label = label;
-    if (xwa::readTable(r, header_, i, t)) {
+    if (wiki::readTableBrief(r, header_, i, t)) {
       // The caption, else the first header cells, tell tables apart.
       std::string what = wiki::runText(r, t.captionPos, t.captionLen, 120);
       for (const auto& c : t.cells) {

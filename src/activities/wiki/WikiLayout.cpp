@@ -6,6 +6,7 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <MemoryBudget.h>
 #include <PerfLog.h>
 #include <Utf8.h>
 #include <XwaMath.h>
@@ -278,6 +279,11 @@ std::string runText(xwa::StreamReader& r, uint32_t pos, uint32_t len, size_t max
     out += "\xE2\x80\xA6";  // …
   }
   return out;
+}
+
+bool readTableBrief(xwa::StreamReader& r, const xwa::ArticleHeader& h, uint32_t index, xwa::TableInfo& out) {
+  const uint32_t maxCells = std::min<uint32_t>(4096, MemoryBudget::freeHeap() / 64);
+  return xwa::readTable(r, h, index, out, maxCells) || out.cellCount > maxCells;
 }
 
 // ------------------------------------------------------------------ flow
@@ -1225,7 +1231,7 @@ bool Layout::layPre(uint32_t pos, uint32_t len, int16_t x, int16_t w, BlockLines
 
 bool Layout::layTablePlaceholder(uint32_t index, int16_t x, int16_t w, BlockLines& out) {
   xwa::TableInfo t;
-  if (!xwa::readTable(reader_, header_, index, t)) return true;  // left out rather than failing the page
+  if (!readTableBrief(reader_, header_, index, t)) return true;  // left out rather than failing the page
   // A summary from the header row, so a reader can tell tables apart.
   std::string summary;
   for (const auto& c : t.cells) {
