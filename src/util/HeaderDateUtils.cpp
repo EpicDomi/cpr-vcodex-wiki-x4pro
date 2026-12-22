@@ -83,14 +83,17 @@ std::string formatHeaderTimeText(const uint32_t timestamp) {
     return "";
   }
 
-  const bool pm = localTime.tm_hour >= 12;
-  int hour12 = localTime.tm_hour % 12;
-  if (hour12 == 0) {
-    hour12 = 12;
-  }
-
   char buffer[16];
-  snprintf(buffer, sizeof(buffer), "%d:%02d%s", hour12, localTime.tm_min, pm ? "PM" : "AM");
+  if (SETTINGS.clockFormat == 1) {
+    const bool pm = localTime.tm_hour >= 12;
+    int hour12 = localTime.tm_hour % 12;
+    if (hour12 == 0) {
+      hour12 = 12;
+    }
+    snprintf(buffer, sizeof(buffer), "%d:%02d%s", hour12, localTime.tm_min, pm ? "PM" : "AM");
+  } else {
+    snprintf(buffer, sizeof(buffer), "%02d:%02d", localTime.tm_hour, localTime.tm_min);
+  }
   return buffer;
 }
 }  // namespace
