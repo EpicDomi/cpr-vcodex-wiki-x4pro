@@ -10,6 +10,8 @@
 namespace {
 constexpr char LOG_DIR[] = CPR_VCODEX_LOG_DIR;
 constexpr char EVENTS_FILE[] = "/.crosspoint/cpr-vcodex-logs/boot_events.log";
+constexpr char OLD_EVENTS_FILE[] = "/.crosspoint/cpr-vcodex-logs/boot_events.old.log";
+constexpr size_t MAX_EVENTS_BYTES = 64 * 1024;
 RTC_NOINIT_ATTR uint32_t logSequence = 0;
 
 uint32_t nextSequence() {
@@ -41,6 +43,12 @@ void appendEvent(const char* category, const char* message) {
   ensureLogDir();
 
   HalFile file = Storage.open(EVENTS_FILE, O_WRITE | O_CREAT | O_APPEND);
+  if (file && file.size() > MAX_EVENTS_BYTES) {
+    // Start a new file; the full one stays as the previous log.
+    file.close();
+    Storage.replaceFile(EVENTS_FILE, OLD_EVENTS_FILE);
+    file = Storage.open(EVENTS_FILE, O_WRITE | O_CREAT | O_APPEND);
+  }
   if (!file) {
     LOG_ERR("LOG", "Could not open boot event log");
     return;
