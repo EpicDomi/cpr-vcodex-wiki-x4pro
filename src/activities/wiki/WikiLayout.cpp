@@ -486,9 +486,11 @@ class Flow {
   void addText(const char* s, size_t n, uint8_t font, uint8_t style, uint16_t link) {
     warmSdFont(s, n, font, style);
     if (!rtlKnown_) {
-      rtlKnown_ = true;
-      std::string probe(s, std::min<size_t>(n, 64));
-      rtl_ = BidiUtils::detectParagraphLevel(probe.c_str(), 0) == 1;
+      // The first letter decides; digits and brackets before it do not.
+      const std::string probe(s, std::min<size_t>(n, 64));
+      const int level = BidiUtils::detectParagraphLevel(probe.c_str(), 0);
+      rtlKnown_ = level == 1 || BidiUtils::detectParagraphLevel(probe.c_str(), 1) == 0;
+      rtl_ = level == 1;
     }
     const uint8_t* p = reinterpret_cast<const uint8_t*>(s);
     const uint8_t* end = p + n;
