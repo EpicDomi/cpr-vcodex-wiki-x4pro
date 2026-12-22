@@ -152,6 +152,7 @@ void RecentBooksActivity::promptRemoveBook(const std::string& path, const std::s
       // The interaction table still indexes the pre-removal rows; stop routing
       // touches against it until the next render republishes.
       closeRouting();
+      RenderLock lock(*this);  // the render task draws from these rows
       loadRecentBooks();
       if (recentBooks.empty()) {
         nav.selected = 0;
@@ -159,6 +160,7 @@ void RecentBooksActivity::promptRemoveBook(const std::string& path, const std::s
         nav.selected = listCount() - 1;
       }
       nav.follow(listCount());
+      lock.unlock();
       requestUpdate(true);
     }
   };
