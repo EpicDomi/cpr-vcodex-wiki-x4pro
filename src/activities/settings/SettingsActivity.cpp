@@ -28,7 +28,6 @@
 #include "ClockSyncActivity.h"
 #include "CrossPointSettings.h"
 #include "FontDownloadActivity.h"
-#include "FontSelectionActivity.h"
 #include "HomeButtonSettingsActivity.h"
 #include "KOReaderSettingsActivity.h"
 #include "KeyboardLayoutsActivity.h"
@@ -602,6 +601,7 @@ void SettingsActivity::rebuildSettingsLists() {
   // reader activity ran — otherwise the font-family picker shows a stale list.
   sdFontSystem.refreshIfDirty();
 
+  RenderLock lock(*this);  // the render task draws from these rows
   rows = page == SettingsPage::None ? buildTabRows(selectedCategoryIndex) : buildPageRows(page, pageTitle);
   settingsCount = static_cast<int>(rows.size());
   // Keep a remembered ring position inside the (possibly shorter) new list.
@@ -650,12 +650,6 @@ void SettingsActivity::closePage() {
   requestUpdate();
 }
 
-void SettingsActivity::onExit() {
-  Activity::onExit();
-
-  UITheme::getInstance().reload();  // Re-apply theme in case it was changed
-}
-
 void SettingsActivity::selectCategory(const int categoryIndex) {
   selectedCategoryIndex = categoryIndex;
   page = SettingsPage::None;
@@ -665,7 +659,8 @@ void SettingsActivity::selectCategory(const int categoryIndex) {
 // Rebuilds rowValues_/rowItems_ (label + actionValue) for *currentSettings.
 // Structural — call only when the active category or a category's setting
 // list changes, never from buildScreen(), which only refreshes rowValues_
-// content and rowItems_[].value pointers in place.
+// content and rowItems_[].value pointers in place. The values of action rows
+// are set here only: some of them read the card.
 void SettingsActivity::rebuildRowItems() {
   const auto& settings = *currentSettings;
   rowValues_.assign(settings.size(), std::string());
@@ -678,6 +673,10 @@ void SettingsActivity::rebuildRowItems() {
     // Section headings are non-interactive rows (never selected or focused);
     // navigateButtons() steps over them.
     item.isHeader = settings[i].type == SettingType::SECTION;
+    if (settings[i].type == SettingType::ACTION) {
+      rowValues_[i] = settingValueText(settings[i]);
+      item.value = rowValues_[i].empty() ? nullptr : rowValues_[i].c_str();
+    }
     rowItems_.push_back(item);
   }
 }
@@ -754,6 +753,7 @@ void SettingsActivity::applyUiSettingChange(uint8_t CrossPointSettings::* valueP
   if (valuePtr != &CrossPointSettings::uiTheme) {
     return;
   }
+  RenderLock lock(*this);  // replaces the theme object the render task draws with
   UITheme::getInstance().reload();
   // Re-derive the shared tokens for the new look; the gate stays closed until
   // the repaint that rebuilds the interaction table in the new layout.
@@ -834,18 +834,6 @@ void SettingsActivity::toggleCurrentSetting() {
     const bool currentValue = SETTINGS.*(setting.valuePtr);
     SETTINGS.*(setting.valuePtr) = !currentValue;
   } else if (setting.type == SettingType::ENUM && setting.valuePtr != nullptr) {
-    if (setting.nameId == StrId::STR_FONT_FAMILY) {
-      // Fork: the family picker lists built-in + SD families on its own screen.
-      sdFontSystem.refreshIfDirty();
-      startActivityForResult(std::make_unique<FontSelectionActivity>(renderer, mappedInput, &sdFontSystem.registry()),
-                             [this](const ActivityResult&) {
-                               ensureSdFontLoaded();
-                               SETTINGS.saveToFile();
-                               rebuildSettingsLists();  // the size row tracks the family
-                               requestUpdate(true);
-                             });
-      return;
-    }
     const uint8_t currentValue = SETTINGS.*(setting.valuePtr);
     const auto enumLabels = setting.enumLabels();
     if (enumLabels.size() > 2) {
@@ -906,17 +894,17 @@ void SettingsActivity::afterSettingChanged(const SettingInfo& setting, const uin
                                            const bool sleepScreenChanged, const bool quickResumeTimeoutChanged) {
   syncQuickResumeTimeoutForSleepScreen(sleepScreenChanged, quickResumeTimeoutChanged);
 
-  // Fork hooks: achievements follow the daily goal; the reader font reloads
-  // when the size changes; dark mode repaints immediately.
+  // Fork hooks: achievements follow the daily goal; dark mode repaints
+  // immediately.
   if (setting.valuePtr == &CrossPointSettings::dailyGoalTarget) {
     ACHIEVEMENTS.syncWithPreviousStats();
   }
-  if (setting.nameId == StrId::STR_FONT_SIZE || setting.nameId == StrId::STR_FONT_FAMILY) {
-    ensureSdFontLoaded();
-  }
   if (setting.valuePtr == &CrossPointSettings::darkMode) {
-    renderer.setDarkMode(SETTINGS.darkMode);
-    renderer.requestNextFullRefresh();
+    {
+      RenderLock lock(*this);
+      renderer.setDarkMode(SETTINGS.darkMode);
+      renderer.requestNextFullRefresh();
+    }
     requestUpdate(true);
   }
 
@@ -926,8 +914,8 @@ void SettingsActivity::afterSettingChanged(const SettingInfo& setting, const uin
                                                !READING_STATS.hasAutoBackups();
 
   SETTINGS.saveToFile();
-  // Lists depend on live state (font sizes per family, footnote-back row,
-  // RTC clock rows), so rebuild after every change.
+  // Lists depend on live state (footnote-back row, RTC clock rows), so
+  // rebuild after every change.
   rebuildSettingsLists();
   applyUiSettingChange(setting.valuePtr);
 
@@ -941,11 +929,9 @@ void SettingsActivity::afterSettingChanged(const SettingInfo& setting, const uin
 }
 
 void SettingsActivity::runAction(const SettingInfo& setting) {
-  auto resultHandler = [this](const ActivityResult&) { SETTINGS.saveToFile(); };
-  // Rows whose value text or presence depends on the sub-screen's outcome
-  // need the lists rebuilt on return (labels are translated once in
-  // rebuildRowItems() and don't re-run on Pop).
-  auto rebuildingHandler = [this](const ActivityResult&) {
+  // Labels and the values of action rows are set in rebuildRowItems(), and a
+  // sub-screen may have changed either.
+  auto resultHandler = [this](const ActivityResult&) {
     SETTINGS.saveToFile();
     rebuildSettingsLists();
     requestUpdate(true);
@@ -982,7 +968,7 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
       startActivityForResult(std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::Language:
-      startActivityForResult(std::make_unique<LanguageSelectActivity>(renderer, mappedInput), rebuildingHandler);
+      startActivityForResult(std::make_unique<LanguageSelectActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::DownloadFonts:
       startActivityForResult(std::make_unique<FontDownloadActivity>(renderer, mappedInput),
@@ -1067,22 +1053,22 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
       }
       break;
     case SettingAction::SyncDay:
-      startActivityForResult(std::make_unique<SyncDayActivity>(renderer, mappedInput), rebuildingHandler);
+      startActivityForResult(std::make_unique<SyncDayActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::ClockSync:
-      startActivityForResult(std::make_unique<ClockSyncActivity>(renderer, mappedInput), rebuildingHandler);
+      startActivityForResult(std::make_unique<ClockSyncActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::TimeZone:
-      startActivityForResult(std::make_unique<TimezonePickerActivity>(renderer, mappedInput), rebuildingHandler);
+      startActivityForResult(std::make_unique<TimezonePickerActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::ClockSettings:
-      startActivityForResult(std::make_unique<ClockSettingsActivity>(renderer, mappedInput), rebuildingHandler);
+      startActivityForResult(std::make_unique<ClockSettingsActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::HomeButton:
-      startActivityForResult(std::make_unique<HomeButtonSettingsActivity>(renderer, mappedInput), rebuildingHandler);
+      startActivityForResult(std::make_unique<HomeButtonSettingsActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::SideButtons:  // Fork
-      startActivityForResult(std::make_unique<SideButtonSettingsActivity>(renderer, mappedInput), rebuildingHandler);
+      startActivityForResult(std::make_unique<SideButtonSettingsActivity>(renderer, mappedInput), resultHandler);
       break;
     case SettingAction::Bluetooth:
       if (auto activity = makeUniqueNoThrow<BleSettingsActivity>(renderer, mappedInput)) {
@@ -1103,6 +1089,7 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
           [this](const ActivityResult& result) {
             if (!result.isCancelled) {
               READING_STATS.reset();
+              rebuildSettingsLists();
             }
             requestUpdate(true);
           });
@@ -1117,6 +1104,7 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
       const bool exported = READING_STATS.exportToFile(exportPath);
       showTransientPopup(exported ? tr(STR_EXPORT_DONE) : tr(STR_EXPORT_FAILED), exported ? 100 : -1,
                          exported ? 350 : 700);
+      rebuildSettingsLists();  // the import row names the newest export
       requestUpdate(true);
       break;
     }
@@ -1137,6 +1125,7 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
                                    const bool imported = READING_STATS.importFromFile(path->path);
                                    if (imported) {
                                      ACHIEVEMENTS.rebuildProgressFromCurrentStats();
+                                     rebuildSettingsLists();
                                    }
                                    showTransientPopup(imported ? tr(STR_IMPORT_DONE) : tr(STR_IMPORT_FAILED),
                                                       imported ? 100 : -1, imported ? 350 : 700);
@@ -1152,6 +1141,7 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
                                if (!result.isCancelled) {
                                  showTransientPopup(tr(STR_CLEARING_READING_STATS_BACKUPS), 20, 120);
                                  const int removedCount = READING_STATS.clearAutoBackups();
+                                 rebuildSettingsLists();
                                  showTransientPopup(removedCount > 0 ? tr(STR_READING_STATS_BACKUPS_CLEARED)
                                                                      : tr(STR_NO_READING_STATS_BACKUPS),
                                                     removedCount > 0 ? 100 : -1, removedCount > 0 ? 350 : 700);
@@ -1188,6 +1178,7 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
           [this](const ActivityResult& result) {
             if (!result.isCancelled) {
               ACHIEVEMENTS.reset();
+              rebuildSettingsLists();
             }
             requestUpdate(true);
           });
@@ -1196,6 +1187,7 @@ void SettingsActivity::runAction(const SettingInfo& setting) {
       showTransientPopup(tr(STR_SYNC_WITH_PREV_STATS), 20, 120);
       ACHIEVEMENTS.syncWithPreviousStats();
       showTransientPopup(tr(STR_DONE), 100, 350);
+      rebuildSettingsLists();
       requestUpdate(true);
       break;
     case SettingAction::Bookmarks:
@@ -1261,9 +1253,6 @@ void SettingsActivity::openSleepTimeoutPicker() {
 }
 
 std::string SettingsActivity::settingValueText(const SettingInfo& setting) const {
-  if (setting.nameId == StrId::STR_FONT_FAMILY && SETTINGS.sdFontFamilyName[0] != '\0') {
-    return SETTINGS.sdFontFamilyName;
-  }
   if (setting.action == SettingAction::UiFont) {
     const char* name = sdFontSystem.activeUiFontName();
     return name[0] == '\0' ? tr(STR_DEFAULT_VALUE) : name;
@@ -1316,14 +1305,15 @@ void SettingsActivity::buildScreen(UiScreen& screen) {
 
   buildTabBar(screen);
 
-  // rowItems_ (label/actionValue) was built by rebuildRowItems() when the
-  // category was last selected/rebuilt; only the live value text needs
-  // refreshing here, by assigning into the existing rowValues_ strings (no
+  // rowItems_ (label/actionValue, action values) was built by
+  // rebuildRowItems() when the category was last selected/rebuilt; only the
+  // live value text of the settings needs refreshing here, by assigning into the existing rowValues_ strings (no
   // vector growth) rather than building a new items/values vector on every
   // render.
   const auto& settings = *currentSettings;
   for (size_t i = 0; i < settings.size(); i++) {
     const auto& setting = settings[i];
+    if (setting.type == SettingType::ACTION) continue;
     const auto labels = setting.enumLabels();
     const bool checkbox = setting.type == SettingType::TOGGLE ||
                           (setting.type == SettingType::ENUM && setting.enumStringValues.empty() &&
@@ -1374,9 +1364,9 @@ void SettingsActivity::drawFooter() {
   const char* confirmLabel = I18N.get(categoryNames[(selectedCategoryIndex + 1) % categoryCount]);
   if (ring > 0 && ring <= settingsCount) {
     const auto& selectedSetting = (*currentSettings)[ring - 1];
-    const bool selectStyle =
-        selectedSetting.type == SettingType::ACTION || selectedSetting.type == SettingType::SECTION ||
-        selectedSetting.nameId == StrId::STR_TIME_TO_SLEEP || selectedSetting.nameId == StrId::STR_FONT_FAMILY;
+    const bool selectStyle = selectedSetting.type == SettingType::ACTION ||
+                             selectedSetting.type == SettingType::SECTION ||
+                             selectedSetting.nameId == StrId::STR_TIME_TO_SLEEP;
     confirmLabel = selectStyle ? tr(STR_SELECT) : tr(STR_TOGGLE);
   }
 

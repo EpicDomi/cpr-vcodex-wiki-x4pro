@@ -268,9 +268,9 @@ class SettingsActivity final : public UiTabListActivity {
   // Row structure (label/actionValue) for *currentSettings, rebuilt only when
   // the active category or a category's setting list changes
   // (rebuildRowItems(), called from selectCategory()/rebuildSettingsLists())
-  // — not on every repaint. rowValues_ holds the live per-row value text,
-  // refreshed every buildScreen() call by assigning into the existing
-  // strings (no vector growth).
+  // — not on every repaint. rowValues_ holds the per-row value text; the
+  // values of settings are refreshed every buildScreen() call by assigning
+  // into the existing strings (no vector growth).
   std::vector<std::string> rowValues_;
   std::vector<freeink::ui::ListItem> rowItems_;
   void rebuildRowItems();
@@ -323,7 +323,6 @@ class SettingsActivity final : public UiTabListActivity {
   enum class Start : uint8_t { Default, Wiki };
   explicit SettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, Start start = Start::Default);
   void onEnter() override;
-  void onExit() override;
   void render(RenderLock&&) override;
   uint8_t getUiTransitionRefreshWeight() const override { return UI_TRANSITION_REFRESH_WEIGHT_DENSE; }
 };
