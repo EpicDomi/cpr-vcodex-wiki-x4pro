@@ -258,6 +258,30 @@ bool writeReaderProgressFile(const std::string& progressPath, const int spineInd
   return ProgressFile::writeAtomicPath("ERS", progressPath, data, dataSize);
 }
 
+struct SavedProgress {
+  int spineIndex = 0;
+  int page = 0;
+  int pageCount = 0;
+  std::optional<uint32_t> visibleTextOffset;
+};
+
+std::optional<SavedProgress> readReaderProgressFile(const std::string& progressPath) {
+  HalFile f;
+  if (!Storage.openFileForRead("ERS", progressPath, f)) return std::nullopt;
+  uint8_t data[10];
+  const int dataSize = f.read(data, sizeof(data));
+  if (dataSize != 4 && dataSize != 6 && dataSize != 10) return std::nullopt;
+  SavedProgress saved;
+  saved.spineIndex = data[0] + (data[1] << 8);
+  saved.page = data[2] + (data[3] << 8);
+  if (dataSize >= 6) saved.pageCount = data[4] + (data[5] << 8);
+  if (dataSize == 10) {
+    saved.visibleTextOffset = static_cast<uint32_t>(data[6]) | (static_cast<uint32_t>(data[7]) << 8) |
+                              (static_cast<uint32_t>(data[8]) << 16) | (static_cast<uint32_t>(data[9]) << 24);
+  }
+  return saved;
+}
+
 // A button contact is closed right now. Reads the Xteink ADC ladder and power pin only, so a
 // press stops a background build step before the loop has debounced it.
 bool buttonContactClosed() { return gpio.rawInputActive(); }
@@ -320,7 +344,6 @@ void EpubReaderActivity::onEnter() {
     legacyHighlights::migrate(bookmarkStore, *epub);
   }
 
-  HalFile f;
   bool loadedProgress = false;
   bool loadedFromLegacy = false;
   const std::string stableProgressPath = getStableProgressPath(stableBookId);
@@ -329,34 +352,24 @@ void EpubReaderActivity::onEnter() {
   if (progressPath == legacyProgressPath) {
     loadedFromLegacy = !stableProgressPath.empty() && Storage.exists(legacyProgressPath.c_str());
   }
-  if (Storage.openFileForRead("ERS", progressPath, f)) {
-    uint8_t data[10];
-    const int dataSize = f.read(data, sizeof(data));
-    if (dataSize == 4 || dataSize == 6 || dataSize == 10) {
-      currentSpineIndex = data[0] + (data[1] << 8);
-      nextPageNumber = data[2] + (data[3] << 8);
-      if (nextPageNumber == UINT16_MAX) {
-        LOG_DBG("ERS", "Ignoring stale last-page sentinel from progress cache");
-        nextPageNumber = 0;
-      }
-      const int spineCount = epub->getSpineItemsCount();
-      if (spineCount > 0 && currentSpineIndex >= spineCount) {
-        LOG_DBG("ERS", "Ignoring stale end-book spine index from progress cache: %d", currentSpineIndex);
-        currentSpineIndex = spineCount - 1;
-        nextPageNumber = 0;
-      }
-      cachedSpineIndex = currentSpineIndex;
-      loadedProgress = true;
-      LOG_DBG("ERS", "Loaded cache: %d, %d", currentSpineIndex, nextPageNumber);
+  if (const auto saved = readReaderProgressFile(progressPath)) {
+    currentSpineIndex = saved->spineIndex;
+    nextPageNumber = saved->page;
+    if (nextPageNumber == UINT16_MAX) {
+      LOG_DBG("ERS", "Ignoring stale last-page sentinel from progress cache");
+      nextPageNumber = 0;
     }
-    if (dataSize >= 6) {
-      cachedChapterTotalPageCount = data[4] + (data[5] << 8);
+    const int spineCount = epub->getSpineItemsCount();
+    if (spineCount > 0 && currentSpineIndex >= spineCount) {
+      LOG_DBG("ERS", "Ignoring stale end-book spine index from progress cache: %d", currentSpineIndex);
+      currentSpineIndex = spineCount - 1;
+      nextPageNumber = 0;
     }
-    if (dataSize == 10) {
-      cachedVisibleTextOffset = static_cast<uint32_t>(data[6]) | (static_cast<uint32_t>(data[7]) << 8) |
-                                (static_cast<uint32_t>(data[8]) << 16) | (static_cast<uint32_t>(data[9]) << 24);
-    }
-    f.close();
+    cachedSpineIndex = currentSpineIndex;
+    cachedChapterTotalPageCount = saved->pageCount;
+    cachedVisibleTextOffset = saved->visibleTextOffset;
+    loadedProgress = true;
+    LOG_DBG("ERS", "Loaded cache: %d, %d", currentSpineIndex, nextPageNumber);
     if (loadedFromLegacy) {
       if (!stableProgressPath.empty()) BookIdentity::ensureStableDataDir(stableBookId);
       writeReaderProgressFile(stableProgressPath.empty() ? legacyProgressPath : stableProgressPath, currentSpineIndex,
@@ -4271,6 +4284,24 @@ void EpubReaderActivity::applyPendingSyncSession() {
     return;
   }
 
+  const std::string restoreBookId = BookIdentity::resolveStableBookId(epub->getPath());
+  std::string restoreProgressPath = getStableProgressPath(restoreBookId);
+
+  if (sync.intent == KOReaderSyncIntentState::AUTO_PULL) {
+    // Only ever forwards, like the upload on closing: pages read here while the
+    // server was out of reach must not be undone by opening the book.
+    const auto local =
+        readReaderProgressFile(ProgressFile::pathForReading(restoreProgressPath, getLegacyProgressPath(*epub)));
+    if (local && (local->spineIndex > sync.resultSpineIndex ||
+                  (local->spineIndex == sync.resultSpineIndex && local->visibleTextOffset &&
+                   sync.resultHasVisibleTextOffset && *local->visibleTextOffset > sync.resultVisibleTextOffset))) {
+      LOG_INF("ERS", "Auto-pull: this device is further on; keeping its position");
+      sync.clear();
+      APP_STATE.saveToFile();
+      return;
+    }
+  }
+
   int restoreSpineIndex = sync.spineIndex;
   int restorePage = sync.page;
   std::optional<uint32_t> restoreOffset;
@@ -4304,8 +4335,6 @@ void EpubReaderActivity::applyPendingSyncSession() {
   }
 
   const int restorePageCount = (restoreSpineIndex == sync.spineIndex) ? sync.totalPagesInSpine : 0;
-  const std::string restoreBookId = BookIdentity::resolveStableBookId(epub->getPath());
-  std::string restoreProgressPath = getStableProgressPath(restoreBookId);
   if (!restoreProgressPath.empty()) {
     BookIdentity::ensureStableDataDir(restoreBookId);
   } else {
