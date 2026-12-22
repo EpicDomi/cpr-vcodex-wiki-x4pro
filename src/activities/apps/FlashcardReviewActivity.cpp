@@ -297,28 +297,39 @@ void FlashcardReviewActivity::scrollCard(const int direction) {
   const int pageStep = std::max(1, visibleLineCount - 1);
   const int nextOffset = std::clamp(session.scrollLineOffset + direction * pageStep, 0, maxScrollLineOffset);
   if (nextOffset != session.scrollLineOffset) {
+    RenderLock lock(*this);
     session.scrollLineOffset = nextOffset;
     requestUpdate();
   }
 }
 
 void FlashcardReviewActivity::goToNextCard() {
-  session.showBack = false;
-  activeCard = {};
-  activeCardIndex = -1;
-  activeCardLoaded = false;
-  invalidateCardLayout();
+  {
+    // The render task may still be drawing the card this throws away.
+    RenderLock lock(*this);
+    session.showBack = false;
+    activeCard = {};
+    activeCardIndex = -1;
+    activeCardLoaded = false;
+    invalidateCardLayout();
+  }
   const int sessionHandled = session.reviewed + session.skipped;
   if (SETTINGS.flashcardStudyMode != CrossPointSettings::FLASHCARD_STUDY_INFINITE && session.initialSessionSize > 0 &&
       sessionHandled >= session.initialSessionSize) {
     finishWithSummary();
     return;
   }
-  session.queueIndex++;
+  {
+    RenderLock lock(*this);
+    session.queueIndex++;
+  }
   if (session.queueIndex >= session.queue.size()) {
     if (SETTINGS.flashcardStudyMode == CrossPointSettings::FLASHCARD_STUDY_INFINITE) {
-      session.queue = FLASHCARDS.buildSessionQueue(deck, progress);
-      session.queueIndex = 0;
+      {
+        RenderLock lock(*this);
+        session.queue = FLASHCARDS.buildSessionQueue(deck, progress);
+        session.queueIndex = 0;
+      }
       if (session.queue.empty()) {
         finishWithSummary();
         return;
@@ -354,14 +365,18 @@ void FlashcardReviewActivity::markCurrentFailure() {
   }
   FLASHCARDS.markCardFailure(item);
   progressDirty = true;
-  session.queue.push_back(cardIndex);
+  {
+    RenderLock lock(*this);
+    session.queue.push_back(cardIndex);
+  }
   session.reviewed++;
   session.failed++;
   goToNextCard();
 }
 
 void FlashcardReviewActivity::finishWithSummary() {
-  if (loaded) {
+  // Opening a deck and leaving again is not a study session.
+  if (loaded && session.reviewed + session.skipped > 0) {
     if (FLASHCARDS.saveDeckProgress(deck, progress)) progressDirty = false;
     const FlashcardDeckMetrics metrics = FLASHCARDS.buildMetrics(deck, progress);
     FLASHCARDS.registerSession(deck, metrics);
@@ -472,8 +487,11 @@ void FlashcardReviewActivity::onSuccessEvent(const fui::ActionEvent&, void* user
 }
 
 void FlashcardReviewActivity::flipCard() {
-  session.showBack = !session.showBack;
-  invalidateCardLayout();
+  {
+    RenderLock lock(*this);
+    session.showBack = !session.showBack;
+    invalidateCardLayout();
+  }
   requestUpdate();
 }
 
