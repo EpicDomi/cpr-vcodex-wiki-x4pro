@@ -13,6 +13,13 @@
 #include "util/ButtonNavigator.h"
 
 struct Rect;
+struct ShortcutDefinition;
+
+// One shortcut row or icon on Home; definition is null for the Apps entry.
+struct HomeShortcutEntry {
+  const ShortcutDefinition* definition = nullptr;
+  bool isAppsHub = false;
+};
 
 class HomeActivity final : public Activity {
   std::unique_ptr<CoverGridHomeUi> coverGridUi;
@@ -53,6 +60,9 @@ class HomeActivity final : public Activity {
   std::string carouselCoverLoadAttemptPath;
   bool carouselFramesReady = false;
   std::vector<RecentBook> recentBooks;
+  // Built once per visit: Settings and Apps replace this screen, so the order
+  // cannot change while it is open.
+  std::vector<HomeShortcutEntry> homeEntries;
   // Menu entry to pre-select on entry (set by ActivityManager::goHome when
   // returning from a sub-screen) and whether the first paint should be a
   // HALF refresh (wake from sleep / home gesture) instead of the default.
@@ -64,8 +74,6 @@ class HomeActivity final : public Activity {
   void onReadingStatsOpen();
   void onSyncDayOpen();
   void onLibraryOpen();
-  void onSettingsOpen();
-  void onFileTransferOpen();
   void onOpdsBrowserOpen();
 
   int getMenuItemCount() const;

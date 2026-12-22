@@ -62,11 +62,6 @@ constexpr const char* CAROUSEL_FRAME_CACHE_DIR = "/.crosspoint/home-carousel-cac
 constexpr uint32_t FNV1A_OFFSET = 2166136261UL;
 constexpr uint32_t FNV1A_PRIME = 16777619UL;
 
-struct HomeShortcutEntry {
-  const ShortcutDefinition* definition = nullptr;
-  bool isAppsHub = false;
-};
-
 std::string getRecentBookConfirmationLabel(const RecentBook& book) {
   return !book.title.empty() ? book.title : book.path;
 }
@@ -225,7 +220,6 @@ std::vector<HomeShortcutEntry> buildCarouselEntries(const std::vector<HomeShortc
     for (const auto& def : getShortcutDefinitions()) {
       if (def.id == ShortcutId::Settings) {
         result.push_back(HomeShortcutEntry{&def});
-        foundSettings = true;
         break;
       }
     }
@@ -420,11 +414,7 @@ int HomeActivity::getMenuItemCount() const {
   if (coverGridUi) {
     return static_cast<int>(recentBooks.size()) + (hasLibrarySlot() ? 6 : 5);
   }
-  auto entries = getHomeShortcutEntries(hasOpdsServers);
-  if (isLyraCarouselTheme()) {
-    entries = buildCarouselEntries(entries);
-  }
-  return static_cast<int>(recentBooks.size()) + static_cast<int>(entries.size());
+  return static_cast<int>(recentBooks.size()) + static_cast<int>(homeEntries.size());
 }
 
 void HomeActivity::loadRecentBooks(const int maxBooks) {
@@ -806,6 +796,8 @@ void HomeActivity::onEnter() {
   Activity::onEnter();
 
   hasOpdsServers = OPDS_STORE.hasServers();
+  homeEntries = getHomeShortcutEntries(hasOpdsServers);
+  if (isLyraCarouselTheme()) homeEntries = buildCarouselEntries(homeEntries);
 
   selectorIndex = 0;
   firstRenderDone = false;
@@ -869,12 +861,8 @@ int HomeActivity::indexForMenuItem(const HomeMenuItem item) const {
         return 0;
     }
   }
-  auto entries = getHomeShortcutEntries(hasOpdsServers);
-  if (isLyraCarouselTheme()) {
-    entries = buildCarouselEntries(entries);
-  }
-  for (size_t i = 0; i < entries.size(); i++) {
-    if (shortcutMatchesMenuItem(entries[i], item)) {
+  for (size_t i = 0; i < homeEntries.size(); i++) {
+    if (shortcutMatchesMenuItem(homeEntries[i], item)) {
       return static_cast<int>(recentBooks.size()) + static_cast<int>(i);
     }
   }
@@ -1267,10 +1255,6 @@ bool HomeActivity::handleTouch() {
   const int menuCount = getMenuItemCount();
   const int recentCount = static_cast<int>(recentBooks.size());
   const bool carouselTheme = isLyraCarouselTheme();
-  auto homeEntries = getHomeShortcutEntries(hasOpdsServers);
-  if (carouselTheme) {
-    homeEntries = buildCarouselEntries(homeEntries);
-  }
   const int homeCount = static_cast<int>(homeEntries.size());
   const bool inCarouselRow = carouselTheme && recentCount > 0 && selectorIndex < recentCount;
 
@@ -1523,10 +1507,6 @@ void HomeActivity::activateSelection() {
     return;
   }
 
-  auto homeEntries = getHomeShortcutEntries(hasOpdsServers);
-  if (isLyraCarouselTheme()) {
-    homeEntries = buildCarouselEntries(homeEntries);
-  }
   const int homeIndex = selectorIndex - static_cast<int>(recentBooks.size());
   if (homeIndex < 0 || homeIndex >= static_cast<int>(homeEntries.size())) {
     return;
@@ -1724,10 +1704,6 @@ void HomeActivity::render(RenderLock&&) {
                             std::bind(&HomeActivity::storeCoverBuffer, this));
   }
 
-  auto homeEntries = getHomeShortcutEntries(hasOpdsServers);
-  if (carouselTheme) {
-    homeEntries = buildCarouselEntries(homeEntries);
-  }
   const int selectedHomeIndex = selectorIndex - static_cast<int>(recentBooks.size());
   const Rect shortcutsRect{
       0, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.verticalSpacing, pageWidth,
@@ -1740,10 +1716,10 @@ void HomeActivity::render(RenderLock&&) {
   if (carouselTheme || shortcutDisplayCount <= shortcutPageSize) {
     GUI.drawButtonMenu(
         renderer, shortcutsRect, shortcutDisplayCount, selectedHomeIndex,
-        [&homeEntries](const int index) { return getHomeShortcutTitle(homeEntries[index]); },
-        [&homeEntries](const int index) { return getHomeShortcutIcon(homeEntries[index]); },
-        [&homeEntries](const int index) { return getHomeShortcutSubtitle(homeEntries[index]); },
-        [&homeEntries](const int index) { return showHomeShortcutAccessory(homeEntries[index]); });
+        [this](const int index) { return getHomeShortcutTitle(homeEntries[index]); },
+        [this](const int index) { return getHomeShortcutIcon(homeEntries[index]); },
+        [this](const int index) { return getHomeShortcutSubtitle(homeEntries[index]); },
+        [this](const int index) { return showHomeShortcutAccessory(homeEntries[index]); });
   } else {
     const int headerHeight = 34;
     const int listTop = shortcutsRect.y + headerHeight + 12;
@@ -1765,12 +1741,10 @@ void HomeActivity::render(RenderLock&&) {
         sectionLabel.c_str(), pageLabel.c_str());
     GUI.drawButtonMenu(
         renderer, Rect{0, listTop, pageWidth, listHeight}, pageItemCount, localSelectedIndex,
-        [&homeEntries, pageStart](const int index) { return getHomeShortcutTitle(homeEntries[pageStart + index]); },
-        [&homeEntries, pageStart](const int index) { return getHomeShortcutIcon(homeEntries[pageStart + index]); },
-        [&homeEntries, pageStart](const int index) { return getHomeShortcutSubtitle(homeEntries[pageStart + index]); },
-        [&homeEntries, pageStart](const int index) {
-          return showHomeShortcutAccessory(homeEntries[pageStart + index]);
-        });
+        [this, pageStart](const int index) { return getHomeShortcutTitle(homeEntries[pageStart + index]); },
+        [this, pageStart](const int index) { return getHomeShortcutIcon(homeEntries[pageStart + index]); },
+        [this, pageStart](const int index) { return getHomeShortcutSubtitle(homeEntries[pageStart + index]); },
+        [this, pageStart](const int index) { return showHomeShortcutAccessory(homeEntries[pageStart + index]); });
   }
 
   const char* backLabel = recentBooks.empty() ? "" : tr(STR_RESUME);
