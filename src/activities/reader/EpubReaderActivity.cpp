@@ -1609,12 +1609,11 @@ void EpubReaderActivity::jumpToPercent(int percent) {
   if (!epub) {
     return;
   }
-  clearDeferredReposition();
-  invalidateCurrentOverlayPageCache();
-
   // BookMetadataCache uses one seek-based file handle for spine lookups. Keep
   // the complete calculation serialized with render/status-bar metadata reads.
   RenderLock lock(*this);
+  clearDeferredReposition();
+  invalidateCurrentOverlayPageCache();
 
   const size_t bookSize = epub->getBookSize();
   if (bookSize == 0) {
@@ -2292,6 +2291,10 @@ void EpubReaderActivity::render(RenderLock&& lock) {
   if (currentSpineIndex == epub->getSpineItemsCount()) {
     discardOverlayPage();
     renderEndOfBook();
+    if (pendingScreenshot) {
+      pendingScreenshot = false;
+      ScreenshotUtil::takeScreenshot(renderer);
+    }
     return;
   }
 
