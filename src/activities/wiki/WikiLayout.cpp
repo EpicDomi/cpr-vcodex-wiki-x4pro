@@ -1769,6 +1769,13 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
     y = static_cast<int16_t>(y + style_.lineHeight[FONT_BODY] / 2);
     c.title = false;
   }
+  // What the page held before a heading at its foot: the heading moves to the
+  // next page when nothing of its section fits under it.
+  struct {
+    bool set = false;
+    Cursor at;
+    size_t items = 0, areas = 0, text = 0;
+  } heading;
   for (int guard = 0; guard < 100000; guard++) {
     if (c.end || c.block >= header_.bodyEnd()) {
       c.end = true;
@@ -1801,6 +1808,15 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       cacheBlock_ = c.block;
       cacheIndent_ = indent;
     }
+    if (b.op != xwa::block_op::HEADING) {
+      if (c.line > 0 || cache_.lines.empty()) heading.set = false;
+    } else if (!heading.set && c.line == 0 && y > 0) {
+      heading.set = true;
+      heading.at = c;
+      heading.items = out.items.size();
+      heading.areas = out.areas.size();
+      heading.text = out.text.size();
+    }
     for (size_t i = c.line; i < cache_.lines.size(); i++) {
       const Line& ln = cache_.lines[i];
       const int16_t gap = y > 0 ? ln.gap : 0;
@@ -1811,12 +1827,19 @@ bool Layout::page(const Cursor& at, Page& out, Cursor& next) {
       }
       if (y > 0 && y + need > height_) {
         c.line = static_cast<uint16_t>(i);
+        if (heading.set) {
+          out.items.erase(out.items.begin() + static_cast<long>(heading.items), out.items.end());
+          out.areas.erase(out.areas.begin() + static_cast<long>(heading.areas), out.areas.end());
+          out.text.resize(heading.text);
+          c = heading.at;
+        }
         next = c;
         out.endPos = bodyPos(c);
         return true;
       }
       place(cache_, i, static_cast<int16_t>(y + gap), c, out, groupBase);
       y = static_cast<int16_t>(y + gap + ln.h);
+      if (b.op != xwa::block_op::HEADING) heading.set = false;
       if (i == 0 && c.depth > 0 && c.depth <= Cursor::MAX_LEVELS) c.levels[c.depth - 1].marker = 0;
     }
     // Links of the next block are told apart from this one's.
