@@ -163,7 +163,17 @@ void parseMarkdownInlineSpans(TxtReaderActivity::TextLine& line, const std::stri
         }
         continue;
       }
-      if (text.find(c, i + 1) != std::string::npos) {
+      const auto isSpace = [&](const size_t at) { return at >= text.length() || text[at] == ' ' || text[at] == '\t'; };
+      const auto isWord = [&](const size_t at) {
+        return at < text.length() &&
+               (std::isalnum(static_cast<unsigned char>(text[at])) || static_cast<unsigned char>(text[at]) >= 0x80);
+      };
+      const bool afterSpace = i == 0 || isSpace(i - 1);
+      // An underscore inside a word, as in a file name, is only a letter.
+      const bool insideWord = c == '_' && i > 0 && isWord(i - 1) && isWord(i + 1);
+      const bool closes = italic && !afterSpace;
+      const bool opens = !italic && !isSpace(i + 1) && text.find(c, i + 1) != std::string::npos;
+      if (!insideWord && (closes || opens)) {
         flush();
         italic = !italic;
         continue;
