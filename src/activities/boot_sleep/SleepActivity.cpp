@@ -1174,21 +1174,10 @@ bool selectConfiguredCustomSleepImage(CustomSleepImage& selected) {
       continue;
     }
 
-    const bool isBmp = FsHelpers::hasBmpExtension(filename);
-    const bool isPng = FsHelpers::hasPngExtension(filename);
-    if (!isBmp && !isPng) {
+    if (!FsHelpers::hasBmpExtension(filename) && !FsHelpers::hasPngExtension(filename)) {
       LOG_DBG("SLP", "Skipping unsupported sleep image: %s", name);
       file.close();
       continue;
-    }
-
-    if (isBmp) {
-      Bitmap bitmap(file);
-      if (bitmap.parseHeaders() != BmpReaderError::Ok) {
-        LOG_DBG("SLP", "Skipping invalid BMP file: %s", name);
-        file.close();
-        continue;
-      }
     }
 
     files.emplace_back(filename);
@@ -1204,6 +1193,8 @@ bool selectConfiguredCustomSleepImage(CustomSleepImage& selected) {
   uint16_t fileIndex = 0;
   const uint16_t fileCount = static_cast<uint16_t>(std::min(numFiles, static_cast<size_t>(UINT16_MAX)));
   if (SETTINGS.sleepImageOrder == CrossPointSettings::SLEEP_IMAGE_SEQUENTIAL) {
+    // By name, as the sleep picture preview lists them.
+    std::sort(files.begin(), files.end(), FsHelpers::naturalLess);
     const uint16_t lastIndex = APP_STATE.lastSleepImageIndex;
     fileIndex = (lastIndex == UINT16_MAX || lastIndex + 1 >= fileCount) ? 0 : static_cast<uint16_t>(lastIndex + 1);
   } else {
@@ -1216,6 +1207,26 @@ bool selectConfiguredCustomSleepImage(CustomSleepImage& selected) {
   selected.isPng = FsHelpers::hasPngExtension(files[static_cast<size_t>(fileIndex)]);
   selected.index = fileIndex;
   return !selected.path.empty();
+}
+
+// Offers sleep pictures to `render` until one could be shown. A picture that
+// cannot be read is marked as used, so it is passed over instead of being
+// chosen again each time.
+template <typename Render>
+bool showConfiguredCustomSleepImage(const Render& render) {
+  constexpr int MAX_TRIES = 4;
+  std::string failedPath;
+  for (int attempt = 0; attempt < MAX_TRIES; ++attempt) {
+    CustomSleepImage selected;
+    if (!selectConfiguredCustomSleepImage(selected)) return false;
+    if (selected.path == failedPath) return false;  // the only picture
+    const bool shown = render(selected);
+    commitCustomSleepImage(selected);
+    if (shown) return true;
+    LOG_ERR("SLP", "Cannot show sleep picture: %s", selected.path.c_str());
+    failedPath = std::move(selected.path);
+  }
+  return false;
 }
 
 bool drawPngSleepBackground(const GfxRenderer& renderer, const std::string& sourcePath) {
@@ -1381,36 +1392,27 @@ void SleepActivity::renderCustomSleepScreen() const {
   // contiguous block PNGdec needs after leaving a book.
   releasePngSleepMemory(renderer, true);
 
-  CustomSleepImage selected;
-  if (selectConfiguredCustomSleepImage(selected)) {
+  const bool shown = showConfiguredCustomSleepImage([this](const CustomSleepImage& selected) {
     if (selected.isPng) {
       showRestorableSleepPopup(renderer);
-      if (renderPngSleepScreen(selected.path)) {
-        commitCustomSleepImage(selected);
-        return;
-      }
-    } else {
-      GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
-      HalFile file;
-      if (SleepScreenCache::load(renderer, selected.path)) {
-        displaySleepBuffer(renderer);
-        commitCustomSleepImage(selected);
-        return;
-      }
-      if (Storage.openFileForRead("SLP", selected.path, file)) {
-        LOG_DBG("SLP", "Loading sleep image: %s", selected.path.c_str());
-        delay(100);
-        Bitmap bitmap(file, true);
-        if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-          renderBitmapSleepScreen(bitmap, selected.path);
-          file.close();
-          commitCustomSleepImage(selected);
-          return;
-        }
-        file.close();
-      }
+      return renderPngSleepScreen(selected.path);
     }
-  }
+    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+    if (SleepScreenCache::load(renderer, selected.path)) {
+      displaySleepBuffer(renderer);
+      return true;
+    }
+    HalFile file;
+    if (!Storage.openFileForRead("SLP", selected.path, file)) return false;
+    LOG_DBG("SLP", "Loading sleep image: %s", selected.path.c_str());
+    delay(100);
+    Bitmap bitmap(file, true);
+    const bool valid = bitmap.parseHeaders() == BmpReaderError::Ok;
+    if (valid) renderBitmapSleepScreen(bitmap, selected.path);
+    file.close();
+    return valid;
+  });
+  if (shown) return;
 
   HalFile file;
   if (Storage.openFileForRead("SLP", "/sleep.bmp", file)) {
@@ -1845,24 +1847,16 @@ void SleepActivity::renderCustomStatsSleepScreen(bool footerOnly) const {
   const Rect statsPanel{(pageWidth - overlayWidth) / 2, pageHeight - overlayHeight - 42, overlayWidth, overlayHeight};
   const ReadingBookStats* book = footerOnly ? nullptr : getCurrentSleepBook();
 
-  CustomSleepImage selected;
-  if (selectConfiguredCustomSleepImage(selected)) {
-    if (selected.isPng) {
-      renderer.clearScreen();
-      releasePngSleepMemory(renderer, false);
-      if (drawPngSleepBackground(renderer, selected.path)) {
-        drawCoverStatsPanel(renderer, statsPanel, book, footerOnly);
-        displaySleepBuffer(renderer);
-        commitCustomSleepImage(selected);
-        return;
-      }
-    } else {
-      if (renderBitmapStatsSleepScreen(renderer, selected.path, statsPanel, book, footerOnly)) {
-        commitCustomSleepImage(selected);
-        return;
-      }
-    }
-  }
+  const bool shown = showConfiguredCustomSleepImage([&](const CustomSleepImage& selected) {
+    if (!selected.isPng) return renderBitmapStatsSleepScreen(renderer, selected.path, statsPanel, book, footerOnly);
+    renderer.clearScreen();
+    releasePngSleepMemory(renderer, false);
+    if (!drawPngSleepBackground(renderer, selected.path)) return false;
+    drawCoverStatsPanel(renderer, statsPanel, book, footerOnly);
+    displaySleepBuffer(renderer);
+    return true;
+  });
+  if (shown) return;
 
   if (renderBitmapStatsSleepScreen(renderer, "/sleep.bmp", statsPanel, book, footerOnly)) {
     return;
