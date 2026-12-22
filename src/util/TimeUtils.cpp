@@ -338,16 +338,8 @@ bool TimeUtils::applySystemClockFromRtc(const bool forceRefresh) {
     return false;
   }
 
-  struct tm utc{};
-  if (!halClock.readUtcTm(utc, forceRefresh)) {
-    return false;
-  }
-
-  setenv("TZ", "UTC0", 1);
-  tzset();
-  const time_t epoch = mktime(&utc);
-  configureTimezone();
-  if (epoch < 0 || !isClockValid(static_cast<uint32_t>(epoch))) {
+  uint32_t epoch = 0;
+  if (!halClock.readUtcEpoch(epoch, forceRefresh) || !isClockValid(epoch)) {
     return false;
   }
 
@@ -359,8 +351,8 @@ bool TimeUtils::applySystemClockFromRtc(const bool forceRefresh) {
   }
 
   syncedThisBoot = true;
-  lastBridgedRtcUtcHour = utc.tm_hour;
-  APP_STATE.registerValidTimeSync(static_cast<uint32_t>(epoch));
+  lastBridgedRtcUtcHour = static_cast<int>(epoch / 3600 % 24);
+  APP_STATE.registerValidTimeSync(epoch);
   return true;
 }
 

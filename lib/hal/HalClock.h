@@ -17,7 +17,6 @@ class HalClock {
   mutable tm _cachedUtcTm{};
   mutable bool _hasCachedTime = false;
   mutable unsigned long _lastPollMs = 0;
-  mutable unsigned long _lastReadMs = 0;  // millis() of the last successful chip read
 
   static constexpr unsigned long CLOCK_POLL_MS = 10000;  // 10 seconds
 
@@ -52,8 +51,6 @@ class HalClock {
   // Get current UTC hour/minute, using the poll cache when fresh.
   bool getUtcTime(uint8_t& hour, uint8_t& minute, bool forceRefresh = false) const;
 
-  // Upstream-compatible accessor: current UTC hour (0-23) and minute (0-59).
-  bool getTime(uint8_t& hour, uint8_t& minute) const;
   void setTimezone(const char* posixTz);
   bool localTime(struct tm& out) const;
 
