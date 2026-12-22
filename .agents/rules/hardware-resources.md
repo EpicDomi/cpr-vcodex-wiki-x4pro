@@ -2,9 +2,8 @@
 
 ### Hardware Specs
 
-* MCUs: ESP32-C3 (X3/X4, single-core RISC-V @ 160MHz), ESP32-S3
-  (including Sticky, X4 Pro, X4 Classic, Paper Mono, and Metalio E-Ink 4,
-  dual-core Xtensa LX7), and classic ESP32 on SDK boards such as M5Paper v1.1
+* MCUs: ESP32-C3 (X3/X4, single-core RISC-V @ 160MHz) and ESP32-S3 (X4 Pro,
+  dual-core Xtensa LX7, 8 MB PSRAM)
 * RAM: ~380KB usable on ESP32-C3 (VERY LIMITED - primary project constraint)
   * **NO PSRAM on C3**.
   * **Single Buffer Mode**: One framebuffer sized for the runtime panel
@@ -16,14 +15,9 @@
 
 Check `platformio.ini`, the selected SDK `BoardConfig`, and `lib/hal/` for the
 actual display size, touch/buttons, frontlight, grayscale, storage bus, USB-MSC,
-and PSRAM capabilities. S3 does not by itself guarantee usable PSRAM or touch;
-X4 Classic is a button-only board. Keep C3 operation viable when adding a
-capability available only on richer boards.
-
-CrossPoint's checked-in build and release targets are `default` (X3/X4),
-`sticky`, `x4pro`, `x4c`, `papermono`, and `metalio_eink4`. Inspect the current
-workflow matrices for coverage. Additional SDK profiles are not automatically
-CrossPoint release targets or evidence of device verification.
+and PSRAM capabilities. The X4 Pro comes first; keep the X4 working when adding
+a capability only the X4 Pro has. The build targets are `x4pro` and `default`
+(X3/X4). The SDK's other board profiles are not built here.
 
 Budget internal RAM and PSRAM separately with `HalMemory::getInternalHeap()`
 and `getPsramHeap()`, including `largestBlockBytes`; a combined free-heap
@@ -71,9 +65,8 @@ the cost over one that needs measuring:
   change of the kinds above. Find it and fix it in the SDK instead of
   accepting the growth here.
 
-CI posts a per-target size comparison on each pull request. If a feature still
-adds code for targets or callers that do not use it, state the number in the PR
-description with the reason; "the feature needs it" is not one when a pointer,
+If a feature still adds code for targets or callers that do not use it, state
+the number in the PR description with the reason; "the feature needs it" is not one when a pointer,
 a shared function or a build flag would avoid it. To measure before pushing,
 compile one translation unit that uses the component with the target compiler
 at `-Os`, before and after the change, and compare with `size` and

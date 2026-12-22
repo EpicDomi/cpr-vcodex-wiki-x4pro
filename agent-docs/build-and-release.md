@@ -126,8 +126,7 @@ GitHub Actions:
   hardware builds (`default`, `x4pro`, `x4pro-gh_release_rc`). In this fork it
   runs on `main`, on pull requests, and manually (`workflow_dispatch`), and
   uploads the X4 Pro binaries as one-day CI artifacts for the owner's own
-  device (see "Fork Notes" in `AGENTS.md`). Upstream uploads only the C3
-  artifact.
+  device.
 - `.github/workflows/release.yml` runs on `*-cpr-vcodex` tags, builds
   `gh_release`, writes its budget report, validates its artifact pair, and
   uploads four C3 assets.

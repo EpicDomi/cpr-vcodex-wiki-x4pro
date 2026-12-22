@@ -91,6 +91,13 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Versions 80 to 83 (this firmware)
+
+Version 80 adds a forced-paragraph-indent byte to the header, after the extra
+paragraph spacing byte. Version 82 has both that byte and Version 77's
+publisher-fonts byte. Version 83 keeps the layout; on devices with PSRAM the
+anchor map now includes `span` targets, so links from another chapter find them.
+
 ### Version 79
 
 Binary layout unchanged from Version 77. Invalidates cached line breaks where closing punctuation followed an explicit hyphen or em dash so those sections re-paginate with the punctuation kept attached.

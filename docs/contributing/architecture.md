@@ -1,6 +1,6 @@
 # Architecture Overview
 
-CrossPoint is firmware for the Xteink X4 (unaffiliated with Xteink), built with PlatformIO targeting the ESP32-C3 microcontroller.
+Firmware for the Xteink X4 Pro (ESP32-S3) and X4/X3 (ESP32-C3), built with PlatformIO.
 
 At a high level, it is firmware that uses an activity-driven application architecture loop with persistent settings/state, SD-card-first caching, and a rendering pipeline optimized for e-ink constraints.
 
@@ -48,7 +48,7 @@ In each loop iteration, the firmware updates input, runs the active activity, ha
 ## Activity model
 
 Activities are screen-level controllers deriving from `src/activities/Activity.h`.
-Some flows use `src/activities/ActivityWithSubactivity.h` to host nested activities.
+A screen opened on top of another returns its result to the one below (`ActivityResult.h`).
 
 - `onEnter()` and `onExit()` manage setup/teardown
 - `loop()` handles per-frame behavior
@@ -61,6 +61,8 @@ Top-level activity groups:
 - `src/activities/settings/`: settings menus and configuration
 - `src/activities/network/`: Wi-Fi selection, AP/STA mode, file transfer server
 - `src/activities/boot_sleep/`: boot and sleep transitions
+- `src/activities/apps/`: reading statistics, flashcards, dictionary and the other apps
+- `src/activities/wiki/`: the offline wiki, on top of `lib/Xwa`
 
 ## Reader and content pipeline
 
@@ -213,10 +215,3 @@ When editing related source assets, regenerate via normal build steps/scripts.
 - e-ink refresh cost drives render/update batching choices
 - main loop responsiveness matters for input, power handling, and watchdog safety
 - background/network flows must cooperate with sleep and loop timing logic
-
-## Scope guardrails
-
-Before implementing larger ideas, check:
-
-- [SCOPE.md](../../SCOPE.md)
-- [GOVERNANCE.md](../../GOVERNANCE.md)

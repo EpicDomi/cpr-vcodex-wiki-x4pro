@@ -1,40 +1,17 @@
-## Git Workflow and Repository Awareness
+## Git Workflow
 
-### Repository Detection Protocol
-
-Use the session's branch, remote, and status checks; inspect their roles rather
-than assuming `origin` is a fork or that an `upstream` remote exists.
-
-### Git Operation Rules
-
-- Integration and PR comparisons target `develop`, not `master` or remote HEAD.
-- Authorization follows [human ownership](../../AGENTS.md#human-ownership).
-  Before an explicitly requested push, recheck remotes and use the destination
-  specified by the human. Otherwise prefer the personal-fork remote (`fork`
-  when present); verify its URL rather than assuming a name establishes its role.
-  Ask if the destination is unclear.
-- No assistant co-author or generated-by trailers.
-- When adapting/superseding another person's PR, verify the original human
-  author and credit them with `Co-Authored-By`; skip bot authors.
-
-### Branch Naming Convention
-
-Use `<type>/<short-description>`, where type is `feat`, `fix`, `refactor`,
-`docs`, `test`, `chore`, or `perf`, matching PR title prefixes.
-
-### Commit Message Format
-
-Use `<type>: <short summary>` (summary at most 50 characters), with an optional
-body containing relevant facts and verification. Types match branch prefixes.
-
-### When to Commit
-
-A local commit requires explicit human approval, completed requested work,
-relevant passing checks, and [firmware-handoff](../skills/firmware-handoff/SKILL.md)
-for firmware/build changes. A pure refactor preserves behavior. Do not commit
-experiments, failed builds, build warnings, or ignored outputs; inspect status
-and `.gitignore` before staging. Exclude unrelated user work. Ask if commit
-authorization is unclear.
-
-Hardware testing is required before a PR, not before an approved local commit.
-The human owns hardware results and PR prose/publication.
+- The default branch is `main`. Pull requests and comparisons target it.
+- Work on the branch the session names. Commit and push when the owner asked for
+  the work or a hook requires it, and merge only when the owner does so
+  themselves (with "Create a merge commit").
+- One topic per commit, with a subject like `fix: keep the place in text files`
+  (types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `chore`, `style`).
+  CI checks that the pull request title has such a type.
+- End commit messages with the attribution lines the session gives. When a
+  change is adapted from someone else's work, credit them too with
+  `Co-Authored-By`.
+- Look at `git status` and `.gitignore` before staging: no build output,
+  generated files or personal configuration.
+- Never rewrite published history.
+- The owner does the hardware tests. Say in the pull request what was tested, on
+  what, and what was not.

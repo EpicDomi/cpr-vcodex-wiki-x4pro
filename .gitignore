@@ -38,3 +38,4 @@ build
 sdkconfig.x4pro
 flake.*
 /scratch/
+fs_
