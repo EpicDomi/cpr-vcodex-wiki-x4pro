@@ -31,7 +31,6 @@
 #include "FontInstaller.h"
 #include "OpdsServerStore.h"
 #include "ProtectedPaths.h"
-#include "ReadingStatsStore.h"
 #include "SdCardFontSystem.h"
 #include "SettingsList.h"
 #include "WebDAVHandler.h"
@@ -939,14 +938,8 @@ void CrossPointWebServer::handleDownload() const {
     contentType = "application/epub+zip";
   }
 
-  char nameBuf[128] = {0};
-  String filename = "download";
-  if (file.getName(nameBuf, sizeof(nameBuf))) {
-    filename = nameBuf;
-  }
-
   const size_t fileSize = file.size();
-  server->sendHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
+  server->sendHeader("Content-Disposition", "attachment; filename=\"" + itemName + "\"");
   server->setContentLength(fileSize);
   server->send(200, contentType.c_str(), "");
   streamFileToClient(file);
@@ -1695,7 +1688,6 @@ void CrossPointWebServer::handlePostSettings() {
   }
 
   int applied = 0;
-  bool createInitialReadingStatsBackup = false;
 
   for (const auto& s : settings) {
     if (!s.key || s.webHidden) continue;
@@ -1716,13 +1708,7 @@ void CrossPointWebServer::handlePostSettings() {
                                                       : static_cast<int>(s.enumStringValues.size());
         if (val >= 0 && val < maxVal) {
           if (s.valuePtr) {
-            const uint8_t previousValue = SETTINGS.*(s.valuePtr);
             SETTINGS.*(s.valuePtr) = static_cast<uint8_t>(val);
-            // Turning the Reading Stats auto-backup on starts with one backup now.
-            if (s.valuePtr == &CrossPointSettings::readingStatsAutoBackup && val != previousValue &&
-                SETTINGS.getReadingStatsAutoBackupIntervalDays() > 0 && !READING_STATS.hasAutoBackups()) {
-              createInitialReadingStatsBackup = true;
-            }
           } else if (s.valueSetter) {
             s.valueSetter(static_cast<uint8_t>(val));
           }
@@ -1758,7 +1744,6 @@ void CrossPointWebServer::handlePostSettings() {
   }
 
   SETTINGS.saveToFile();
-  if (createInitialReadingStatsBackup) READING_STATS.ensureAutoBackupForEnabledSetting();
 
   LOG_DBG("WEB", "Applied %d setting(s)", applied);
   server->send(200, "text/plain", String("Applied ") + String(applied) + " setting(s)");
@@ -2463,6 +2448,9 @@ void CrossPointWebServer::handleFontUploadData() {
     }
 
     case UPLOAD_FILE_END: {
+      // An empty or tiny file never reached the check of its first bytes.
+      if (!fontUpload.magicChecked) fontUpload.valid = false;
+
       // Flush remaining buffer
       if (fontUpload.valid && fontUpload.bufferPos > 0) {
         if (fontUpload.file.write(fontUpload.buffer.get(), fontUpload.bufferPos) != fontUpload.bufferPos) {
@@ -2472,9 +2460,8 @@ void CrossPointWebServer::handleFontUploadData() {
         fontUpload.bytesWritten += fontUpload.bufferPos;
         fontUpload.bufferPos = 0;
       }
-      if (fontUpload.file.isOpen()) {
-        fontUpload.file.close();
-      }
+      // close() writes the final size
+      if (fontUpload.file.isOpen() && !fontUpload.file.close()) fontUpload.valid = false;
       fontUpload.bufferPos = 0;
       fontUpload.buffer.reset();
 
